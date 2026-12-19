@@ -1,0 +1,62 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Syntax check
+        run: python -m py_compile src/ssd_gentle_refresh_v9.13_webview.py
+
+      - name: Build EXE with PyInstaller
+        run: |
+          pyinstaller --onefile --console --hide-console hide-early --clean `
+            --icon="assets\ssd_felcar.ico" `
+            --add-data "assets\ssd_felcar.ico;." `
+            --name SSDGentleRefresh_v9.13 `
+            "src\ssd_gentle_refresh_v9.13_webview.py"
+
+      - name: Compute SHA-256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash "dist\SSDGentleRefresh_v9.13.exe" -Algorithm SHA256).Hash
+          "$hash  SSDGentleRefresh_v9.13.exe" | Set-Content "dist\SSDGentleRefresh_v9.13.exe.sha256"
+          Write-Output "SHA256: $hash"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SSDGentleRefresh-windows-x64
+          path: |
+            dist/SSDGentleRefresh_v9.13.exe
+            dist/SSDGentleRefresh_v9.13.exe.sha256
+
+      - name: Attach to GitHub Release (on tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/SSDGentleRefresh_v9.13.exe
+            dist/SSDGentleRefresh_v9.13.exe.sha256

@@ -1,0 +1,112 @@
+<p align="center">
+  <img src="assets/logo.png" alt="SSD Gentle Refresh logo" width="128" />
+</p>
+
+<h1 align="center">SSD Gentle Refresh</h1>
+
+<p align="center">
+  <strong>Selective cold-data refresh tool for NVMe / SATA / USB SSDs on Windows 10/11</strong><br />
+  Measures real NAND read speeds outside Windows RAM cache and refreshes only degraded files — saving TBW and preserving TRIM.
+</p>
+
+<p align="center">
+  <a href="README_CS.md">Česká verze (Czech README)</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="docs/TECHNICAL_SPEC_EN.txt">Technical Spec</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
+
+<p align="center">
+  <img alt="Version" src="https://img.shields.io/badge/version-9.13_WebView-0ea5e9" />
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
+  <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
+  <img alt="Offline" src="https://img.shields.io/badge/network-100%25_offline-10b981" />
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-green" />
+</p>
+
+---
+
+## Screenshots
+
+| Pro Mode (`EN`, measurement graph) | Instant S.M.A.R.T. Hover Popover | EZ Mode (`CS`, dark theme) |
+| :---: | :---: | :---: |
+| ![Pro Mode Screenshot](assets/screenshot_en_pro.png) | ![SMART Popover Screenshot](assets/screenshot_smart_popover.png) | ![EZ Mode Screenshot](assets/screenshot_cs_ez.png) |
+
+---
+
+## Why SSD Gentle Refresh?
+
+Over time, electrical charge in rarely rewritten NAND flash cells drifts (*data retention loss*), causing extra ECC work and sudden drops in sequential read speed. Unlike whole-disk tools that blindly rewrite every sector (including free space), **SSD Gentle Refresh**:
+
+- **Bypasses Windows RAM cache** (`FILE_FLAG_NO_BUFFERING` + aligned `VirtualAlloc` buffers) to measure real drive throughput.
+- **Refreshes only genuinely slow files** (average speed or `P5` tail drop below threshold, with Anti-jitter confirmation) — protecting TBW.
+- **Supports live `C:\` system drives** via `v7 System Hybrid` (NTFS `FSCTL_MOVE_FILE` Defrag API for OS/locked files, `v6 Safe Replace` with `.tmp` + SHA-256 + `ReplaceFileW` for regular data).
+- **Never rewrites free space** and keeps TRIM / FTL mapping healthy (with optional `TRIM (defrag /L)` and `Auto-TRIM`).
+- **100% offline** — zero telemetry, zero external CDNs, zero auto-updaters.
+
+---
+
+## Key Features (v9.13 WebView)
+
+- **`EZ | Pro` Mode Switcher** (persisted in `ssd_gentle_refresh_config.json`):
+  - **`EZ` mode** hides advanced switches and uses safe defaults (`SHA-256`, `Anti-jitter`, `OneDrive` skip, `70 °C` thermal guard, `120 GiB` TBW cap, `16 MiB` block) — **without overwriting** your saved `Pro` settings. Clicking a drive card automatically picks a matching profile (`OS C:` / `Gen5` / `Gen4` / `Gen3` / `SATA`).
+  - **`Pro` mode** exposes all 9 toggles, custom profiles, method picker, TBW/block/min-size controls, and manual thermal limit (`45–95 °C`).
+- **Live Drive Cards & Instant S.M.A.R.T. Popover**:
+  - `OS`, `NVMe` / `SATA` / `USB`, `HDD` warning, `PCIe Gen3/4/5`, `4Kn`/`512e`/`512n` alignment, live temperatures, and color-coded health pill (`♥ %`).
+  - Hovering opens an instant styled popover showing **total read / total written (TB)**, wear %, spare % & threshold, power-on hours, power cycles, unsafe shutdowns, media errors, and error log entries.
+  - Read-only **`Diag`** modal report with exact Win32 probe results and copy button.
+- **Persistent Interactive `DRY-RUN -> APPLY` Queue**: filter, sort, select/deselect items, and refresh without scanning twice.
+- **Hardware Safety Guards**:
+  - Regular **10s SLC cooldown pause every 32 GiB** (always active independently of the thermal guard).
+  - Toggleable **NVMe thermal guard** (default `70 °C`, `10 °C` hysteresis).
+  - Kernel **`Global\SSDGentleRefresh_Disk_<N>`** Win32 mutex preventing concurrent runs on the same physical SSD.
+  - Automatic **S.M.A.R.T. warnings** before `APPLY` (`crit_warning`, `media_errors`, low spare, or health `< 70%`).
+- **Bilingual `CS | EN` Live Switcher** + Fluent **Dark / Light** theme (both persisted locally).
+- **Interactive HTML5 Canvas Graph**: wheel/drag zoom, Baseline CSV comparison, CSV & PNG export, click point → reveal in Explorer.
+- **Native Win32 Clipboard** (`CF_UNICODETEXT`) for reliable log/diagnostic copying inside WebView2.
+
+---
+
+## Quick Start
+
+### Option A — Prebuilt Windows EXE (Releases)
+1. Download `SSDGentleRefresh_v9.13.exe` from the [Releases](../../releases) page.
+2. *(Optional)* Verify the SHA-256 checksum against the attached `.sha256` file.
+3. Because the binary is currently unsigned, Windows SmartScreen may show *"Windows protected your PC"*: click **More info → Run anyway**. See [`SECURITY.md`](SECURITY.md) for details.
+4. Keep the default **`DRY-RUN (read)`** mode first to inspect slow files safely before switching to **`APPLY`**.
+
+### Option B — Run from Source (No SmartScreen warning)
+Requirements: Windows 10/11 (64-bit) with Edge WebView2 Runtime, Python 3.11+.
+
+```powershell
+git clone https://github.com/Tarkin94-a11y/ssd-gentle-refresh.git
+cd ssd-gentle-refresh
+pip install -r requirements.txt
+pythonw src\ssd_gentle_refresh_v9.13_webview.py
+```
+
+### Build `.exe` Locally
+Run `build.bat` (outputs `dist\SSDGentleRefresh_v9.13.exe`), or inspect the automated GitHub Actions build workflow in [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
+
+---
+
+## Important Limitations
+- Even with Administrator privileges, live `C:\` cannot move `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, NTFS metadata (`$MFT`, `$LogFile`, `$Boot`), VSS snapshots, resident mini-files, compressed/sparse/EFS files, or the EFI partition.
+- SATA `TBW`/`TBR` (SMART Attr `241`/`242`) are intentionally not guessed because vendor LBA units vary; NVMe `Log Page 0x02` is standardized and reported directly.
+- Post-refresh speeds measured immediately may partially reflect SLC/DRAM cache — verify steady-state speed with a follow-up `DRY-RUN` after `TRIM` and a reboot.
+- **Always keep backups of important data before running `APPLY`.**
+
+---
+
+## Support the Project
+
+If **SSD Gentle Refresh** saved you time or revived your SSD, you can support future development:
+- Star ⭐ this repository and share feedback in [Issues](../../issues).
+- Optional donation links can be enabled in [`.github/FUNDING.yml`](.github/FUNDING.yml) (e.g. GitHub Sponsors, Ko-fi, Buy Me a Coffee, or PayPal.me) once configured.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE) — Copyright (c) 2026 **Tarkin94-a11y**.
+Provided *"as is"* without warranty of any kind.

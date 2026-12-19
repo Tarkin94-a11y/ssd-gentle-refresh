@@ -1,0 +1,671 @@
+================================================================================
+SSD GENTLE REFRESH v9.13 WEBVIEW (ENGLISH)
+Complete Technical Specification, User Guide & Full Changelog (v6.0–v9.13)
+Selective Cold-Data Refresh for NVMe SSDs on Windows 10/11 (4Kn / 512e / 512n)
+================================================================================
+
+This document consolidates every historical specification from prior readmes in
+C:\Tools (v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12) and
+documents the exact implementation of the bilingual v9.13 WebView release
+(CS / EN). The Czech version of this document is saved as
+`readme_pro_ssd_gentle_refresh_v9_13_cs.txt`.
+
+Archive note:
+- Versions v6.0, v7.0, and v8.4 have no standalone readme in C:\Tools; their
+  changelog entries are carried forward from the v8.2 / v8.5 / v8.6 summaries.
+- Prototypes v9.0 / v9.1 (`ssd_gentle_refresh_v9_webview.py`) have no
+  standalone readme; the WebView2 branch is documented from v9.2 onwards.
+
+
+================================================================================
+1. ABOUT & HOW IT WORKS
+================================================================================
+SSD Gentle Refresh is a standalone Windows utility featuring a modern 100%
+offline GUI (Edge WebView2 via pywebview) layered over the audited Win32/NTFS
+engine from v8.6. It detects and selectively refreshes "cold" (slowed) files on
+SSDs.
+
+Over time, electrical charge inside rarely rewritten NAND flash cells drifts
+(data retention loss), forcing the SSD controller into heavier ECC correction
+and lowering sequential and block read throughput.
+
+Unlike traditional tools that rewrite every sector on the disk including
+healthy data and free space, SSD Gentle Refresh:
+  - measures real read speed straight from NAND (bypassing Windows RAM cache),
+  - refreshes only genuinely degraded files (preserving TBW),
+  - never writes to free space and keeps TRIM / FTL mapping healthy,
+  - handles a live Windows boot volume C:\ including Windows, Program Files,
+    and WinSxS.
+
+Comparison with other tools:
+- DiskFresh:
+  Rewrites the entire surface sector-by-sector including empty space (burns TBW,
+  negates TRIM) and hits Windows file locks on a live C:\ drive.
+- Hard Disk Sentinel Pro (Refresh data area):
+  Paid feature; rewrites the entire surface without selectivity; not usable on
+  a live OS volume.
+- SpinRite 6.1:
+  Runs under FreeDOS without native NVMe drivers or UEFI/Secure Boot support.
+- SSD Gentle Refresh v9.13 WebView:
+  Native for Windows 10/11 and NVMe, fully bilingual (CS / EN), measures actual
+  read degradation, saves TBW, preserves TRIM, persists an interactive
+  DRY-RUN -> APPLY queue (no double scan), guards NVMe temperature and
+  concurrent access to the same physical disk, compares two DRY-RUN CSV runs,
+  supports graph zoom, custom profiles, Auto threshold probing, optional
+  Auto-TRIM, shows live temps and sector format (4Kn/512e/512n), and handles a
+  running C:\ system drive via the NTFS Defragmentation API.
+
+Important note on post-refresh speeds (SLC / DRAM cache):
+Speeds reported immediately after rewriting or moving a file often benefit from
+freshly written data still residing in the SSD controller's fast SLC or DRAM
+cache. The data is nevertheless genuinely rewritten into fresh NAND cells and
+TRIM reclaims the old degraded pages. To verify true steady-state read speed,
+run another DRY-RUN later (after TRIM and a reboot) and use Compare CSV.
+
+
+================================================================================
+2. COMPLETE TECHNICAL SPECIFICATION (v9.13 WEBVIEW)
+================================================================================
+
+2.1 Interface, Architecture & Live CS / EN Language Switcher (100% offline)
+---------------------------------------------------------------------------
+- Backend: Python 3.13 + ctypes Win32 API (`kernel32.dll`, `advapi32.dll`,
+  `user32.dll`, `dwmapi.dll`) + `pywebview 6.2.1` (`gui="edgechromium"`).
+- Frontend: single-file HTML/CSS/JS with zero external CDNs, fonts, or network
+  access.
+- Bilingual **`CS | EN`** switcher (new in v9.7):
+    * The `CS | EN` control in the top bar switches the entire application
+      immediately with no restart: all 300 `I18N` UI keys, native window title
+      (`[Administrator]`/`[Standard user]` vs. `[Správce]`/`[Standardní uživatel]`),
+      hover hints, the entire `Help` / `Nápověda` tab, graph axes/legend/
+      tooltip/PNG export, modals, toasts, drive cards, validation errors,
+      `TRIM` output, and all subsequent backend logs/summaries (`_tr`).
+    * The active language is persisted in both `localStorage` (`ssd_gr_lang`)
+      and top-level `"lang": "cs" | "en"` inside
+      `ssd_gentle_refresh_config.json`.
+    * Machine-readable `.jsonl` and CSV status tokens (`refreshed`,
+      `partial_move`, `sha_mismatch`, `skipped_*`, `trigger`) stay
+      language-neutral so switching languages never breaks history, the queue,
+      or CSV comparison.
+    * Hybrid fallback to `NTFS Move` on low free space now uses a typed
+      `InsufficientSpaceError` exception instead of matching localized error
+      text.
+- Theme: Windows 11 Fluent Dark / Light switcher (`ssd_gentle_refresh_config.json`:
+  `"theme"`) with live native title-bar recoloring via
+  `DwmSetWindowAttribute`:
+    * `DWMWA_USE_IMMERSIVE_DARK_MODE = 20`
+    * `DWMWA_WINDOW_CORNER_PREFERENCE = 33` (rounded corners = 2)
+    * `DWMWA_CAPTION_COLOR = 35` (COLORREF `0x001B110C` dark / `0x00FBF6F3` light)
+    * `DWMWA_TEXT_COLOR = 36` (COLORREF `0x00F5ECE6` dark / `0x00231914` light)
+- Window: default `1280×860 px`, minimum `1020×680 px`, DPI-aware
+  (`SetProcessDpiAwareness(1)`), AppUserModelID `SSDGentleRefresh.v9.13`.
+- WebView2 profile folder: `%TEMP%\SSDGentleRefresh_WebView2_v913`.
+- 5 tabs (left to right):
+    1) Measurement Graph / Graf měření (HiDPI HTML5 Canvas, zero matplotlib /
+       Pillow, wheel/drag zoom, click point -> Explorer, Baseline CSV overlay)
+    2) Queue (N) / Fronta (N) (interactive manager for the persistent
+       DRY-RUN -> APPLY queue: filter, sort, check/uncheck, remove unchecked,
+       click path -> Explorer)
+    3) Operation Log / Výstup operací (color-coded log, All/Refreshed/Warnings/
+       Errors filters, Auto-scroll, Copy, Clear)
+    4) History (.jsonl) / Historie (.jsonl) (search + last 400 records +
+       Refresh/Delete)
+    5) Help / Nápověda
+- 6 KPI cards: Scanned, Target / cold, Refreshed (incl. Move), Jitter saved,
+  Unmoved / skipped, Errors.
+
+2.2 Out-of-Cache Speed Benchmarking (`scan_file_blocks`)
+--------------------------------------------------------
+- Opens files via `CreateFileW` using:
+    * `FILE_FLAG_NO_BUFFERING` (bypasses OS page cache for real NAND reads)
+    * `FILE_FLAG_SEQUENTIAL_SCAN`
+    * `FILE_FLAG_OPEN_NO_RECALL` (never triggers cloud downloads)
+    * `FILE_FLAG_BACKUP_SEMANTICS` (when `SeBackupPrivilege` is active)
+  Share flags: `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`.
+- Buffer (`AlignedBuffer`): page-aligned `VirtualAlloc` memory
+  (`PAGE_READWRITE`) of size `block_mb` (validated `1 <= block_mb <= 256` MiB,
+  default 16 MiB) with a preallocated `memoryview`.
+- Metrics (`P5` logic intentionally kept unchanged since v9.6):
+    * `Avg` = `(total_bytes / 1_000_000) / total_time_s` (MB/s)
+    * `P5` = 5th percentile of block speeds >= `MIN_P5_BLOCK_BYTES` (4 MiB)
+    * `p5_threshold = threshold * 0.6`
+- Cold-file condition:
+    * default: `avg_mb < threshold OR p5_mb < p5_threshold`
+    * `avg_only` ("Average only (avg), ignore P5"): `avg_mb < threshold`
+- Anti-jitter filter (`confirm_slow_zone`, enabled by default):
+    * On a `P5` dip: 50 ms pause and re-read slowest block; if
+      `retest >= p5_threshold`, mark `jitter` and skip.
+    * On an `Avg` dip: 50 ms pause and re-read slowest block; if
+      `retest >= threshold`, files <= `max(64 MiB, 2 * block_size)` undergo a
+      full retest, while larger files probe up to 2 extra zones (0.25, 0.75,
+      0.50, 0.0, 1.0).
+- Trigger tag (`format_trigger_tag`):
+    * `[REFRESHED v6 | P5 1840]` — triggered solely by P5 dip (avg above limit)
+    * `[REFRESHED v6 | avg+P5 1420]` — both avg and P5 below limits
+    * `[REFRESHED v6 | avg | P5 2400]` — triggered only by avg
+    * `[REFRESHED v6 | Full]` — Full Refresh mode
+
+2.3 Three Refresh Methods in APPLY Mode
+---------------------------------------
+A) `replace` — v6 Safe Replace (`refresh_single_file_replace`):
+   1. Checks free space: `free >= file_size + FREE_SPACE_RESERVE (512 MiB)`
+      (raises `InsufficientSpaceError` otherwise).
+   2. Builds temp copy name `.<name>.ssdrefresh.tmp`; for filenames > 235 chars
+      uses shortened `.<sha1[:16]>.ssdrefresh.tmp`.
+   3. Clears `READONLY | HIDDEN | SYSTEM` on an orphaned `.tmp` only if the
+      original exists.
+   4. Reads source with `FILE_FLAG_NO_BUFFERING`, preallocates `.tmp`, writes
+      with `FILE_FLAG_WRITE_THROUGH`, hashes source SHA-256, flushes buffers.
+   5. Re-opens `.tmp` with `FILE_FLAG_NO_BUFFERING`, reads back entire file,
+      records `after_avg`, verifies exact size and SHA-256 digest.
+   6. Sets timestamps (`set_file_times`) and runs TOCTOU check on original
+      (`st_size`, `mtime_ns`, `st_ino` -> `SourceModifiedError`).
+   7. Temporarily clears `READONLY` while preserving all other attributes.
+   8. Atomic swap via `ReplaceFileW(..., REPLACEFILE_IGNORE_MERGE_ERRORS)`:
+      - Retries (up to 5×) only for `5`, `32`, `33`, and `1175` (and only when
+        both files exist).
+      - For `1176` / `1177` (original already gone), attempts recovery via
+        `os.replace` (up to 3×) with a loud warning in the log, CSV
+        (`refreshed_recovered`), and `.jsonl` (`"warning"`).
+      - `except BaseException` guard: `.tmp` is deleted ONLY when the original
+        is verified to exist.
+   9. Restores timestamps first, then combined basic (`READONLY`, `HIDDEN`,
+      `SYSTEM`, `ARCHIVE`) and extra NTFS attributes (`TEMPORARY`,
+      `NOT_CONTENT_INDEXED`, `NO_SCRUB_DATA`, `PINNED`, `UNPINNED`).
+   - Hardlinks (`st_nlink > 1`) are always strictly skipped in pure `v6`.
+
+B) `move` — v7 Pure NTFS Move (`VolumeMoveContext` + `move_file_via_ntfs`):
+   - Requires Administrator privileges and a local drive letter (blocks UNC).
+   - Uses `FSCTL_GET_VOLUME_BITMAP` (`0x0009006F`, 4 MiB `memoryview` windows),
+     `FSCTL_GET_RETRIEVAL_POINTERS` (`0x00090073`), and `FSCTL_MOVE_FILE`
+     (`0x00090074`).
+   - Tiny files resident inside `$MFT` are skipped (`resident_skipped`).
+   - Interrupted moves record `"partial_move"` (counted toward TBW).
+   - Optional pre/post SHA-256 (`sha_status`: `ok`, `disabled`, `locked_source`,
+     `locked_verify`, `modified_by_os`, `mismatch`, `partial`).
+
+C) `hybrid` — v7 System Hybrid (recommended for `C:\`):
+   - Uses `NTFS Move` for hardlinks (deduplicated by `(st_dev, st_ino)`) and
+     system prefixes on `SystemDrive` (`Windows\`, `WindowsApps\`,
+     `Program Files\`, `Program Files (x86)\`, `ProgramData\`).
+   - Uses `v6 Replace` for regular user data; automatically falls back to
+     `NTFS Move` on `WinError 5 / 32 / 33 / 123 / 206` or
+     `InsufficientSpaceError`.
+
+2.4 Full Refresh Mode
+---------------------
+- Skips speed testing and refreshes all files above `min_size_mb` (set `0` for
+  everything). Never rewrites free space, respects TBW cap, and in `DRY-RUN`
+  never overwrites an existing smart queue.
+
+2.5 Persistent Interactive `DRY-RUN` -> `APPLY` Queue (v9.3, expanded in v9.6)
+------------------------------------------------------------------------------
+- Smart `DRY-RUN` saves cold files in memory and atomically on disk to
+  `ssd_gentle_refresh_queue.json` beside `.exe`/`.py` (including per-item
+  `enabled` flag). Emptying or clearing removes the file from disk.
+- **`Queue (N)`** / **`Fronta (N)`** tab (2nd tab from the left):
+    * Filter by path substring.
+    * Sort (`avg_asc`, `p5_asc`, `size_desc`, `size_asc`, `path_asc`) — also
+      controls processing order during `APPLY`.
+    * Per-item checkboxes plus `All` / `None` / `Invert` / `Remove unchecked`
+      (unchecked items remain safely saved for later).
+    * Click path to open Explorer (`explorer.exe /select,<path>`).
+- Running `APPLY` with `DRY-RUN only` checked skips re-scanning completely,
+  re-verifies existence/`st_size`/`st_mtime_ns`/cloud/OneDrive/hardlinks/
+  `.jsonl`, removes finished items, and keeps TBW-capped, errored, locked, or
+  unchecked items.
+
+2.6 NVMe Thermal Guard, 10s SLC Pause & Physical-Disk Lock
+----------------------------------------------------------
+- **Regular SLC cooldown (`[SLC PAUSE]` / `[PAUZA SLC]`)**:
+    * Runs **independently** of the thermal guard — pauses `10 s`
+      (`COOLDOWN_SECONDS`) after every `32 GiB` (`COOLDOWN_BYTES`) written or
+      moved.
+- **NVMe Thermal guard** (default ON, `70 °C` ceiling, range `45–95 °C`):
+    * Runs **in addition** to the 10s SLC pause during `APPLY` on local drives.
+    * When temperature reaches `>= max °C`, pauses until the SSD cools to
+      `<= max(30, max - 10) °C` (`10 °C` hysteresis). Checked every `10 s` and
+      immediately after each SLC pause; polls every `3 s` while cooling with
+      `0.2 s` responsiveness for `Pause`/`Stop`. Cooling time is excluded from
+      `ETA`.
+    * Disabling Thermal guard only disables °C-based waiting; the regular 10s
+      SLC pause every `32 GiB` continues to run.
+- **Physical-disk lock** (`%TEMP%\ssd_gentle_refresh_disk_<phys_num>.lock`):
+    * Exclusive Win32 file handle (`CreateFileW`, `dwShareMode=0`), not a
+      thread-recursive named mutex. Prevents concurrent runs on partitions
+      sharing one physical SSD (e.g. `C:\` and `D:\` on `Disk 0`) across both
+      processes and threads; automatically released by the OS kernel on crash.
+      Stays held through optional `Auto-TRIM`.
+
+2.7 Percentage Progress Bar, ETA, Throughput & TBW Bar (since v9.4)
+-------------------------------------------------------------------
+- Modes: `exact` (`APPLY` from queue, `0–100%`), `approx` (whole drive vs.
+  `disk_usage().used`, capped at `99.5%`), and `indeterminate` (subfolder /
+  `TRIM`). Smooth intra-file `progress_cb` updates (~10×/s).
+- `ETA` excludes manual pause and thermal cooling time. Secondary `TBW` bar
+  turns amber at `80%` and red at `95%`.
+
+2.8 Compare CSV, Graph Zoom & Click-to-Explorer (since v9.6)
+------------------------------------------------------------
+- **`Compare CSV`**: loads a prior UTF-8 BOM `;` CSV, plots a dashed purple
+  `Baseline CSV` curve, and shows path-matched delta summary (avg `MB/s` and
+  `%`, improved `> +25 MB/s`, regressed `< -25 MB/s`).
+- **Zoom**: mouse wheel (`0.72×`/`1.38×`), drag X-range (`> 14 px`),
+  double-click or `Reset zoom`.
+- **Click point**: opens Explorer (`explorer.exe /select,<path>`).
+
+2.9 Profiles, config.json, Auto Probe, Auto-TRIM & Space Warning (since v9.6)
+-----------------------------------------------------------------------------
+- **`ssd_gentle_refresh_config.json`**: stores `version: 1`, `lang`
+  (`cs`|`en`), `last` settings (incl. thermal limit & queue sort), and custom
+  named `profiles` (via in-app `+ Save` modal).
+- **`Auto` threshold probe**: read-only `FILE_FLAG_NO_BUFFERING` sampling of up
+  to 3 files (`16–512 MiB`, max `128 MiB`/file, max 450 entries) -> suggests
+  `max(150, round(median * 0.45 / 100) * 100)` MB/s (fallback: `NVMe` `2000`,
+  `SATA` `250`, else `300`).
+- **`Auto-TRIM after APPLY completes`**: runs `defrag <drive> /L /U /V` when
+  `APPLY` succeeds (Admin, local drive, not stopped, `refreshed_files > 0`).
+- **Low free-space warning** in `APPLY` confirmation modal for `replace`/
+  `hybrid` when `< 10 GiB` or `< 5%` free.
+
+2.10 Drive Telemetry: Temps (incl. NVMe Log 0x02), PCIe Gen3/4/5, 4Kn/512e (v9.5, expanded in v9.8)
+---------------------------------------------------------------------------------------------------
+- `IOCTL_STORAGE_QUERY_PROPERTY` (`0x002D1400`) +
+  `IOCTL_STORAGE_GET_DEVICE_NUMBER` (`0x002D1080`) via `\\.\X:` (`access=0`
+  and `GENERIC_READ`, then `\\.\PhysicalDriveN`).
+- Descriptors: `PropertyId = 0` (model + `BusType`), `6` (`4Kn`/`512e`/`512n` +
+  alignment).
+- **PCIe Gen3 / Gen4 / Gen5 (new in v9.8):** pure Win32 `SetupAPI` + `CfgMgr32`
+  (no Admin, no subprocesses; `DEVPKEY_PciDevice_CurrentLinkSpeed` /
+  `CurrentLinkWidth` / `MaxLinkSpeed` / `MaxLinkWidth`, GUID
+  `{3AB22E31-8264-4B4E-9AF5-A8D2D8E33E62}`, PID `9–12`). Shown only for `NVMe`
+  drives (`Gen5`/`Gen4`/`Gen3` pill, or amber `Gen3/4` when running below max
+  link speed; tooltip shows e.g. `PCIe: Gen5 x4 (max Gen5 x4 · 32 GT/s)`).
+- **Universal SSD Support Pack (new in v9.9):**
+  1) **`SSD` vs `HDD` detection** via `StorageDeviceSeekPenaltyProperty (7)`
+     (`IncursSeekPenalty`). Rotational drives get an amber `HDD` badge and a
+     warning in the `APPLY` confirmation modal.
+  2) **NVMe (Gen1–Gen6, all controllers incl. Phison E18 / KC3000):**
+     `PropertyId 52/51` -> **`NVMe SMART/Health Log Page 0x02`** (`50/49`,
+     `subval = 0` & `0xFFFFFFFF`): `Composite` + `Sensors 1..8`, wear
+     (`Percentage Used %`), `Available Spare %`, lifetime `TBW`,
+     `Media Errors`, `POH`, `Critical Warning`, and `WCTEMP`/`CCTEMP` from
+     `Identify Controller`.
+  3) **SATA / AHCI SSDs (2.5" / M.2 SATA):** `52/51` -> `SMART_RCV_DRIVE_DATA`
+     (`0x0007C088`) -> `IOCTL_ATA_PASS_THROUGH` (`0x0004D02C`), attributes
+     `194`/`190` temp, `9` POH, `5` reallocated sectors.
+  4) **USB / external SSDs (USB-SATA / USB-NVMe / USB4):** `52/51` +
+     `NVMe Log 0x02` (USB4/UASP) -> standard read-only **T10 `SAT-16`
+     (`0x85`)** via `IOCTL_SCSI_PASS_THROUGH` (`0x0004D004`, `2 s` timeout).
+     Safety guard: ATA/SCSI pass-through is never sent to `NVMe` drives.
+  5) **Intel VMD / AMD RAID / proprietary drivers:** cached Admin-only
+     `MSFT_StorageReliabilityCounter` fallback.
+  6) Top-bar **`Diag`** button: read-only multi-probe diagnostics listing
+     exact probe status and `WinError` codes with one-click copy.
+- Auto-refreshes every `6 s`.
+
+2.11 Skip Rules, Limits & Output Files
+--------------------------------------
+- Always skipped dirs: `System Volume Information`, `$Recycle.Bin`.
+  When `System folders` is OFF: `Windows`, `WindowsApps`, `Recovery`,
+  `Config.Msi`, `MSOCache`, `PerfLogs`.
+- Always skipped files: `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`,
+  `dumpstack.log.tmp`, `dumpstack.log`, `*.ssdrefresh.tmp`.
+- Unsupported attributes: `SPARSE_FILE`, `COMPRESSED`, `ENCRYPTED`, reparse.
+- Cloud/OneDrive protection, `\\?\` paths > 260 chars, TBW cap, sleep
+  prevention, cancellable `defrag /L`, `NaN/Inf` validation, `block_mb`
+  `1–256 MiB`, `thermal_max_c` `45–95 °C`.
+- Sidecar files beside `.exe`/`.py`: `ssd_gentle_refresh_log.jsonl`,
+  `ssd_gentle_refresh_queue.json`, `ssd_gentle_refresh_config.json`.
+- Temp files in `%TEMP%`: `ssd_gentle_refresh_v99_scan_<pid>.csv` (UTF-8 BOM,
+  `;`), `ssd_gentle_refresh_disk_<phys_num>.lock`,
+  `SSDGentleRefresh_WebView2_v913\`.
+- PNG export: `1600×860 px` straight from HTML5 Canvas (in active UI language).
+
+
+================================================================================
+3. PROFILES, TOGGLES & RECOMMENDED WORKFLOW
+================================================================================
+Built-in profiles (3×2 grid):
+- Gen5    : `3500 MB/s`, min `8 MiB`, `v6 Replace` (PCIe 5.0 NVMe)
+- Gen4    : `2500 MB/s`, min `8 MiB`, `v6 Replace` (PCIe 4.0 NVMe / KC3000 / NM790)
+- Gen3    : `1500 MB/s`, min `8 MiB`, `v6 Replace` (PCIe 3.0 NVMe)
+- SATA    : `250 MB/s`,  min `4 MiB`, `v6 Replace` (SATA 2.5" / M.2 SATA SSD)
+- OS C:   : `1000 MB/s`, min `4 MiB`, `v7 hybrid`, system ON, SHA-256 ON, `C:\`
+- Full C: : `1000 MB/s`, min `0 MiB`, `v7 move`, system ON, Full ON, SHA-256 OFF, `C:\`
+
+9 toggles:
+- System folders (Windows, WinSxS)
+- Full Refresh (skip speed test)
+- Verify SHA-256 on NTFS Move
+- Average only (avg), ignore P5
+- Auto-TRIM after APPLY completes
+- False-dip filter (Anti-jitter)
+- Thermal guard (45–95 °C, default 70 °C)
+- Skip entire OneDrive
+- Ignore history (.jsonl)
+
+Recommended workflow:
+1. For `C:\` and `TRIM`, run `SSDGentleRefresh_v9.13.exe` as Administrator.
+2. Switch language (**`CS | EN`**) or theme in the top-right bar anytime.
+3. Pick a drive (or `Browse`), preset, or `Auto` threshold probe.
+4. Run **`DRY-RUN (read)`**, optionally filter/sort/uncheck items in the
+   **`Queue`** tab (2nd tab from left).
+5. Close disk-heavy apps, switch to **`APPLY (refresh)`**, keep
+   **`DRY-RUN only`** checked, and click **`▶ Refresh from DRY-RUN`**.
+6. Afterwards run **`TRIM (defrag /L)`** (or let `Auto-TRIM` run).
+
+
+================================================================================
+4. WHAT EVEN v9.13 CANNOT MOVE ON LIVE C:\
+================================================================================
+- `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, NTFS metadata (`$MFT`,
+  `$Boot`, `$LogFile`), Volume Shadow Copies (VSS),
+- resident mini-files (< ~700 B stored inside `$MFT`),
+- NTFS-compressed, sparse, and EFS-encrypted files,
+- hidden EFI boot partition (FAT32 outside `C:\`).
+
+
+================================================================================
+5. COMPLETE CHANGELOG (ALL VERSIONS v6.0 – v9.13 WEBVIEW)
+================================================================================
+
+v9.13 WebView (current — EZ / Pro mode, instant S.M.A.R.T. tooltip,
+kernel Global\ mutex, EZ auto-profile & S.M.A.R.T. APPLY warnings)
+  - Top-bar **`EZ | Pro`** switcher (beside `CS | EN`, persisted in
+    `ssd_gentle_refresh_config.json` as `"ui_mode": "ez" | "advanced"`):
+    * **`EZ` mode** hides advanced toggles, custom profiles, manual method
+      selection, and `Min size`/`TBW limit`/`Block`, showing a safe-defaults
+      summary card (`SHA-256`, `Anti-jitter`, `OneDrive`, `70 °C` guard,
+      `TBW 120 GiB`, `16 MiB block`, `hybrid` on `C:` / `v6 Replace` on data
+      drives; preserves queue method when running a `DRY-RUN` queue). Running
+      in `EZ` mode **never overwrites** your saved `Pro` preferences
+      (`ez_defaults: true`).
+    * **`Pro` mode** keeps the full control sidebar unchanged.
+  - **Auto-profile on drive-card click in `EZ` mode**: clicking `OS C:` sets
+    `1000 MB/s`, `NVMe Gen5` -> `3500`, `Gen4` -> `2500`, `Gen3` -> `1500`,
+    `SATA`/other -> `250`; `HDD` leaves profile unchanged and shows a warning.
+    `Pro` mode never overwrites manual settings when clicking a card.
+  - **Instant styled S.M.A.R.T. hover popover (`#driveTip`)**: replaces the
+    slow native Windows `title` tooltip (~0.5 s delay). Displays a tabular
+    layout with device specs (`type`, `PCIe`, `sectors`, `alignment`, `temp`,
+    `sensors`, `limits`) and `S.M.A.R.T.` metrics (`health %`, `wear`,
+    `spare/threshold`, **`total read TB`**, **`total written TB`**, `power-on`,
+    `power cycles`, `unsafe shutdowns`, `media errors`, `error log entries`,
+    and `Critical Warning` when non-zero).
+  - **True kernel `Global\SSDGentleRefresh_Disk_<N>` mutex** via
+    `CreateMutexW` (with `Local\` fallback on `ERROR_ACCESS_DENIED`): blocks
+    concurrent runs even across processes using different `%TEMP%` directories,
+    manages ownership on a dedicated holder thread (`WaitForSingleObject(0)` +
+    `ReleaseMutex` + `CloseHandle`), and enforces same-thread/cross-thread
+    exclusion via `_HELD_DISK_MUTEXES` (OS auto-recovers crashed owners via
+    `WAIT_ABANDONED`).
+  - **Automatic S.M.A.R.T. health warnings before `APPLY`**: shown in both the
+    confirmation modal (regular & queue) and Operation Log when
+    `crit_warning != 0`, `media_errors > 0`, `avail_spare <= avail_spare_thresh`,
+    or `health_pct < 70%`.
+  - Expanded `I18N` to **`300` keys** (`CS` & `EN`) and `28` API methods.
+  - Note: `P5` logic (`0.6 × threshold`), the regular 10s SLC cooldown every
+    `32 GiB`, Win32 clipboard copy, `100%` progress completion, and the `v9.12`
+    thermal guard toggle fix remain unchanged.
+
+v9.12 WebView (thermal guard toggle fix / HTML5 label bug)
+  - Fixed why **Thermal guard** could not be turned off by clicking: the whole
+    row was wrapped in one implicit `<label>` containing **two** `<input>`
+    elements (`#thermalMaxInput` first, hidden `#chkThermal` second). Per HTML5,
+    such a label binds exclusively to the **first** `<input>`, so clicking the
+    switch pill or label text always focused the `70 °C` box instead of
+    toggling the guard.
+  - Changed the row to `<div class="toggle-row">` with explicit
+    `<label for="chkThermal">` on the title, `°C`, and `.switch`. Clicking `70`
+    edits the temperature without toggling the switch.
+  - When turned off, the temperature input dims subtly (`opacity: 0.45`) and the
+    regular 10s SLC cooldown status reads purely `SLC pause (10 s)...` instead
+    of `SLC / thermal pause (10 s)...`.
+  - Verified with real mouse clicks (`Input.dispatchMouseEvent` in headless
+    Edge) on the slider, text, temperature input, and all 8 other switches.
+  - Note: `P5` logic (`0.6 × threshold`), the regular 10s SLC cooldown every
+    `32 GiB`, `v9.11` S.M.A.R.T. badges/tooltips, and `v9.10` fixes remain
+    unchanged.
+
+v9.11 WebView (S.M.A.R.T. health badge on drive cards & full
+total read/written hover tooltip)
+  - Added a color-coded health pill (`♥ %`, green ≥ 80%, amber 50–79%,
+    red < 50%) on every drive card right beside `Disk N` (inline SVG icon,
+    keeps the top row with `NVMe` / `Gen` / `4Kn` uncrowded).
+  - Extended standardized **NVMe SMART/Health Log Page `0x02`** parsing:
+    * `health_pct` (`max(0, 100 - Percentage Used)`)
+    * `avail_spare_thresh` (available spare threshold %)
+    * `tb_read` (total read from `Data Units Read`, bytes `32..47`)
+    * `tb_written` (total written from `Data Units Written`, bytes `48..63`)
+    * `power_cycles` (`112..127`), `power_on_hours` (`128..143`),
+      `unsafe_shutdowns` (`144..159`), `media_errors` (`160..175`),
+      `error_log_entries` (`176..191`).
+  - Extended **SATA/AHCI & USB `SAT-16`** parser with Attr `12` (`power_cycles`)
+    and Attr `231` (`SSD Life Left` -> `health_pct` in `0..100`, non-HDD only).
+    SATA TBW/TBR from Attr `241`/`242` is intentionally omitted because vendors
+    use incompatible LBA units (`512 B` vs `32 MiB` vs `1 GiB`).
+  - Stage 3/4 (`SATA`/`SAT-16`) now also runs when `power_on_hours` is missing,
+    so drives whose temperature already came from Windows `TempProp` still show
+    health and usage counters.
+  - Enriched the drive-card hover tooltip (CS & EN, `266` `I18N` keys):
+    S.M.A.R.T. health + wear + spare/threshold, total read (`TB`), total
+    written (`TB`), power-on hours, power cycles, unsafe shutdowns, media
+    errors, and error log entries (plus `⚠ NVMe Critical Warning` if non-zero).
+    The **`Diag`** modal report now prints all new fields (`TBR=`, `cycles=`,
+    `unsafe=`, `err_log=`, `thr=`).
+  - Note: `P5` logic (`0.6 × threshold`), the regular 10s SLC cooldown every
+    `32 GiB`, Win32 clipboard copy, and `100%` progress bar completion from
+    `v9.10` remain unchanged.
+
+v9.10 WebView (100% progress bar fix, native Win32 clipboard &
+multi-agent UI/backend audit fixes)
+  - Fixed Copy to Clipboard (`Operation Log -> Copy` and `Diag -> Copy report`):
+    `pywebview` loads `HTML_UI` via `CoreWebView2.NavigateToString` on the
+    opaque `about:blank` origin (`isSecureContext: false`), where both
+    `navigator.clipboard` and `localStorage` are unavailable. Added native
+    64-bit Win32 Unicode clipboard API `copy_to_clipboard()`
+    (`OpenClipboard`/`EmptyClipboard`/`GlobalAlloc(GMEM_MOVEABLE)`/
+    `GlobalLock`/`SetClipboardData(CF_UNICODETEXT)`/`CloseClipboard`, 5× retry)
+    plus JS `copyTextSafe()` and an empty-log toast.
+  - Fixed Progress Bar completion (always reaches `100.0 %` on clean finish):
+    * Non-queue drive-root scans (`mode="approx"`) divide by
+      `shutil.disk_usage().used` (which includes files smaller than
+      `min_size_mb`, e.g. `< 8 MiB`, NTFS metadata, `pagefile.sys`,
+      `System Volume Information`, `$Recycle.Bin`, and OneDrive), capped
+      live progress at `99.5 %`, and never called `force_pct=100.0` on
+      completion. Clean completion now sets `100.0 %`. (Note: `min_size_mb = 8`
+      still widens the gap shown by live `~%` during scanning.)
+    * Subfolder (`indeterminate`) and `TRIM` runs now end at `mode="done"`,
+      `pct=100.0`; cancelled/failed `TRIM` sets `pct=0.0` instead of showing
+      a misleading `100 %`.
+    * `Auto-TRIM` no longer wipes the completed `100 %` / `TBW` bar before
+      polling observes it, and automatically switches to the `Operation Log`
+      tab.
+    * Fixed missing `prog_done_bytes`/`prog_files_done` updates on
+      `log_skipped`, `read_bytes == 0`, retest `OSError`,
+      `tbw_oversized_skipped`, and `tbw_skipped`, and stopped overcounting
+      when `StopRequested` occurs mid-file.
+    * Fixed pause timers (10s SLC cooldown is accounted for, thermal guard and
+      user pause are no longer double-subtracted, `stop_job()` flushes
+      `_pause_started_at`).
+    * Fixed queue status counter (`q_pos` instead of raw original index) and
+      localized remaining Czech strings (`no SHA check`,
+      `NTFS Move SHA-256 ERROR`, `Refreshing from DRY-RUN queue`).
+  - Theme persistence (Dark/Light) stored in `ssd_gentle_refresh_config.json`
+    (`"theme"`) since `localStorage` is blocked on `about:blank`.
+  - Security & reliability fixes from the multi-agent audit:
+    * `get_local_drive_letter('')` / `('   ')` now returns `None` instead of
+      `'C:'`.
+    * `OneDrive` exclusion now also triggers when targeting a subfolder inside
+      `OneDrive\SubFolder`.
+    * Removed 3 earlier shadowed duplicate definitions
+      (`_query_nvme_smart_log02`, `_query_nvme_identify_temp_limits`,
+      `_query_wmi_temp_cached`).
+    * Hardened inputs: `load_done_log` and `get_history` skip non-dict JSON
+      lines (`get_history` clamps `limit` from 1); `load_compare_csv` catches
+      non-UTF-8 and `csv.Error`; `save_png_data` checks the
+      `data:image/png;base64,` prefix, `validate=True`, and the `PNG` magic
+      bytes; corrupted `queue.json` `threshold` cannot crash API polling;
+      `start_job(None)` and non-dict `save_custom_profile` return clean
+      errors; `delete_custom_profile` truncates names to `[:36]`;
+      `SetWindowTextW` now has `argtypes`/`restype`; diagnostics never emit
+      `xNone` or `GenNone`.
+    * `Delete .jsonl` and the 4 queue selection buttons are disabled while a
+      job runs (enforced in both UI and backend).
+    * Modals support `Escape`, backdrop click, and `Enter` submit;
+      `pollLoop` keeps `state.paused` synced across `CS | EN` switches;
+      `applyStaticI18n` translates `Stopped.` / `Zastaveno.`; `255` `I18N`
+      keys.
+    * Note on physical-disk lock scope: `acquire_physical_disk_mutex` uses a
+      `%TEMP%\ssd_gentle_refresh_disk_<N>.lock` lockfile (not a named
+      `Global\` mutex), so it synchronizes processes sharing the same
+      `%TEMP%`.
+  - Note: `P5` logic (`0.6 × threshold`) and the regular 10s SLC cooldown
+    every `32 GiB` remain unchanged.
+
+v9.9 WebView (Universal SSD Support Pack + Diag report)
+  - Added **`SSD` vs `HDD`** detection via `StorageDeviceSeekPenaltyProperty`
+    (`PropertyId = 7`), amber **`HDD`** badge on drive cards, and `APPLY`
+    confirmation warnings for HDDs and external **`USB`** SSDs.
+  - Added standardized **NVMe health** fields from `SMART/Health Log Page 0x02`
+    (`Percentage Used %`, `Available Spare %`, lifetime `TBW`, `Media Errors`,
+    `POH`, `Critical Warning`) to card tooltips & diagnostics (`⚠` on high wear
+    or media errors).
+  - Added **SATA / AHCI SSD** SMART fallbacks (`SMART_RCV_DRIVE_DATA`
+    `0x0007C088` + `IOCTL_ATA_PASS_THROUGH` `0x0004D02C`: attrs `194`/`190`,
+    `9`, `5`).
+  - Added **USB / external SSD** support via standard read-only **T10 `SAT-16`
+    (`0x85`)** (`IOCTL_SCSI_PASS_THROUGH` `0x0004D004`, `2 s` timeout).
+    ATA/SCSI opcodes are never sent to `NVMe` drives.
+  - Expanded quick profiles to a `3×2` grid adding **`Gen3`** (`1500 MB/s`)
+    and **`SATA`** (`250 MB/s`).
+  - Added top-bar **`Diag`** button (`get_drive_diagnostics()`): read-only
+    probe report with exact `WinError` codes + copy button (`CS` & `EN`, `253`
+    `I18N` keys).
+
+v9.8 WebView (PCIe Gen3/4/5 badges + Kingston KC3000 temp fix)
+  - Added PCIe generation pills (**`Gen5`** / **`Gen4`** / **`Gen3`**, or amber
+    **`Gen3/4`** when running below max link speed) beside `NVMe` on drive
+    cards via pure Win32 `SetupAPI` + `CfgMgr32` (no Admin required).
+  - Added `PCIe: GenX xY (max GenA xB · Z GT/s)` line to both CS and EN drive
+    card tooltips; SATA/USB drives do not receive misleading PCIe badges.
+  - Fixed missing temperatures on drives such as **Kingston KC3000 / Phison E18**
+    where `PropertyId 52/51` fail or return `0`: added direct fallback to
+    **NVMe SMART/Health Log Page `0x02`** (`PropertyId 50/49`, `Composite` +
+    `Sensors 1..8`, `subval 0` and `0xFFFFFFFF`), `WCTEMP`/`CCTEMP` lookup via
+    `Identify Controller`, `\\.\X:` `GENERIC_READ` attempt, defensive
+    °C/Kelvin normalization, and Admin-only cached WMI fallback
+    (`MSFT_StorageReliabilityCounter`).
+
+v9.7 WebView (full bilingual CS / EN support + language switcher)
+  - Added live **`CS | EN`** language switcher in the top bar (no restart).
+  - Translated the entire frontend (`238` `I18N` keys in both CS and EN: top
+    bar, drive cards/tooltips, sidebar, toggles, hover hints, KPIs, progress
+    bar, all 5 tabs incl. full `Help`/`Nápověda`, graph axes/legend/tooltip/
+    PNG export, modals, and toasts).
+  - Translated the entire backend (`_tr` helper, `METHOD_LABELS_I18N`, window
+    title `[Administrator]`/`[Správce]`, validation errors, dialog file types,
+    `TRIM`, progress phases, thermal guard, logs, and summaries).
+  - Persists `"lang"` (`"cs"` | `"en"`) in `localStorage` and
+    `ssd_gentle_refresh_config.json`; `.jsonl` / CSV tokens remain
+    language-neutral.
+  - Added typed `InsufficientSpaceError` (removes localized string dependency
+    in `hybrid` fallback).
+  - Shortened English threshold label to `Avg (MB/s)` so `P5 / Auto` stays on
+    a single aligned line.
+  - Added both Czech (`readme_pro_ssd_gentle_refresh_v9_7_cs.txt`) and English
+    (`readme_for_ssd_gentle_refresh_v9_7_en.txt`) readmes.
+  - `P5` logic (`0.6 × threshold`) and the regular 10s SLC pause every `32 GiB`
+    remain unchanged.
+
+v9.6 WebView (persistent interactive queue, thermal guard, physical-disk lock,
+compare CSV, graph zoom, profiles, Auto-TRIM, Auto threshold probe)
+  - Persistent `DRY-RUN -> APPLY` queue (`ssd_gentle_refresh_queue.json`,
+    atomic writes, per-item `enabled`).
+  - `Queue (N)` tab: search, sort (`avg_asc`/`p5_asc`/`size_desc`/`size_asc`/
+    `path_asc`), `All`/`None`/`Invert`/`Remove unchecked`, click -> Explorer.
+  - NVMe Thermal guard (default ON, `70 °C`, `45–95 °C`, `10 °C` hysteresis,
+    polled every `10 s` and after SLC pause; excluded from `ETA`; regular 10s
+    SLC pause every 32 GiB remains active independently).
+  - Exclusive physical-disk lock (`%TEMP%\ssd_gentle_refresh_disk_<N>.lock`,
+    `CreateFileW` with `dwShareMode=0`).
+  - `Compare CSV`, X-zoom (wheel/drag/dblclick/`Reset zoom`), click point ->
+    Explorer; fixed `ctx.clip()` placement after axes/labels.
+  - Saved settings & custom profiles (`ssd_gentle_refresh_config.json`, in-app
+    `+ Save` modal).
+  - Optional `Auto-TRIM`, read-only `Auto` threshold probe, low free-space
+    warning (`< 10 GiB` or `< 5%`).
+
+v9.5 WebView (NVMe temps fix + 4Kn/512e/BusType/Disk #)
+  - Fixed temperature `PropertyId` `14` -> `52`/`51` and min buffer `48 B` ->
+    `40 B` (1-sensor NVMe drives); direct `\\.\X:` (`access=0`) works without
+    Admin. Added `BusType`, `4Kn`/`512e`/`512n`, `Disk N`, alignment warning,
+    secondary sensors, and detailed tooltips.
+
+v9.4 WebView (progress bar, ETA, TBW bar, P5 log tags, avg-only)
+  - Real `exact`/`approx`/`indeterminate` progress bar, `progress_cb`, `ETA`
+    (excludes pause), `TBW` bar, `[P5 / avg]` trigger tag in log & `.jsonl`,
+    `Average only (avg), ignore P5` toggle.
+
+v9.3 WebView (DRY-RUN -> APPLY cold-file queue without re-scanning)
+  - In-memory cold-file queue, fresh pre-write safety checks, safe resume after
+    TBW cap or `Stop`, compacted `860 px` sidebar.
+
+v9.2 WebView (modern Windows 11 Fluent WebView2 GUI over v8.6 engine)
+  - Offline Edge WebView2 UI, dark/light theme (`DwmSetWindowAttribute`), live
+    drive cards, 6 KPIs, 4 tabs, HTML5 Canvas + PNG without Pillow, `Pause`,
+    sleep prevention, full v8.6 engine (B1–B11).
+
+v8.6 GUI (pure tkinter — audit fixes B1–B11)
+  - B1 extra NTFS attributes, B2 `ReplaceFileW 1176/1177` recovery warnings,
+    B3 `\\?\` `disk_usage`, B4 `h_vol` leak, B5 `NaN/Inf` & `block_mb 1–256`,
+    B6 UNC block & cancellable `defrag /L`, B7 batched log & error-point cap,
+    B8 TrueType PNG & legend, B9 `set_file_times` -> attrs order,
+    B10 `sha_mismatch` excluded from post-refresh mean, B11 open `.jsonl`,
+    `memoryview` bitmap, `BACKUP_SEMANTICS`, orphan `.tmp` cleanup, OneDrive
+    root check, `modified_skipped`, multi-monitor tooltips.
+
+v8.5 GUI — fixed swapped `ReplaceFileW` `1175 / 1176 / 1177` codes,
+  `os.replace` recovery, delete `.tmp` only if original exists.
+v8.4 GUI — TOCTOU guard, Full Refresh CSV, `partial_move`, `sha_status`.
+v8.3 GUI — thread-safe streaming CSV (`csv_lock`), red error points, folder
+  handle release before `yield`, multi-zone Anti-jitter, last-32 protection.
+v8.2 GUI — pure `v6` hardlink block, `sha_mismatch`, oversized TBW skip,
+  1–7 cluster allocator fix, `Avg` Anti-jitter, stronger OneDrive guard,
+  SHA-1 short `.tmp` names (>235 chars).
+v8.1 GUI — two-column toggles, positive Anti-jitter, `memoryview` buffer.
+v8.0 GUI — native `tk.Canvas` speed graph with CSV & PNG export.
+v7.0 GUI — NTFS Defrag API (`hybrid`/`move`), `SeBackupPrivilege`/
+  `SeManageVolumePrivilege`, `Full Refresh`.
+v6.0 GUI — initial `tkinter` release: `NO_BUFFERING`, `P5`, Anti-jitter,
+  `.tmp` + SHA-256 + `ReplaceFileW`, TBW cap, 32 GiB / 10s SLC pause, TRIM.
+
+
+================================================================================
+6. REQUIREMENTS, BUILDING (.EXE), LICENSE & DISCLAIMER
+================================================================================
+Requirements:
+- Windows 10 / Windows 11 (64-bit) with Microsoft Edge WebView2 Runtime
+- Python 3.11+ (built with Python 3.13.17)
+- `pywebview 6+` (tested with `6.2.1`; Pillow not required)
+- `PyInstaller 6+` (built with `6.22.3`)
+
+Recommended `.exe` build command:
+
+  pyinstaller --onefile --console --hide-console hide-early --clean ^
+    --icon=ssd_felcar.ico --add-data "ssd_felcar.ico;." ^
+    --name SSDGentleRefresh_v9.13 ssd_gentle_refresh_v9.13_webview.py
+
+Files in v9.13 WebView:
+- `SSDGentleRefresh_v9.13.exe`
+- `ssd_gentle_refresh_v9.13_webview.py`
+- `readme_pro_ssd_gentle_refresh_v9_13_cs.txt` (Czech)
+- `readme_for_ssd_gentle_refresh_v9_13_en.txt` (English)
+- runtime sidecars: `ssd_gentle_refresh_log.jsonl`,
+  `ssd_gentle_refresh_queue.json`, `ssd_gentle_refresh_config.json`
+
+License & disclaimer:
+Provided "as is" (MIT License) without warranty of any kind. Always keep an
+up-to-date backup before working on important data.
+================================================================================

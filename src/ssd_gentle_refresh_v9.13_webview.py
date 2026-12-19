@@ -1,0 +1,9610 @@
+#!/usr/bin/env python3
+# SSD Gentle Refresh v9.13 WebView (EZ/Pro mode, instant drive tooltip, Global\ CreateMutexW, EZ auto-profile, SMART APPLY warning)
+# Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
+# + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
+# + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
+
+import atexit
+import base64
+import csv
+import ctypes
+from ctypes import wintypes as wt
+import datetime
+import hashlib
+import heapq
+import json
+import math
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
+
+VERSION = "9.13 WebView"
+ICON_FILENAME = "ssd_felcar.ico"
+MAX_GRAPH_POINTS = 4000
+MAX_GRAPH_ERRORS = 1000
+MAX_BLOCK_MB = 256
+MAX_UI_LOG_BUFFER = 4000
+
+# ======================================================================================
+# Win32 konstanty a API (kernel32.dll + advapi32.dll + user32.dll + dwmapi.dll)
+# ======================================================================================
+
+if os.name == "nt":
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    try:
+        dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
+    except OSError:
+        dwmapi = None
+else:
+    kernel32 = None
+    advapi32 = None
+    user32 = None
+    dwmapi = None
+
+INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF
+
+GENERIC_READ = 0x80000000
+GENERIC_WRITE = 0x40000000
+FILE_READ_ATTRIBUTES = 0x00000080
+FILE_WRITE_ATTRIBUTES = 0x00000100
+SYNCHRONIZE = 0x00100000
+
+FILE_SHARE_READ = 0x00000001
+FILE_SHARE_WRITE = 0x00000002
+FILE_SHARE_DELETE = 0x00000004
+
+CREATE_ALWAYS = 2
+OPEN_EXISTING = 3
+
+FILE_ATTRIBUTE_READONLY = 0x00000001
+FILE_ATTRIBUTE_HIDDEN = 0x00000002
+FILE_ATTRIBUTE_SYSTEM = 0x00000004
+FILE_ATTRIBUTE_ARCHIVE = 0x00000020
+FILE_ATTRIBUTE_NORMAL = 0x00000080
+FILE_ATTRIBUTE_TEMPORARY = 0x00000100
+FILE_ATTRIBUTE_SPARSE_FILE = 0x00000200
+FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400
+FILE_ATTRIBUTE_COMPRESSED = 0x00000800
+FILE_ATTRIBUTE_OFFLINE = 0x00001000
+FILE_ATTRIBUTE_NOT_CONTENT_INDEXED = 0x00002000
+FILE_ATTRIBUTE_ENCRYPTED = 0x00004000
+FILE_ATTRIBUTE_NO_SCRUB_DATA = 0x00020000
+FILE_ATTRIBUTE_RECALL_ON_OPEN = 0x00040000
+FILE_ATTRIBUTE_PINNED = 0x00080000
+FILE_ATTRIBUTE_UNPINNED = 0x00100000
+FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS = 0x00400000
+
+CLOUD_FILE_MASK = (
+    FILE_ATTRIBUTE_RECALL_ON_OPEN
+    | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+)
+UNSUPPORTED_ATTR_MASK = (
+    FILE_ATTRIBUTE_SPARSE_FILE
+    | FILE_ATTRIBUTE_COMPRESSED
+    | FILE_ATTRIBUTE_ENCRYPTED
+)
+RESTORABLE_ATTR_MASK = (
+    FILE_ATTRIBUTE_READONLY
+    | FILE_ATTRIBUTE_HIDDEN
+    | FILE_ATTRIBUTE_SYSTEM
+    | FILE_ATTRIBUTE_ARCHIVE
+)
+PRESERVED_EXTRA_ATTR_MASK = (
+    FILE_ATTRIBUTE_TEMPORARY
+    | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED
+    | FILE_ATTRIBUTE_NO_SCRUB_DATA
+    | FILE_ATTRIBUTE_PINNED
+    | FILE_ATTRIBUTE_UNPINNED
+)
+
+IO_REPARSE_TAG_SYMLINK = 0xA000000C
+IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
+IO_REPARSE_TAG_CLOUD = 0x9000001A
+IO_REPARSE_TAG_CLOUD_MASK = 0x0000F000
+
+FILE_FLAG_WRITE_THROUGH = 0x80000000
+FILE_FLAG_NO_BUFFERING = 0x20000000
+FILE_FLAG_SEQUENTIAL_SCAN = 0x08000000
+FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+FILE_FLAG_OPEN_NO_RECALL = 0x00100000
+
+FILE_BEGIN = 0
+REPLACEFILE_IGNORE_MERGE_ERRORS = 0x00000002
+
+# NTFS Defragmentation API & Storage Telemetry IOCTLs
+FSCTL_GET_VOLUME_BITMAP = 0x0009006F
+FSCTL_GET_RETRIEVAL_POINTERS = 0x00090073
+FSCTL_MOVE_FILE = 0x00090074
+IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400
+IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x002D1080
+SMART_RCV_DRIVE_DATA = 0x0007C088
+IOCTL_ATA_PASS_THROUGH = 0x0004D02C
+IOCTL_SCSI_PASS_THROUGH = 0x0004D004
+ATA_FLAGS_DATA_IN = 0x0002
+SCSI_IOCTL_DATA_IN = 1
+
+ERROR_ACCESS_DENIED = 5
+ERROR_SHARING_VIOLATION = 32
+ERROR_LOCK_VIOLATION = 33
+ERROR_HANDLE_EOF = 38
+ERROR_INVALID_PARAMETER = 87
+ERROR_DISK_FULL = 112
+ERROR_INVALID_NAME = 123
+ERROR_ALREADY_EXISTS = 183
+WAIT_OBJECT_0 = 0x00000000
+WAIT_ABANDONED = 0x00000080
+WAIT_TIMEOUT = 0x00000102
+ERROR_FILENAME_EXCED_RANGE = 206
+ERROR_MORE_DATA = 234
+ERROR_UNABLE_TO_REMOVE_REPLACED = 1175
+ERROR_UNABLE_TO_MOVE_REPLACEMENT = 1176
+ERROR_UNABLE_TO_MOVE_REPLACEMENT_2 = 1177
+
+TOKEN_ADJUST_PRIVILEGES = 0x0020
+TOKEN_QUERY = 0x0008
+SE_PRIVILEGE_ENABLED = 0x00000002
+
+MEM_COMMIT = 0x00001000
+MEM_RESERVE = 0x00002000
+MEM_RELEASE = 0x00008000
+PAGE_READWRITE = 0x04
+
+ES_CONTINUOUS = 0x80000000
+ES_SYSTEM_REQUIRED = 0x00000001
+
+DRIVE_REMOVABLE = 2
+DRIVE_FIXED = 3
+CREATE_NO_WINDOW = 0x08000000
+
+WAIT_OBJECT_0 = 0x00000000
+WAIT_ABANDONED = 0x00000080
+WAIT_TIMEOUT = 0x00000102
+
+THERMAL_DEFAULT_MAX_C = 70
+THERMAL_HYSTERESIS_C = 10
+THERMAL_CHECK_INTERVAL_S = 10.0
+THERMAL_POLL_SLEEP_S = 3.0
+
+DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+DWMWA_WINDOW_CORNER_PREFERENCE = 33
+DWMWA_CAPTION_COLOR = 35
+DWMWA_TEXT_COLOR = 36
+
+ALWAYS_SKIP_DIR_NAMES = {
+    "system volume information",
+    "$recycle.bin",
+}
+
+NON_SYSTEM_SKIP_DIR_NAMES = {
+    "windows",
+    "windowsapps",
+    "recovery",
+    "config.msi",
+    "msocache",
+    "perflogs",
+}
+
+SKIP_FILE_NAMES = {
+    "pagefile.sys",
+    "hiberfil.sys",
+    "swapfile.sys",
+    "dumpstack.log.tmp",
+    "dumpstack.log",
+}
+
+SYSTEM_DRIVE_PREFIX = (os.environ.get("SystemDrive", "C:").rstrip("\\") + "\\").lower()
+SYSTEM_MOVE_PATH_PREFIXES = (
+    SYSTEM_DRIVE_PREFIX + "windows\\",
+    SYSTEM_DRIVE_PREFIX + "windowsapps\\",
+    SYSTEM_DRIVE_PREFIX + "program files\\",
+    SYSTEM_DRIVE_PREFIX + "program files (x86)\\",
+    SYSTEM_DRIVE_PREFIX + "programdata\\",
+)
+
+COOLDOWN_BYTES = 32 * 1024 * 1024 * 1024  # 32 GiB
+COOLDOWN_SECONDS = 10
+FREE_SPACE_RESERVE = 512 * 1024 * 1024    # 512 MiB
+MIN_P5_BLOCK_BYTES = 4 * 1024 * 1024      # 4 MiB
+BITMAP_WINDOW_BYTES = 4 * 1024 * 1024     # 4 MiB = 33.5M clusteru (~128 GiB pri 4 KiB clusteru)
+
+SUPPORTED_LANGS = ("cs", "en")
+DEFAULT_LANG = "cs"
+
+
+def normalize_lang(raw: Any) -> str:
+    s = str(raw or "").strip().lower()
+    return "en" if s.startswith("en") else "cs"
+
+
+def _tr(lang: str, cs: str, en: str) -> str:
+    return en if lang == "en" else cs
+
+
+METHOD_LABELS_I18N = {
+    "cs": {
+        "replace": "v6 Bezpečný přepis (kopie + SHA-256 před výměnou)",
+        "hybrid": "v7 Systémový hybrid (Windows/WinSxS/zamčené přes NTFS Move, zbytek v6)",
+        "move": "v7 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše — bez .tmp)",
+    },
+    "en": {
+        "replace": "v6 Safe Replace (temp copy + SHA-256 before swap)",
+        "hybrid": "v7 System Hybrid (Windows/WinSxS/locked via NTFS Move, rest via v6)",
+        "move": "v7 Pure NTFS Move (FSCTL_MOVE_FILE for all — no .tmp)",
+    },
+}
+METHOD_LABELS = METHOD_LABELS_I18N["cs"]
+
+
+class FILETIME(ctypes.Structure):
+    _fields_ = [
+        ("dwLowDateTime", wt.DWORD),
+        ("dwHighDateTime", wt.DWORD),
+    ]
+
+
+class LUID(ctypes.Structure):
+    _fields_ = [
+        ("LowPart", wt.DWORD),
+        ("HighPart", wt.LONG),
+    ]
+
+
+class LUID_AND_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [
+        ("Luid", LUID),
+        ("Attributes", wt.DWORD),
+    ]
+
+
+class TOKEN_PRIVILEGES(ctypes.Structure):
+    _fields_ = [
+        ("PrivilegeCount", wt.DWORD),
+        ("Privileges", LUID_AND_ATTRIBUTES * 1),
+    ]
+
+
+class MOVE_FILE_DATA(ctypes.Structure):
+    _fields_ = [
+        ("FileHandle", wt.HANDLE),
+        ("StartingVcn", ctypes.c_int64),
+        ("StartingLcn", ctypes.c_int64),
+        ("ClusterCount", wt.DWORD),
+    ]
+
+
+class STORAGE_DEVICE_NUMBER(ctypes.Structure):
+    _fields_ = [
+        ("DeviceType", wt.DWORD),
+        ("DeviceNumber", wt.DWORD),
+        ("PartitionNumber", wt.DWORD),
+    ]
+
+
+class STORAGE_PROPERTY_QUERY(ctypes.Structure):
+    _fields_ = [
+        ("PropertyId", wt.DWORD),
+        ("QueryType", wt.DWORD),
+        ("AdditionalParameters", ctypes.c_ubyte * 1),
+    ]
+
+
+if kernel32 is not None and advapi32 is not None:
+    kernel32.GetCurrentProcess.argtypes = []
+    kernel32.GetCurrentProcess.restype = wt.HANDLE
+
+    kernel32.CreateFileW.argtypes = [
+        wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE
+    ]
+    kernel32.CreateFileW.restype = wt.HANDLE
+
+    kernel32.ReadFile.argtypes = [
+        wt.HANDLE, wt.LPVOID, wt.DWORD, ctypes.POINTER(wt.DWORD), wt.LPVOID
+    ]
+    kernel32.ReadFile.restype = wt.BOOL
+
+    kernel32.WriteFile.argtypes = [
+        wt.HANDLE, wt.LPCVOID, wt.DWORD, ctypes.POINTER(wt.DWORD), wt.LPVOID
+    ]
+    kernel32.WriteFile.restype = wt.BOOL
+
+    kernel32.SetFilePointerEx.argtypes = [
+        wt.HANDLE, ctypes.c_int64, ctypes.POINTER(ctypes.c_int64), wt.DWORD
+    ]
+    kernel32.SetFilePointerEx.restype = wt.BOOL
+
+    kernel32.SetEndOfFile.argtypes = [wt.HANDLE]
+    kernel32.SetEndOfFile.restype = wt.BOOL
+
+    kernel32.FlushFileBuffers.argtypes = [wt.HANDLE]
+    kernel32.FlushFileBuffers.restype = wt.BOOL
+
+    kernel32.CloseHandle.argtypes = [wt.HANDLE]
+    kernel32.CloseHandle.restype = wt.BOOL
+
+    kernel32.DeviceIoControl.argtypes = [
+        wt.HANDLE, wt.DWORD, wt.LPVOID, wt.DWORD,
+        wt.LPVOID, wt.DWORD, ctypes.POINTER(wt.DWORD), wt.LPVOID
+    ]
+    kernel32.DeviceIoControl.restype = wt.BOOL
+
+    kernel32.GetDiskFreeSpaceW.argtypes = [
+        wt.LPCWSTR,
+        ctypes.POINTER(wt.DWORD),
+        ctypes.POINTER(wt.DWORD),
+        ctypes.POINTER(wt.DWORD),
+        ctypes.POINTER(wt.DWORD),
+    ]
+    kernel32.GetDiskFreeSpaceW.restype = wt.BOOL
+
+    kernel32.ReplaceFileW.argtypes = [
+        wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, wt.LPVOID, wt.LPVOID
+    ]
+    kernel32.ReplaceFileW.restype = wt.BOOL
+
+    kernel32.GetFileAttributesW.argtypes = [wt.LPCWSTR]
+    kernel32.GetFileAttributesW.restype = wt.DWORD
+
+    kernel32.SetFileAttributesW.argtypes = [wt.LPCWSTR, wt.DWORD]
+    kernel32.SetFileAttributesW.restype = wt.BOOL
+
+    kernel32.CreateMutexW.argtypes = [wt.LPVOID, wt.BOOL, wt.LPCWSTR]
+    kernel32.CreateMutexW.restype = wt.HANDLE
+
+    kernel32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+    kernel32.WaitForSingleObject.restype = wt.DWORD
+
+    kernel32.ReleaseMutex.argtypes = [wt.HANDLE]
+    kernel32.ReleaseMutex.restype = wt.BOOL
+
+    kernel32.GetFileTime.argtypes = [
+        wt.HANDLE, ctypes.POINTER(FILETIME), ctypes.POINTER(FILETIME), ctypes.POINTER(FILETIME)
+    ]
+    kernel32.GetFileTime.restype = wt.BOOL
+
+    kernel32.SetFileTime.argtypes = [
+        wt.HANDLE, ctypes.POINTER(FILETIME), ctypes.POINTER(FILETIME), ctypes.POINTER(FILETIME)
+    ]
+    kernel32.SetFileTime.restype = wt.BOOL
+
+    kernel32.VirtualAlloc.argtypes = [wt.LPVOID, ctypes.c_size_t, wt.DWORD, wt.DWORD]
+    kernel32.VirtualAlloc.restype = wt.LPVOID
+
+    kernel32.VirtualFree.argtypes = [wt.LPVOID, ctypes.c_size_t, wt.DWORD]
+    kernel32.VirtualFree.restype = wt.BOOL
+
+    kernel32.GetLogicalDrives.argtypes = []
+    kernel32.GetLogicalDrives.restype = wt.DWORD
+
+    kernel32.GetDriveTypeW.argtypes = [wt.LPCWSTR]
+    kernel32.GetDriveTypeW.restype = wt.UINT
+
+    kernel32.GetOEMCP.argtypes = []
+    kernel32.GetOEMCP.restype = wt.UINT
+
+    kernel32.SetThreadExecutionState.argtypes = [wt.DWORD]
+    kernel32.SetThreadExecutionState.restype = wt.DWORD
+
+    kernel32.CreateMutexW.argtypes = [wt.LPVOID, wt.BOOL, wt.LPCWSTR]
+    kernel32.CreateMutexW.restype = wt.HANDLE
+
+    kernel32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+    kernel32.WaitForSingleObject.restype = wt.DWORD
+
+    kernel32.ReleaseMutex.argtypes = [wt.HANDLE]
+    kernel32.ReleaseMutex.restype = wt.BOOL
+
+    advapi32.OpenProcessToken.argtypes = [wt.HANDLE, wt.DWORD, ctypes.POINTER(wt.HANDLE)]
+    advapi32.OpenProcessToken.restype = wt.BOOL
+
+    advapi32.LookupPrivilegeValueW.argtypes = [wt.LPCWSTR, wt.LPCWSTR, ctypes.POINTER(LUID)]
+    advapi32.LookupPrivilegeValueW.restype = wt.BOOL
+
+    advapi32.AdjustTokenPrivileges.argtypes = [
+        wt.HANDLE, wt.BOOL, ctypes.POINTER(TOKEN_PRIVILEGES), wt.DWORD, wt.LPVOID, wt.LPVOID
+    ]
+    advapi32.AdjustTokenPrivileges.restype = wt.BOOL
+
+    if user32 is not None:
+        user32.FindWindowW.argtypes = [wt.LPCWSTR, wt.LPCWSTR]
+        user32.FindWindowW.restype = wt.HWND
+
+        user32.LoadImageW.argtypes = [wt.HINSTANCE, wt.LPCWSTR, wt.UINT, ctypes.c_int, ctypes.c_int, wt.UINT]
+        user32.LoadImageW.restype = wt.HANDLE
+
+        user32.SendMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+        user32.SendMessageW.restype = wt.LPARAM
+
+        user32.SetWindowTextW.argtypes = [wt.HWND, wt.LPCWSTR]
+        user32.SetWindowTextW.restype = wt.BOOL
+
+        user32.OpenClipboard.argtypes = [wt.HWND]
+        user32.OpenClipboard.restype = wt.BOOL
+
+        user32.EmptyClipboard.argtypes = []
+        user32.EmptyClipboard.restype = wt.BOOL
+
+        user32.SetClipboardData.argtypes = [wt.UINT, wt.HANDLE]
+        user32.SetClipboardData.restype = wt.HANDLE
+
+        user32.CloseClipboard.argtypes = []
+        user32.CloseClipboard.restype = wt.BOOL
+
+        kernel32.GlobalAlloc.argtypes = [wt.UINT, ctypes.c_size_t]
+        kernel32.GlobalAlloc.restype = wt.HANDLE
+
+        kernel32.GlobalLock.argtypes = [wt.HANDLE]
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+
+        kernel32.GlobalUnlock.argtypes = [wt.HANDLE]
+        kernel32.GlobalUnlock.restype = wt.BOOL
+
+        kernel32.GlobalFree.argtypes = [wt.HANDLE]
+        kernel32.GlobalFree.restype = wt.HANDLE
+
+    if dwmapi is not None:
+        dwmapi.DwmSetWindowAttribute.argtypes = [wt.HWND, wt.DWORD, wt.LPVOID, wt.DWORD]
+        dwmapi.DwmSetWindowAttribute.restype = ctypes.c_long
+
+
+class StopRequested(Exception):
+    pass
+
+
+class ImmovableFileError(Exception):
+    pass
+
+
+class SourceModifiedError(Exception):
+    pass
+
+
+class InsufficientSpaceError(RuntimeError):
+    pass
+
+
+# ======================================================================================
+# Win32 pomocne funkce, privilegia, telemetrie a DWM motiv
+# ======================================================================================
+
+class AlignedBuffer:
+    def __init__(self, size: int):
+        self.size = size
+        self.ptr = kernel32.VirtualAlloc(None, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)
+        if not self.ptr:
+            raise ctypes.WinError(ctypes.get_last_error())
+        self._arr = (ctypes.c_char * size).from_address(self.ptr)
+        self._mv = memoryview(self._arr)
+
+    def as_ctypes_view(self, length: int):
+        return self._mv[:length]
+
+    def close(self):
+        if getattr(self, "_mv", None) is not None:
+            try:
+                self._mv.release()
+            except Exception:
+                pass
+            self._mv = None
+        self._arr = None
+        if self.ptr:
+            kernel32.VirtualFree(self.ptr, 0, MEM_RELEASE)
+            self.ptr = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
+
+
+def is_valid_handle(h) -> bool:
+    return h not in (None, 0, INVALID_HANDLE_VALUE, -1)
+
+
+def is_admin() -> bool:
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def enable_privileges(names: List[str]) -> Dict[str, bool]:
+    results = {n: False for n in names}
+    if kernel32 is None or advapi32 is None:
+        return results
+    h_token = wt.HANDLE()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, ctypes.byref(h_token)
+    ):
+        return results
+
+    try:
+        for name in names:
+            luid = LUID()
+            if not advapi32.LookupPrivilegeValueW(None, name, ctypes.byref(luid)):
+                continue
+            tp = TOKEN_PRIVILEGES()
+            tp.PrivilegeCount = 1
+            tp.Privileges[0].Luid = luid
+            tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED
+            ctypes.set_last_error(0)
+            ok = advapi32.AdjustTokenPrivileges(h_token, False, ctypes.byref(tp), 0, None, None)
+            err = ctypes.get_last_error()
+            results[name] = bool(ok and err == 0)
+    finally:
+        kernel32.CloseHandle(h_token)
+    return results
+
+
+def set_prevent_sleep(prevent: bool) -> None:
+    if kernel32 is None:
+        return
+    try:
+        flags = (ES_CONTINUOUS | ES_SYSTEM_REQUIRED) if prevent else ES_CONTINUOUS
+        kernel32.SetThreadExecutionState(flags)
+    except Exception:
+        pass
+
+
+def get_app_dir() -> str:
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def get_resource_path(filename: str) -> str:
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidate = os.path.join(meipass, filename)
+        if os.path.exists(candidate):
+            return candidate
+    return os.path.join(get_app_dir(), filename)
+
+
+def get_local_drive_letter(path: str) -> Optional[str]:
+    if not path or not str(path).strip():
+        return None
+    drive, _ = os.path.splitdrive(os.path.abspath(str(path).strip()))
+    if len(drive) == 2 and drive[1] == ":" and drive[0].isascii() and drive[0].isalpha():
+        return drive.upper()
+    return None
+
+
+def _safe_finite_float(raw: Any, default: float = 0.0) -> float:
+    try:
+        v = float(raw)
+        return v if math.isfinite(v) else default
+    except (ValueError, TypeError):
+        return default
+
+
+def parse_float_field(raw: Any, lang: str = DEFAULT_LANG) -> float:
+    val = float(str(raw).strip().replace(",", "."))
+    if not math.isfinite(val):
+        raise ValueError(_tr(lang, "Hodnota musí být konečné číslo.", "Value must be a finite number."))
+    return val
+
+
+def restore_file_attrs_preserving_extra(win_path: str, orig_attrs: int) -> None:
+    if kernel32 is None:
+        return
+    managed_mask = RESTORABLE_ATTR_MASK | PRESERVED_EXTRA_ATTR_MASK
+    cur = kernel32.GetFileAttributesW(win_path)
+    if cur != INVALID_FILE_ATTRIBUTES:
+        desired = (cur & ~managed_mask) | (orig_attrs & managed_mask)
+        if desired == 0:
+            desired = FILE_ATTRIBUTE_NORMAL
+        if desired != cur:
+            kernel32.SetFileAttributesW(win_path, desired)
+    else:
+        restored = orig_attrs & managed_mask
+        if restored:
+            kernel32.SetFileAttributesW(win_path, restored)
+
+
+def get_physical_drive_number(drive_letter: str) -> Optional[int]:
+    if kernel32 is None:
+        return None
+    d = drive_letter.rstrip("\\")
+    h = kernel32.CreateFileW(
+        f"\\\\.\\{d}", 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None
+    )
+    if not is_valid_handle(h):
+        return None
+    try:
+        sdn = STORAGE_DEVICE_NUMBER()
+        ret = wt.DWORD(0)
+        ok = kernel32.DeviceIoControl(
+            h,
+            IOCTL_STORAGE_GET_DEVICE_NUMBER,
+            None,
+            0,
+            ctypes.byref(sdn),
+            ctypes.sizeof(sdn),
+            ctypes.byref(ret),
+            None,
+        )
+        return int(sdn.DeviceNumber) if ok else None
+    finally:
+        kernel32.CloseHandle(h)
+
+
+STORAGE_BUS_TYPE_MAP = {
+    1: "SCSI",
+    2: "ATAPI",
+    3: "ATA",
+    7: "USB",
+    8: "RAID",
+    9: "iSCSI",
+    10: "SAS",
+    11: "SATA",
+    12: "SD",
+    13: "MMC",
+    14: "Virt",
+    15: "VHD",
+    16: "Spaces",
+    17: "NVMe",
+    18: "SCM",
+    19: "UFS",
+    20: "NVMe-oF",
+}
+
+
+def _read_cstr_at(raw: bytes, off: int) -> str:
+    if off <= 0 or off >= len(raw):
+        return ""
+    end = raw.find(b"\x00", off)
+    seg = raw[off:] if end == -1 else raw[off:end]
+    return seg.decode("ascii", errors="ignore").strip()
+
+
+PCIE_SPEED_GTS = {
+    1: "2.5 GT/s",
+    2: "5 GT/s",
+    3: "8 GT/s",
+    4: "16 GT/s",
+    5: "32 GT/s",
+    6: "64 GT/s",
+}
+
+_WMI_TEMP_CACHE: Dict[int, Tuple[float, Optional[int], Optional[int]]] = {}
+_WMI_TEMP_LOCK = threading.Lock()
+
+
+def _normalize_temp_c(raw_val: int) -> Optional[int]:
+    if 5 <= raw_val <= 115:
+        return int(raw_val)
+    # Defensive fallback for firmware reporting Kelvin instead of Celsius
+    if 278 <= raw_val <= 388:
+        return int(raw_val - 273)
+    return None
+
+
+def _normalize_limit_c(raw_val: int) -> Optional[int]:
+    if 40 <= raw_val <= 125:
+        return int(raw_val)
+    if 313 <= raw_val <= 398:
+        return int(raw_val - 273)
+    return None
+
+
+def get_pcie_link_map() -> Dict[int, Dict[str, Optional[int]]]:
+    """Maps physical disk index -> {cur_gen, cur_width, max_gen, max_width} via SetupAPI/CfgMgr32 (no Admin)."""
+    result: Dict[int, Dict[str, Optional[int]]] = {}
+    if os.name != "nt" or kernel32 is None:
+        return result
+    try:
+        setupapi = ctypes.WinDLL("setupapi", use_last_error=True)
+        cfgmgr32 = ctypes.WinDLL("cfgmgr32", use_last_error=True)
+    except OSError:
+        return result
+
+    class _GUID(ctypes.Structure):
+        _fields_ = [("Data1", wt.DWORD), ("Data2", wt.WORD), ("Data3", wt.WORD), ("Data4", ctypes.c_ubyte * 8)]
+
+    class _DEVPROPKEY(ctypes.Structure):
+        _fields_ = [("fmtid", _GUID), ("pid", wt.ULONG)]
+
+    class _SP_DEVINFO_DATA(ctypes.Structure):
+        _fields_ = [("cbSize", wt.DWORD), ("ClassGuid", _GUID), ("DevInst", wt.DWORD), ("Reserved", ctypes.c_size_t)]
+
+    class _SP_DEVICE_INTERFACE_DATA(ctypes.Structure):
+        _fields_ = [("cbSize", wt.DWORD), ("InterfaceClassGuid", _GUID), ("Flags", wt.DWORD), ("Reserved", ctypes.c_size_t)]
+
+    guid_disk = _GUID(0x53F56307, 0xB6BF, 0x11D0, (ctypes.c_ubyte * 8)(0x94, 0xF2, 0x00, 0xA0, 0xC9, 0x1E, 0xFB, 0x8B))
+    guid_pci = _GUID(0x3AB22E31, 0x8264, 0x4B4E, (ctypes.c_ubyte * 8)(0x9A, 0xF5, 0xA8, 0xD2, 0xD8, 0xE3, 0x3E, 0x62))
+    k_cur_spd = _DEVPROPKEY(guid_pci, 9)
+    k_cur_wid = _DEVPROPKEY(guid_pci, 10)
+    k_max_spd = _DEVPROPKEY(guid_pci, 11)
+    k_max_wid = _DEVPROPKEY(guid_pci, 12)
+
+    setupapi.SetupDiGetClassDevsW.argtypes = [ctypes.POINTER(_GUID), wt.LPCWSTR, wt.HWND, wt.DWORD]
+    setupapi.SetupDiGetClassDevsW.restype = wt.HANDLE
+    setupapi.SetupDiEnumDeviceInterfaces.argtypes = [wt.HANDLE, ctypes.POINTER(_SP_DEVINFO_DATA), ctypes.POINTER(_GUID), wt.DWORD, ctypes.POINTER(_SP_DEVICE_INTERFACE_DATA)]
+    setupapi.SetupDiEnumDeviceInterfaces.restype = wt.BOOL
+    setupapi.SetupDiGetDeviceInterfaceDetailW.argtypes = [wt.HANDLE, ctypes.POINTER(_SP_DEVICE_INTERFACE_DATA), ctypes.c_void_p, wt.DWORD, ctypes.POINTER(wt.DWORD), ctypes.POINTER(_SP_DEVINFO_DATA)]
+    setupapi.SetupDiGetDeviceInterfaceDetailW.restype = wt.BOOL
+    setupapi.SetupDiDestroyDeviceInfoList.argtypes = [wt.HANDLE]
+    cfgmgr32.CM_Get_Parent.argtypes = [ctypes.POINTER(wt.DWORD), wt.DWORD, wt.ULONG]
+    cfgmgr32.CM_Get_Parent.restype = wt.DWORD
+    cfgmgr32.CM_Get_DevNode_PropertyW.argtypes = [wt.DWORD, ctypes.POINTER(_DEVPROPKEY), ctypes.POINTER(wt.ULONG), ctypes.c_void_p, ctypes.POINTER(wt.ULONG), wt.ULONG]
+    cfgmgr32.CM_Get_DevNode_PropertyW.restype = wt.DWORD
+    cfgmgr32.CM_Get_Device_IDW.argtypes = [wt.DWORD, wt.LPWSTR, wt.ULONG, wt.ULONG]
+    cfgmgr32.CM_Get_Device_IDW.restype = wt.DWORD
+
+    def _get_u32(devinst: int, key: _DEVPROPKEY) -> Optional[int]:
+        ptype = wt.ULONG(0)
+        val = wt.DWORD(0)
+        sz = wt.ULONG(ctypes.sizeof(val))
+        rc = cfgmgr32.CM_Get_DevNode_PropertyW(devinst, ctypes.byref(key), ctypes.byref(ptype), ctypes.byref(val), ctypes.byref(sz), 0)
+        if rc == 0 and sz.value == 4:
+            return int(val.value)
+        return None
+
+    DIGCF_PRESENT = 0x02
+    DIGCF_DEVICEINTERFACE = 0x10
+    hdev = setupapi.SetupDiGetClassDevsW(ctypes.byref(guid_disk), None, None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE)
+    if not is_valid_handle(hdev):
+        return result
+    try:
+        idx = 0
+        detail_hdr = 8 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6
+        while True:
+            ifd = _SP_DEVICE_INTERFACE_DATA()
+            ifd.cbSize = ctypes.sizeof(ifd)
+            if not setupapi.SetupDiEnumDeviceInterfaces(hdev, None, ctypes.byref(guid_disk), idx, ctypes.byref(ifd)):
+                break
+            idx += 1
+            req = wt.DWORD(0)
+            setupapi.SetupDiGetDeviceInterfaceDetailW(hdev, ctypes.byref(ifd), None, 0, ctypes.byref(req), None)
+            if req.value <= 4:
+                continue
+            buf = ctypes.create_string_buffer(req.value)
+            struct.pack_into("<I", buf, 0, detail_hdr)
+            devinfo = _SP_DEVINFO_DATA()
+            devinfo.cbSize = ctypes.sizeof(devinfo)
+            if not setupapi.SetupDiGetDeviceInterfaceDetailW(hdev, ctypes.byref(ifd), buf, req.value, None, ctypes.byref(devinfo)):
+                continue
+            dev_path = ctypes.wstring_at(ctypes.addressof(buf) + 4)
+            h_d = kernel32.CreateFileW(dev_path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None)
+            if not is_valid_handle(h_d):
+                continue
+            try:
+                sdn = STORAGE_DEVICE_NUMBER()
+                ret = wt.DWORD(0)
+                ok = kernel32.DeviceIoControl(
+                    h_d, IOCTL_STORAGE_GET_DEVICE_NUMBER, None, 0, ctypes.byref(sdn), ctypes.sizeof(sdn), ctypes.byref(ret), None
+                )
+            finally:
+                kernel32.CloseHandle(h_d)
+            if not ok:
+                continue
+            phys = int(sdn.DeviceNumber)
+            if phys in result:
+                continue
+            cur_node = devinfo.DevInst
+            for _hop in range(4):
+                parent = wt.DWORD(0)
+                if cfgmgr32.CM_Get_Parent(ctypes.byref(parent), cur_node, 0) != 0:
+                    break
+                cur_node = int(parent.value)
+                id_buf = ctypes.create_unicode_buffer(512)
+                if cfgmgr32.CM_Get_Device_IDW(cur_node, id_buf, 512, 0) != 0:
+                    continue
+                if not id_buf.value.upper().startswith("PCI\\"):
+                    continue
+                cs = _get_u32(cur_node, k_cur_spd)
+                cw = _get_u32(cur_node, k_cur_wid)
+                ms = _get_u32(cur_node, k_max_spd)
+                mw = _get_u32(cur_node, k_max_wid)
+                if (cs is not None and 1 <= cs <= 6) or (ms is not None and 1 <= ms <= 6):
+                    result[phys] = {
+                        "cur_gen": cs if (cs is not None and 1 <= cs <= 6) else None,
+                        "cur_width": cw if (cw is not None and 1 <= cw <= 32) else None,
+                        "max_gen": ms if (ms is not None and 1 <= ms <= 6) else None,
+                        "max_width": mw if (mw is not None and 1 <= mw <= 32) else None,
+                    }
+                    break
+    except Exception:
+        pass
+    finally:
+        setupapi.SetupDiDestroyDeviceInfoList(hdev)
+    return result
+
+
+
+class _IDEREGS(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [
+        ("bFeaturesReg", ctypes.c_ubyte),
+        ("bSectorCountReg", ctypes.c_ubyte),
+        ("bSectorNumberReg", ctypes.c_ubyte),
+        ("bCylLowReg", ctypes.c_ubyte),
+        ("bCylHighReg", ctypes.c_ubyte),
+        ("bDriveHeadReg", ctypes.c_ubyte),
+        ("bCommandReg", ctypes.c_ubyte),
+        ("bReserved", ctypes.c_ubyte),
+    ]
+
+
+class _SENDCMDINPARAMS(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [
+        ("cBufferSize", wt.DWORD),
+        ("irDriveRegs", _IDEREGS),
+        ("bDriveNumber", ctypes.c_ubyte),
+        ("bReserved", ctypes.c_ubyte * 3),
+        ("dwReserved", wt.DWORD * 4),
+        ("bBuffer", ctypes.c_ubyte * 1),
+    ]
+
+
+class _ATA_PASS_THROUGH_EX(ctypes.Structure):
+    _fields_ = [
+        ("Length", wt.USHORT),
+        ("AtaFlags", wt.USHORT),
+        ("PathId", ctypes.c_ubyte),
+        ("TargetId", ctypes.c_ubyte),
+        ("Lun", ctypes.c_ubyte),
+        ("ReservedAsUchar", ctypes.c_ubyte),
+        ("DataTransferLength", wt.ULONG),
+        ("TimeOutValue", wt.ULONG),
+        ("ReservedAsUlong", wt.ULONG),
+        ("DataBufferOffset", ctypes.c_size_t),
+        ("PreviousTaskFile", ctypes.c_ubyte * 8),
+        ("CurrentTaskFile", ctypes.c_ubyte * 8),
+    ]
+
+
+class _SCSI_PASS_THROUGH(ctypes.Structure):
+    _fields_ = [
+        ("Length", wt.USHORT),
+        ("ScsiStatus", ctypes.c_ubyte),
+        ("PathId", ctypes.c_ubyte),
+        ("TargetId", ctypes.c_ubyte),
+        ("Lun", ctypes.c_ubyte),
+        ("CdbLength", ctypes.c_ubyte),
+        ("SenseInfoLength", ctypes.c_ubyte),
+        ("DataIn", ctypes.c_ubyte),
+        ("DataTransferLength", wt.ULONG),
+        ("TimeOutValue", wt.ULONG),
+        ("DataBufferOffset", ctypes.c_size_t),
+        ("SenseInfoOffset", wt.ULONG),
+        ("Cdb", ctypes.c_ubyte * 16),
+    ]
+
+
+def _parse_ata_smart_sector(smart_512: bytes, info: Dict[str, Any], source: str) -> bool:
+    if len(smart_512) < 362:
+        return False
+    temp_194: Optional[int] = None
+    temp_190: Optional[int] = None
+    poh: Optional[int] = None
+    cycles: Optional[int] = None
+    realloc: Optional[int] = None
+    ssd_life: Optional[int] = None
+    for i in range(30):
+        off = 2 + i * 12
+        attr_id = smart_512[off]
+        if attr_id == 0:
+            continue
+        norm_val = smart_512[off + 3]
+        raw = smart_512[off + 5 : off + 11]
+        if attr_id == 194 and temp_194 is None:
+            temp_194 = _normalize_temp_c(raw[0])
+        elif attr_id == 190 and temp_190 is None:
+            temp_190 = _normalize_temp_c(raw[0])
+        elif attr_id == 9 and poh is None:
+            val = int.from_bytes(raw[:4], "little")
+            if 0 < val < 250000:
+                poh = val
+        elif attr_id == 12 and cycles is None:
+            val = int.from_bytes(raw[:4], "little")
+            if 0 <= val < 10_000_000:
+                cycles = val
+        elif attr_id == 5 and realloc is None:
+            realloc = int.from_bytes(raw[:4], "little")
+        elif attr_id == 231 and ssd_life is None and info.get("media_type") != "HDD":
+            if 0 <= norm_val <= 100:
+                ssd_life = int(norm_val)
+    found_temp = temp_194 if temp_194 is not None else temp_190
+    if found_temp is not None and info["temp_c"] is None:
+        info["temp_c"] = found_temp
+        info["sensors_c"] = [found_temp]
+        info["temp_source"] = source
+    if poh is not None and info.get("power_on_hours") is None:
+        info["power_on_hours"] = poh
+    if cycles is not None and info.get("power_cycles") is None:
+        info["power_cycles"] = cycles
+    if realloc is not None and info.get("media_errors") is None:
+        info["media_errors"] = realloc
+    if ssd_life is not None and info.get("health_pct") is None:
+        info["health_pct"] = ssd_life
+    return found_temp is not None
+
+
+def _query_ata_smart_rcv(
+    h_dev: int, phys_num: Optional[int], info: Dict[str, Any], diag: Optional[List[str]] = None
+) -> bool:
+    in_sz = ctypes.sizeof(_SENDCMDINPARAMS) - 1
+    in_buf = _SENDCMDINPARAMS()
+    in_buf.cBufferSize = 512
+    in_buf.irDriveRegs.bFeaturesReg = 0xD0  # SMART READ DATA
+    in_buf.irDriveRegs.bSectorCountReg = 1
+    in_buf.irDriveRegs.bSectorNumberReg = 1
+    in_buf.irDriveRegs.bCylLowReg = 0x4F
+    in_buf.irDriveRegs.bCylHighReg = 0xC2
+    in_buf.irDriveRegs.bDriveHeadReg = 0xA0
+    in_buf.irDriveRegs.bCommandReg = 0xB0  # SMART
+    in_buf.bDriveNumber = (phys_num & 0xFF) if phys_num is not None else 0
+    out_buf = ctypes.create_string_buffer(16 + 512)
+    ret = wt.DWORD(0)
+    ok = kernel32.DeviceIoControl(
+        h_dev, SMART_RCV_DRIVE_DATA, ctypes.byref(in_buf), in_sz, out_buf, len(out_buf), ctypes.byref(ret), None
+    )
+    err = ctypes.get_last_error() if not ok else 0
+    if ok and ret.value >= 16 + 362:
+        got = _parse_ata_smart_sector(out_buf.raw[16 : 16 + 512], info, "smart_ata")
+        if diag is not None:
+            diag.append(f"SMART_RCV: ok (ret={ret.value}, temp={'hit' if got else 'none'})")
+        return got
+    if diag is not None:
+        diag.append(f"SMART_RCV: fail (WinError {err}, ret={ret.value})")
+    return False
+
+
+def _query_ata_pass_through(
+    h_dev: int, info: Dict[str, Any], diag: Optional[List[str]] = None
+) -> bool:
+    hdr_sz = ctypes.sizeof(_ATA_PASS_THROUGH_EX)
+    total = hdr_sz + 512
+    buf = ctypes.create_string_buffer(total)
+    apt = _ATA_PASS_THROUGH_EX.from_buffer(buf)
+    apt.Length = hdr_sz
+    apt.AtaFlags = ATA_FLAGS_DATA_IN
+    apt.DataTransferLength = 512
+    apt.TimeOutValue = 2
+    apt.DataBufferOffset = hdr_sz
+    apt.CurrentTaskFile[0] = 0xD0  # Features = SMART READ DATA
+    apt.CurrentTaskFile[1] = 1     # Sector count
+    apt.CurrentTaskFile[2] = 1     # LBA Low
+    apt.CurrentTaskFile[3] = 0x4F  # LBA Mid
+    apt.CurrentTaskFile[4] = 0xC2  # LBA High
+    apt.CurrentTaskFile[5] = 0xA0  # Device
+    apt.CurrentTaskFile[6] = 0xB0  # Command = SMART
+    ret = wt.DWORD(0)
+    ok = kernel32.DeviceIoControl(
+        h_dev, IOCTL_ATA_PASS_THROUGH, buf, total, buf, total, ctypes.byref(ret), None
+    )
+    err = ctypes.get_last_error() if not ok else 0
+    if ok and ret.value >= hdr_sz + 362:
+        got = _parse_ata_smart_sector(buf.raw[hdr_sz : hdr_sz + 512], info, "ata_pt")
+        if diag is not None:
+            diag.append(f"ATA_PT: ok (ret={ret.value}, temp={'hit' if got else 'none'})")
+        return got
+    if diag is not None:
+        diag.append(f"ATA_PT: fail (WinError {err}, ret={ret.value})")
+    return False
+
+
+def _query_sat16_smart(
+    h_dev: int, info: Dict[str, Any], diag: Optional[List[str]] = None
+) -> bool:
+    """Standard T10 SAT-16 (0x85) read-only ATA PASS-THROUGH (16) SMART READ DATA (USB/SATA/SCSI bridges)."""
+    hdr_sz = ctypes.sizeof(_SCSI_PASS_THROUGH)
+    sense_sz = 32
+    sense_off = hdr_sz
+    data_off = hdr_sz + sense_sz
+    total = data_off + 512
+    buf = ctypes.create_string_buffer(total)
+    spt = _SCSI_PASS_THROUGH.from_buffer(buf)
+    spt.Length = hdr_sz
+    spt.CdbLength = 16
+    spt.SenseInfoLength = sense_sz
+    spt.DataIn = SCSI_IOCTL_DATA_IN
+    spt.DataTransferLength = 512
+    spt.TimeOutValue = 2
+    spt.DataBufferOffset = data_off
+    spt.SenseInfoOffset = sense_off
+    cdb = [0x85, 0x08, 0x0E, 0x00, 0xD0, 0x00, 0x01, 0x00, 0x00, 0x00, 0x4F, 0x00, 0xC2, 0xA0, 0xB0, 0x00]
+    for i, b in enumerate(cdb):
+        spt.Cdb[i] = b
+    ret = wt.DWORD(0)
+    ok = kernel32.DeviceIoControl(
+        h_dev, IOCTL_SCSI_PASS_THROUGH, buf, total, buf, total, ctypes.byref(ret), None
+    )
+    err = ctypes.get_last_error() if not ok else 0
+    if ok and spt.ScsiStatus == 0 and ret.value >= data_off + 362:
+        got = _parse_ata_smart_sector(buf.raw[data_off : data_off + 512], info, "sat16")
+        if diag is not None:
+            diag.append(f"SAT16: ok (ret={ret.value}, temp={'hit' if got else 'none'})")
+        return got
+    if diag is not None:
+        diag.append(f"SAT16: fail (WinError {err}, scsi={spt.ScsiStatus}, ret={ret.value})")
+    return False
+
+
+def _query_nvme_smart_log02(
+    h_dev: int, info: Dict[str, Any], diag: Optional[List[str]] = None
+) -> None:
+    """NVMe Get Log Page 0x02 (SMART/Health) via StorageDevice/AdapterProtocolSpecificProperty (50/49)."""
+    total = 8 + 40 + 512
+    got_any = False
+    for pid, subval in ((50, 0), (49, 0), (49, 0xFFFFFFFF), (50, 0xFFFFFFFF)):
+        buf = ctypes.create_string_buffer(total)
+        struct.pack_into("<IIIIIIIIIIII", buf, 0, pid, 0, 3, 2, 2, subval, 40, 512, 0, 0, 0, 0)
+        ret = wt.DWORD(0)
+        ok = kernel32.DeviceIoControl(
+            h_dev, IOCTL_STORAGE_QUERY_PROPERTY, buf, total, buf, total, ctypes.byref(ret), None
+        )
+        err = ctypes.get_last_error() if not ok else 0
+        if not ok or ret.value < 8 + 40 + 4:
+            if diag is not None:
+                diag.append(f"NVMeLog02(pid={pid},sub={subval:#x}): fail (WinError {err}, ret={ret.value})")
+            continue
+        p_off, p_len = struct.unpack_from("<II", buf.raw, 8 + 16)
+        log_start = 8 + p_off
+        if p_off < 40 or log_start + 4 > ret.value:
+            if diag is not None:
+                diag.append(f"NVMeLog02(pid={pid},sub={subval:#x}): bad descriptor (p_off={p_off}, ret={ret.value})")
+            continue
+        log = buf.raw[log_start : min(ret.value, log_start + p_len)]
+        got_any = True
+
+        # Parse standardized NVMe Health fields (NVMe Base Spec Log Page 0x02, bytes 0..215)
+        if len(log) >= 176:
+            info["crit_warning"] = int(log[0])
+            info["avail_spare"] = int(log[3])
+            info["avail_spare_thresh"] = int(log[4])
+            pct_used = int(log[5])
+            info["pct_used"] = pct_used
+            info["health_pct"] = max(0, 100 - pct_used)
+            dur = int.from_bytes(log[32:48], "little")
+            duw = int.from_bytes(log[48:64], "little")
+            info["tb_read"] = round((dur * 512000.0) / (1000.0 ** 4), 2)
+            info["tb_written"] = round((duw * 512000.0) / (1000.0 ** 4), 2)
+            info["power_cycles"] = int.from_bytes(log[112:128], "little")
+            info["power_on_hours"] = int.from_bytes(log[128:144], "little")
+            info["unsafe_shutdowns"] = int.from_bytes(log[144:160], "little")
+            info["media_errors"] = int.from_bytes(log[160:176], "little")
+        if len(log) >= 192:
+            info["error_log_entries"] = int.from_bytes(log[176:192], "little")
+
+        sensors: List[int] = []
+        comp_k = struct.unpack_from("<H", log, 1)[0]
+        comp_c = _normalize_temp_c(comp_k - 273) if comp_k > 0 else None
+        if comp_c is not None:
+            sensors.append(comp_c)
+        if len(log) >= 216:
+            for s_i in range(8):
+                sk = struct.unpack_from("<H", log, 200 + s_i * 2)[0]
+                if sk > 0:
+                    sc = _normalize_temp_c(sk - 273)
+                    if sc is not None:
+                        sensors.append(sc)
+        if sensors and info["temp_c"] is None:
+            info["temp_c"] = sensors[0]
+            info["sensors_c"] = sensors
+            info["temp_source"] = "nvme_log02"
+        if diag is not None:
+            diag.append(f"NVMeLog02(pid={pid},sub={subval:#x}): ok (temp={info['temp_c']}, health={info['health_pct']}%, used={info['pct_used']}%, spare={info['avail_spare']}%, read={info['tb_read']}TB, write={info['tb_written']}TB)")
+        if got_any and info["temp_c"] is not None:
+            break
+        if got_any and info["pct_used"] is not None and len(sensors) == 0:
+            continue
+
+
+def _query_nvme_identify_temp_limits(h_dev: int, info: Dict[str, Any]) -> None:
+    if info["warn_temp_c"] is not None and info["crit_temp_c"] is not None:
+        return
+    total = 8 + 40 + 4096
+    for pid in (49, 50):
+        buf = ctypes.create_string_buffer(total)
+        struct.pack_into("<IIIIIIIIIIII", buf, 0, pid, 0, 3, 1, 1, 0, 40, 4096, 0, 0, 0, 0)
+        ret = wt.DWORD(0)
+        if not kernel32.DeviceIoControl(
+            h_dev, IOCTL_STORAGE_QUERY_PROPERTY, buf, total, buf, total, ctypes.byref(ret), None
+        ):
+            continue
+        if ret.value < 8 + 40 + 270:
+            continue
+        p_off, p_len = struct.unpack_from("<II", buf.raw, 8 + 16)
+        start = 8 + p_off
+        if p_off < 40 or start + 270 > ret.value:
+            continue
+        id_ctrl = buf.raw[start : min(ret.value, start + p_len)]
+        wctemp, cctemp = struct.unpack_from("<HH", id_ctrl, 266)
+        wc = _normalize_limit_c(wctemp - 273) if wctemp > 0 else None
+        cc = _normalize_limit_c(cctemp - 273) if cctemp > 0 else None
+        if info["warn_temp_c"] is None and wc is not None:
+            info["warn_temp_c"] = wc
+            if info["max_temp_c"] is None:
+                info["max_temp_c"] = wc
+        if info["crit_temp_c"] is None and cc is not None:
+            info["crit_temp_c"] = cc
+            if info["max_temp_c"] is None:
+                info["max_temp_c"] = cc
+        if info["warn_temp_c"] is not None or info["crit_temp_c"] is not None:
+            break
+
+
+def _query_wmi_temp_cached(
+    phys_num: int, diag: Optional[List[str]] = None
+) -> Tuple[Optional[int], Optional[int]]:
+    now = time.monotonic()
+    with _WMI_TEMP_LOCK:
+        cached = _WMI_TEMP_CACHE.get(phys_num)
+        if diag is None and cached is not None and now < cached[0]:
+            return (cached[1], cached[2])
+    temp_c: Optional[int] = None
+    max_c: Optional[int] = None
+    try:
+        ps_cmd = (
+            f"$rc = Get-PhysicalDisk -DeviceNumber {int(phys_num)} -ErrorAction SilentlyContinue "
+            "| Get-StorageReliabilityCounter -ErrorAction SilentlyContinue; "
+            "if ($rc -and $null -ne $rc.Temperature) { Write-Output \"$($rc.Temperature),$($rc.TemperatureMax)\" }"
+        )
+        kw: Dict[str, Any] = {"capture_output": True, "text": True, "timeout": 3.0}
+        if os.name == "nt":
+            kw["creationflags"] = CREATE_NO_WINDOW
+        proc = subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], **kw)
+        out = (proc.stdout or "").strip()
+        if out and "," in out:
+            t_s, m_s = out.splitlines()[0].split(",", 1)
+            if t_s.strip().lstrip("-").isdigit():
+                temp_c = _normalize_temp_c(int(t_s.strip()))
+            if m_s.strip().lstrip("-").isdigit():
+                max_c = _normalize_limit_c(int(m_s.strip()))
+        if diag is not None:
+            diag.append(f"WMI_Reliability: temp={temp_c}, max={max_c}, rc={proc.returncode}")
+    except Exception as e:
+        if diag is not None:
+            diag.append(f"WMI_Reliability: err ({e})")
+    ttl = 12.0 if temp_c is not None else 30.0
+    with _WMI_TEMP_LOCK:
+        _WMI_TEMP_CACHE[phys_num] = (now + ttl, temp_c, max_c)
+    return (temp_c, max_c)
+
+
+def _query_ioctl_props(
+    h_dev: int,
+    info: Dict[str, Any],
+    phys_num: Optional[int] = None,
+    diag: Optional[List[str]] = None,
+) -> None:
+    # 0 = StorageDeviceProperty (model + BusType)
+    if not info["model"] or not info["bus_type"]:
+        q_dev = STORAGE_PROPERTY_QUERY(0, 0)
+        buf = ctypes.create_string_buffer(1024)
+        ret = wt.DWORD(0)
+        if kernel32.DeviceIoControl(
+            h_dev, IOCTL_STORAGE_QUERY_PROPERTY,
+            ctypes.byref(q_dev), ctypes.sizeof(q_dev),
+            buf, len(buf), ctypes.byref(ret), None,
+        ) and ret.value >= 32:
+            raw = buf.raw[:ret.value]
+            if not info["model"]:
+                vendor_off, product_off = struct.unpack_from("<II", raw, 12)
+                vendor = _read_cstr_at(raw, vendor_off)
+                product = _read_cstr_at(raw, product_off)
+                if vendor and product and vendor.lower() not in product.lower():
+                    info["model"] = f"{vendor} {product}".strip()
+                else:
+                    info["model"] = (product or vendor).strip()
+            if not info["bus_type"]:
+                bus_id = struct.unpack_from("<I", raw, 28)[0]
+                if bus_id in STORAGE_BUS_TYPE_MAP:
+                    info["bus_type"] = STORAGE_BUS_TYPE_MAP[bus_id]
+
+    # 6 = StorageAccessAlignmentProperty (4Kn / 512e / 512n + alignment offset)
+    if not info["sector_fmt"]:
+        q_al = STORAGE_PROPERTY_QUERY(6, 0)
+        abuf = ctypes.create_string_buffer(128)
+        ret_a = wt.DWORD(0)
+        if kernel32.DeviceIoControl(
+            h_dev, IOCTL_STORAGE_QUERY_PROPERTY,
+            ctypes.byref(q_al), ctypes.sizeof(q_al),
+            abuf, len(abuf), ctypes.byref(ret_a), None,
+        ) and ret_a.value >= 28:
+            _ver, _sz, _bcl, _oca, bls, bps, osa = struct.unpack_from("<7I", abuf.raw, 0)
+            if bls > 0 and bps > 0:
+                info["logical_sector_b"] = int(bls)
+                info["physical_sector_b"] = int(bps)
+                info["sector_offset_b"] = int(osa)
+                info["aligned"] = (osa == 0)
+                if bls == 4096 and bps == 4096:
+                    info["sector_fmt"] = "4Kn"
+                elif bls == 512 and bps == 4096:
+                    info["sector_fmt"] = "512e"
+                elif bls == 512 and bps == 512:
+                    info["sector_fmt"] = "512n"
+                else:
+                    info["sector_fmt"] = f"{bls}/{bps}"
+
+    # 7 = StorageDeviceSeekPenaltyProperty (SSD vs rotational HDD detection)
+    if info["incurs_seek_penalty"] is None:
+        q_sp = STORAGE_PROPERTY_QUERY(7, 0)
+        sp_buf = ctypes.create_string_buffer(32)
+        ret_sp = wt.DWORD(0)
+        ok_sp = kernel32.DeviceIoControl(
+            h_dev, IOCTL_STORAGE_QUERY_PROPERTY,
+            ctypes.byref(q_sp), ctypes.sizeof(q_sp),
+            sp_buf, len(sp_buf), ctypes.byref(ret_sp), None,
+        )
+        if ok_sp and ret_sp.value >= 9:
+            sp_flag = bool(sp_buf.raw[8])
+            info["incurs_seek_penalty"] = sp_flag
+            info["media_type"] = "HDD" if sp_flag else "SSD"
+            if diag is not None:
+                diag.append(f"SeekPenalty(7): {info['media_type']} (raw={sp_buf.raw[8]})")
+        elif diag is not None:
+            diag.append(f"SeekPenalty(7): fail (WinError {ctypes.get_last_error()})")
+
+    # Stage 1: 52 = StorageDeviceTemperatureProperty, 51 = StorageAdapterTemperatureProperty
+    if info["temp_c"] is None or diag is not None:
+        for prop_id in (52, 51):
+            q_tmp = STORAGE_PROPERTY_QUERY(prop_id, 0)
+            tbuf = ctypes.create_string_buffer(512)
+            ret2 = wt.DWORD(0)
+            ok_t = kernel32.DeviceIoControl(
+                h_dev, IOCTL_STORAGE_QUERY_PROPERTY,
+                ctypes.byref(q_tmp), ctypes.sizeof(q_tmp),
+                tbuf, len(tbuf), ctypes.byref(ret2), None,
+            )
+            err_t = ctypes.get_last_error() if not ok_t else 0
+            if ok_t and ret2.value >= 24:
+                raw_t = tbuf.raw[:ret2.value]
+                crit_t, warn_t, info_cnt = struct.unpack_from("<hhH", raw_t, 8)
+                if info["warn_temp_c"] is None:
+                    wn = _normalize_limit_c(warn_t)
+                    if wn is not None:
+                        info["warn_temp_c"] = wn
+                        info["max_temp_c"] = wn
+                if info["crit_temp_c"] is None:
+                    cr = _normalize_limit_c(crit_t)
+                    if cr is not None:
+                        info["crit_temp_c"] = cr
+                        if info["max_temp_c"] is None:
+                            info["max_temp_c"] = cr
+                sensors: List[int] = []
+                if ret2.value >= 40:
+                    max_sensors = min(int(info_cnt), (len(raw_t) - 24) // 16, 16)
+                    for s_i in range(max_sensors):
+                        _idx, cur_t = struct.unpack_from("<Hh", raw_t, 24 + s_i * 16)
+                        nc = _normalize_temp_c(cur_t)
+                        if nc is not None:
+                            sensors.append(nc)
+                if diag is not None:
+                    diag.append(f"TempProp({prop_id}): ok (ret={ret2.value}, cnt={info_cnt}, sensors={sensors})")
+                if sensors and info["temp_c"] is None:
+                    info["temp_c"] = sensors[0]
+                    info["sensors_c"] = sensors
+                    info["temp_source"] = "ioctl_temp"
+                    if diag is None:
+                        break
+            elif diag is not None:
+                diag.append(f"TempProp({prop_id}): fail (WinError {err_t}, ret={ret2.value})")
+
+    # Stage 2: NVMe SMART/Health Log Page 0x02 (also supplies Health/TBW/Spare/Errors for ALL NVMe SSDs!)
+    bus = info["bus_type"]
+    if bus in ("NVMe", "NVMe-oF", "USB", ""):
+        if info["temp_c"] is None or info["pct_used"] is None or diag is not None:
+            _query_nvme_smart_log02(h_dev, info, diag=diag)
+        if info["temp_c"] is not None and (info["warn_temp_c"] is None or info["crit_temp_c"] is None):
+            _query_nvme_identify_temp_limits(h_dev, info)
+
+    # Stage 3: SATA / ATA SMART (legacy SMART_RCV_DRIVE_DATA + modern IOCTL_ATA_PASS_THROUGH)
+    if bus in ("SATA", "ATA", "ATAPI", "RAID", "") and (info["temp_c"] is None or info["power_on_hours"] is None or diag is not None):
+        _query_ata_smart_rcv(h_dev, phys_num, info, diag=diag)
+        if info["temp_c"] is None or info["power_on_hours"] is None or diag is not None:
+            _query_ata_pass_through(h_dev, info, diag=diag)
+
+    # Stage 4: Standard T10 SAT-16 (0x85) for USB-to-SATA / SCSI / external bridges
+    if bus in ("USB", "SATA", "ATA", "SCSI") and (info["temp_c"] is None or info["power_on_hours"] is None or diag is not None):
+        _query_sat16_smart(h_dev, info, diag=diag)
+
+
+def query_drive_telemetry(
+    drive_letter: str,
+    pcie_map: Optional[Dict[int, Dict[str, Optional[int]]]] = None,
+    collect_diag: bool = False,
+) -> Dict[str, Any]:
+    d_root = drive_letter.rstrip("\\") + "\\"
+    d_dev = d_root.rstrip("\\")
+    diag_lines: Optional[List[str]] = [] if collect_diag else None
+    info: Dict[str, Any] = {
+        "drive": d_root,
+        "model": "",
+        "bus_type": "",
+        "media_type": "",
+        "incurs_seek_penalty": None,
+        "phys_num": None,
+        "pcie_cur_gen": None,
+        "pcie_cur_width": None,
+        "pcie_max_gen": None,
+        "pcie_max_width": None,
+        "logical_sector_b": None,
+        "physical_sector_b": None,
+        "sector_offset_b": None,
+        "sector_fmt": "",
+        "aligned": None,
+        "temp_c": None,
+        "temp_source": "",
+        "warn_temp_c": None,
+        "crit_temp_c": None,
+        "max_temp_c": None,
+        "sensors_c": [],
+        "crit_warning": None,
+        "avail_spare": None,
+        "avail_spare_thresh": None,
+        "pct_used": None,
+        "health_pct": None,
+        "tb_read": None,
+        "tb_written": None,
+        "power_cycles": None,
+        "power_on_hours": None,
+        "unsafe_shutdowns": None,
+        "media_errors": None,
+        "error_log_entries": None,
+        "total_gb": 0.0,
+        "free_gb": 0.0,
+        "used_gb": 0.0,
+        "used_pct": 0.0,
+    }
+    try:
+        usage = shutil.disk_usage(d_root)
+        info["total_gb"] = round(usage.total / (1024 ** 3), 1)
+        info["free_gb"] = round(usage.free / (1024 ** 3), 1)
+        info["used_gb"] = round(usage.used / (1024 ** 3), 1)
+        info["used_pct"] = round((usage.used / max(1, usage.total)) * 100.0, 1)
+    except OSError:
+        pass
+
+    if kernel32 is None:
+        return info
+
+    phys_num = get_physical_drive_number(d_root)
+    info["phys_num"] = phys_num
+
+    candidates: List[Tuple[str, int]] = [(f"\\\\.\\{d_dev}", 0), (f"\\\\.\\{d_dev}", GENERIC_READ)]
+    if phys_num is not None:
+        candidates.append((f"\\\\.\\PhysicalDrive{phys_num}", 0))
+        candidates.append((f"\\\\.\\PhysicalDrive{phys_num}", GENERIC_READ))
+
+    for dev_path, access in candidates:
+        if not collect_diag and info["model"] and info["bus_type"] and info["sector_fmt"] and info["media_type"] and info["temp_c"] is not None:
+            if info["bus_type"] != "NVMe" or info["pct_used"] is not None:
+                break
+        h = kernel32.CreateFileW(
+            dev_path, access, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None
+        )
+        if not is_valid_handle(h):
+            if diag_lines is not None:
+                diag_lines.append(f"OPEN {dev_path} (acc={access:#x}): fail (WinError {ctypes.get_last_error()})")
+            continue
+        if diag_lines is not None:
+            diag_lines.append(f"OPEN {dev_path} (acc={access:#x}): ok")
+        try:
+            _query_ioctl_props(h, info, phys_num=phys_num, diag=diag_lines)
+        except Exception as e:
+            if diag_lines is not None:
+                diag_lines.append(f"IOCTL exception: {e}")
+        finally:
+            kernel32.CloseHandle(h)
+        if collect_diag and info["temp_c"] is not None:
+            break
+
+    # Stage 5: Admin-only cached WMI fallback (Intel VMD / AMD RAID / proprietary vendor stacks)
+    if (info["temp_c"] is None or collect_diag) and phys_num is not None and is_admin():
+        w_t, w_m = _query_wmi_temp_cached(phys_num, diag=diag_lines)
+        if info["temp_c"] is None and w_t is not None:
+            info["temp_c"] = w_t
+            info["sensors_c"] = [w_t]
+            info["temp_source"] = "wmi"
+        if w_m is not None and info["max_temp_c"] is None:
+            info["max_temp_c"] = w_m
+
+    # Attach PCIe Gen link speed only for NVMe drives
+    if pcie_map is not None and phys_num is not None and info["bus_type"] == "NVMe":
+        pm = pcie_map.get(phys_num)
+        if pm:
+            info["pcie_cur_gen"] = pm.get("cur_gen")
+            info["pcie_cur_width"] = pm.get("cur_width")
+            info["pcie_max_gen"] = pm.get("max_gen")
+            info["pcie_max_width"] = pm.get("max_width")
+
+    if diag_lines is not None:
+        info["diag_probes"] = diag_lines
+    return info
+
+_DISK_MUTEX_LOCK = threading.Lock()
+_HELD_DISK_MUTEXES: Set[int] = set()
+
+
+class _DiskMutexToken:
+    """Owns a Global\\ (or Local\\ fallback) Win32 mutex on a dedicated holder thread."""
+
+    def __init__(self, phys_num: int, name_used: str, release_ev: threading.Event, thread: threading.Thread):
+        self.phys_num = phys_num
+        self.name_used = name_used
+        self._release_ev = release_ev
+        self._thread = thread
+        self._released = False
+
+    def release(self) -> None:
+        if self._released:
+            return
+        self._released = True
+        self._release_ev.set()
+        try:
+            self._thread.join(timeout=2.0)
+        except Exception:
+            pass
+        with _DISK_MUTEX_LOCK:
+            _HELD_DISK_MUTEXES.discard(self.phys_num)
+
+
+def acquire_physical_disk_mutex(phys_num: Optional[int]) -> Tuple[Optional[Any], bool]:
+    if kernel32 is None or phys_num is None:
+        return (None, True)
+    pnum = int(phys_num)
+    with _DISK_MUTEX_LOCK:
+        if pnum in _HELD_DISK_MUTEXES:
+            return (None, False)
+        _HELD_DISK_MUTEXES.add(pnum)
+
+    ready_ev = threading.Event()
+    release_ev = threading.Event()
+    outcome: Dict[str, Any] = {"ok": False, "name": ""}
+
+    def _holder() -> None:
+        h_mut = None
+        name_used = ""
+        try:
+            for prefix in ("Global\\", "Local\\"):
+                cand = f"{prefix}SSDGentleRefresh_Disk_{pnum}"
+                h_try = kernel32.CreateMutexW(None, False, cand)
+                if h_try:
+                    h_mut = h_try
+                    name_used = cand
+                    break
+                err = ctypes.get_last_error()
+                if prefix == "Global\\" and err == ERROR_ACCESS_DENIED:
+                    continue
+                break
+            if not h_mut:
+                # Fail-open only if OS cannot allocate a kernel mutex object at all
+                outcome["ok"] = True
+                outcome["no_handle"] = True
+                ready_ev.set()
+                return
+            w = kernel32.WaitForSingleObject(h_mut, 0)
+            if w in (WAIT_OBJECT_0, WAIT_ABANDONED):
+                outcome["ok"] = True
+                outcome["name"] = name_used
+                ready_ev.set()
+                release_ev.wait()
+                try:
+                    kernel32.ReleaseMutex(h_mut)
+                except Exception:
+                    pass
+                kernel32.CloseHandle(h_mut)
+            elif w == WAIT_TIMEOUT:
+                outcome["ok"] = False
+                kernel32.CloseHandle(h_mut)
+                ready_ev.set()
+            else:
+                outcome["ok"] = True
+                outcome["no_handle"] = True
+                kernel32.CloseHandle(h_mut)
+                ready_ev.set()
+        except Exception:
+            if h_mut:
+                try:
+                    kernel32.CloseHandle(h_mut)
+                except Exception:
+                    pass
+            outcome["ok"] = True
+            outcome["no_handle"] = True
+            ready_ev.set()
+
+    th = threading.Thread(target=_holder, name=f"DiskMutex-{pnum}", daemon=True)
+    th.start()
+    ready_ev.wait(timeout=3.0)
+    if not outcome.get("ok"):
+        try:
+            th.join(timeout=1.0)
+        except Exception:
+            pass
+        with _DISK_MUTEX_LOCK:
+            _HELD_DISK_MUTEXES.discard(pnum)
+        return (None, False)
+    if outcome.get("no_handle"):
+        try:
+            th.join(timeout=0.5)
+        except Exception:
+            pass
+        with _DISK_MUTEX_LOCK:
+            _HELD_DISK_MUTEXES.discard(pnum)
+        return (None, True)
+    return (_DiskMutexToken(pnum, outcome.get("name", ""), release_ev, th), True)
+
+
+def release_physical_disk_mutex(h_mutex: Optional[Any]) -> None:
+    if h_mutex is None:
+        return
+    if isinstance(h_mutex, _DiskMutexToken):
+        h_mutex.release()
+        return
+    if kernel32 is not None:
+        try:
+            kernel32.CloseHandle(h_mutex)
+        except Exception:
+            pass
+
+
+def sort_dry_candidates(items: List[Dict[str, Any]], sort_mode: str) -> List[Dict[str, Any]]:
+    mode = str(sort_mode or "keep").lower()
+    if mode == "avg_asc":
+        return sorted(items, key=lambda c: (float(c["avg"]) if c.get("avg") is not None else 1e12, float(c["p5"]) if c.get("p5") is not None else 1e12))
+    if mode == "p5_asc":
+        return sorted(items, key=lambda c: (float(c["p5"]) if c.get("p5") is not None else 1e12, float(c["avg"]) if c.get("avg") is not None else 1e12))
+    if mode == "size_desc":
+        return sorted(items, key=lambda c: -int(c.get("size", 0)))
+    if mode == "size_asc":
+        return sorted(items, key=lambda c: int(c.get("size", 0)))
+    if mode == "path_asc":
+        return sorted(items, key=lambda c: str(c.get("path", "")).lower())
+    return list(items)
+
+
+def _atomic_write_json(path: str, payload: Any) -> None:
+    parent = os.path.dirname(path) or "."
+    os.makedirs(parent, exist_ok=True)
+    tmp_path = f"{path}.{os.getpid()}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+        f.flush()
+    os.replace(tmp_path, path)
+
+
+def get_local_drives_info() -> List[Dict[str, Any]]:
+    drives: List[Dict[str, Any]] = []
+    if kernel32 is None:
+        return drives
+    mask = kernel32.GetLogicalDrives()
+    sys_drive = os.environ.get("SystemDrive", "C:").upper().rstrip("\\") + "\\"
+    pcie_map = get_pcie_link_map()
+    for i in range(26):
+        if mask & (1 << i):
+            letter = f"{chr(65 + i)}:\\"
+            dtype = kernel32.GetDriveTypeW(letter)
+            if dtype in (DRIVE_FIXED, DRIVE_REMOVABLE):
+                tel = query_drive_telemetry(letter, pcie_map=pcie_map)
+                tel["is_system"] = letter.upper() == sys_drive
+                drives.append(tel)
+    return drives
+
+
+def apply_win11_frame_theme(window_title: str, theme: str = "dark", set_icon: bool = False) -> None:
+    if user32 is None or dwmapi is None:
+        return
+    try:
+        hwnd = None
+        for _ in range(30 if set_icon else 5):
+            hwnd = user32.FindWindowW(None, window_title)
+            if hwnd:
+                break
+            time.sleep(0.08)
+        if not hwnd:
+            return
+
+        is_dark = theme != "light"
+        dark_val = ctypes.c_int(1 if is_dark else 0)
+        dwmapi.DwmSetWindowAttribute(
+            wt.HWND(hwnd), DWMWA_USE_IMMERSIVE_DARK_MODE, ctypes.byref(dark_val), ctypes.sizeof(dark_val)
+        )
+        # COLORREF = 0x00BBGGRR
+        cap_color = ctypes.c_uint32(0x001B110C if is_dark else 0x00FBF6F3)
+        dwmapi.DwmSetWindowAttribute(
+            wt.HWND(hwnd), DWMWA_CAPTION_COLOR, ctypes.byref(cap_color), ctypes.sizeof(cap_color)
+        )
+        txt_color = ctypes.c_uint32(0x00F5ECE6 if is_dark else 0x00231914)
+        dwmapi.DwmSetWindowAttribute(
+            wt.HWND(hwnd), DWMWA_TEXT_COLOR, ctypes.byref(txt_color), ctypes.sizeof(txt_color)
+        )
+        corner_pref = ctypes.c_int(2)
+        dwmapi.DwmSetWindowAttribute(
+            wt.HWND(hwnd), DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(corner_pref), ctypes.sizeof(corner_pref)
+        )
+
+        if set_icon:
+            ico_path = get_resource_path(ICON_FILENAME)
+            if os.path.exists(ico_path):
+                IMAGE_ICON = 1
+                LR_LOADFROMFILE = 0x0010
+                WM_SETICON = 0x0080
+                h_ico_big = user32.LoadImageW(None, ico_path, IMAGE_ICON, 32, 32, LR_LOADFROMFILE)
+                h_ico_sm = user32.LoadImageW(None, ico_path, IMAGE_ICON, 16, 16, LR_LOADFROMFILE)
+                if h_ico_big:
+                    user32.SendMessageW(wt.HWND(hwnd), WM_SETICON, 1, h_ico_big)
+                if h_ico_sm:
+                    user32.SendMessageW(wt.HWND(hwnd), WM_SETICON, 0, h_ico_sm)
+    except Exception:
+        pass
+
+
+def to_win32_path(path: str) -> str:
+    abs_path = os.path.abspath(path)
+    if abs_path.startswith("\\\\?\\"):
+        return abs_path
+    if abs_path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + abs_path[2:]
+    return "\\\\?\\" + abs_path
+
+
+def display_path(path: str) -> str:
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    if path.startswith("\\\\?\\"):
+        return path[4:]
+    return path
+
+
+def is_cloud_reparse_tag(tag: int) -> bool:
+    return (tag & ~IO_REPARSE_TAG_CLOUD_MASK) == IO_REPARSE_TAG_CLOUD
+
+
+def is_cloud_entry(attrs: int, reparse_tag: int) -> bool:
+    if attrs & FILE_ATTRIBUTE_OFFLINE:
+        return True
+    if not (attrs & FILE_ATTRIBUTE_REPARSE_POINT):
+        return False
+    if is_cloud_reparse_tag(reparse_tag):
+        return True
+    return bool(attrs & CLOUD_FILE_MASK)
+
+
+def get_onedrive_env_paths() -> Set[str]:
+    roots: Set[str] = set()
+    for var in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer"):
+        val = os.environ.get(var)
+        if val:
+            roots.add(os.path.normpath(val).rstrip("\\").lower())
+    return roots
+
+
+def is_onedrive_dir(name_lower: str, clean_entry_path: str, env_roots: Set[str]) -> bool:
+    if (
+        name_lower == "onedrive"
+        or name_lower.startswith("onedrive - ")
+        or name_lower.startswith("onedrive_")
+    ):
+        return True
+    if env_roots and os.path.normpath(clean_entry_path).rstrip("\\").lower() in env_roots:
+        return True
+    return False
+
+
+def is_path_under_onedrive(clean_path: str, base_target: str, env_roots: Set[str]) -> bool:
+    dir_path = os.path.dirname(clean_path)
+    if not dir_path:
+        return False
+    drive, rest = os.path.splitdrive(dir_path)
+    acc = drive
+    for part in (p for p in rest.split("\\") if p):
+        acc = f"{acc}\\{part}" if acc else part
+        if is_onedrive_dir(part.lower(), acc, env_roots):
+            return True
+    return False
+
+
+def is_system_move_path(clean_path: str) -> bool:
+    p = clean_path.lower()
+    return any(p.startswith(prefix) for prefix in SYSTEM_MOVE_PATH_PREFIXES)
+
+
+def compute_p5(speeds: List[float]) -> float:
+    if not speeds:
+        return 0.0
+    ordered = sorted(speeds)
+    idx = int(0.05 * (len(ordered) - 1))
+    return ordered[idx]
+
+
+def decimate_points_preserve_dips(
+    points: List[Dict[str, Any]], max_buckets: int, max_errors: int = MAX_GRAPH_ERRORS
+) -> List[Dict[str, Any]]:
+    n = len(points)
+    if n <= max_buckets or max_buckets < 10:
+        return points
+
+    err_indices = [i for i, p in enumerate(points) if p.get("status") == "error"]
+    if len(err_indices) <= max_errors:
+        keep_err_ids: Set[int] = {points[i]["id"] for i in err_indices}
+    else:
+        keep_err_ids = set()
+        if max_errors > 0:
+            last_idx = len(err_indices) - 1
+            for k in range(max_errors):
+                pos = 0 if max_errors == 1 else int(round(k * last_idx / (max_errors - 1)))
+                keep_err_ids.add(points[err_indices[pos]]["id"])
+
+    step = n / max_buckets
+    out: List[Dict[str, Any]] = []
+    for b in range(max_buckets):
+        i0 = int(b * step)
+        i1 = int((b + 1) * step)
+        if i1 <= i0:
+            i1 = min(n, i0 + 1)
+        chunk = points[i0:i1]
+        if not chunk:
+            continue
+        if len(chunk) == 1:
+            out.append(chunk[0])
+            continue
+
+        def key_min(p: Dict[str, Any]) -> float:
+            vals = [v for v in (p.get("p5"), p.get("avg"), p.get("after_avg")) if v is not None]
+            return min(vals) if vals else 1e12
+
+        def key_max(p: Dict[str, Any]) -> float:
+            vals = [v for v in (p.get("avg"), p.get("after_avg"), p.get("p5")) if v is not None]
+            return max(vals) if vals else 0.0
+
+        p_min = min(chunk, key=key_min)
+        p_max = max(chunk, key=key_max)
+        chosen: Dict[int, Dict[str, Any]] = {p_min["id"]: p_min, p_max["id"]: p_max}
+        for p_item in chunk:
+            if p_item["id"] in keep_err_ids:
+                chosen[p_item["id"]] = p_item
+        for p_item in sorted(chosen.values(), key=lambda x: x["id"]):
+            out.append(p_item)
+    return out
+
+
+def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool) -> Set[Tuple[str, int, int]]:
+    done: Set[Tuple[str, int, int]] = set()
+    if not os.path.exists(log_path):
+        return done
+    try:
+        with open(log_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                    if not isinstance(rec, dict) or rec.get("status") != "refreshed":
+                        continue
+                    if not full_refresh:
+                        after_val = rec.get("after_avg")
+                        if after_val is None or float(after_val) < min_after_avg:
+                            continue
+                    key = (
+                        os.path.normcase(rec["path"]),
+                        int(rec["size"]),
+                        int(rec["mtime_ns"]),
+                    )
+                    done.add(key)
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    return done
+
+
+def check_pause_and_stop(stop_event: threading.Event, pause_event: threading.Event) -> None:
+    while pause_event.is_set():
+        if stop_event.is_set():
+            raise StopRequested()
+        time.sleep(0.1)
+    if stop_event.is_set():
+        raise StopRequested()
+
+
+# ======================================================================================
+# NTFS Defrag API engine (auditovaný z v8.6: opravy B4, B11)
+# ======================================================================================
+
+class VolumeMoveContext:
+    def __init__(self, drive: str, chunk_bytes: int, lang: str = DEFAULT_LANG):
+        self.drive = drive.rstrip("\\")
+        self.lang = normalize_lang(lang)
+        self.root = self.drive + "\\"
+
+        spc = wt.DWORD(0)
+        bps = wt.DWORD(0)
+        free_c = wt.DWORD(0)
+        tot_c = wt.DWORD(0)
+        if not kernel32.GetDiskFreeSpaceW(
+            self.root, ctypes.byref(spc), ctypes.byref(bps), ctypes.byref(free_c), ctypes.byref(tot_c)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        self.cluster_size = spc.value * bps.value
+        if self.cluster_size <= 0:
+            raise RuntimeError(_tr(self.lang, "Nepodařilo se určit velikost NTFS clusteru.", "Failed to determine NTFS cluster size."))
+
+        self.max_chunk_clusters = max(16, chunk_bytes // self.cluster_size)
+        self.max_chunk_clusters = (self.max_chunk_clusters // 16) * 16
+
+        vol_path = f"\\\\.\\{self.drive}"
+        self.h_vol = kernel32.CreateFileW(
+            vol_path,
+            GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            0,
+            None,
+        )
+        if not is_valid_handle(self.h_vol):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        try:
+            self.raw_buf = ctypes.create_string_buffer(16 + BITMAP_WINDOW_BYTES)
+            self.total_clusters = 0
+            self.win_start_lcn = -1
+            self.win_clusters = 0
+            self.win_data = bytearray()
+            self.cursor_lcn = 0
+
+            self._query_total_clusters()
+            self._load_window(0)
+        except BaseException:
+            self.close()
+            raise
+
+    def _query_total_clusters(self) -> None:
+        in_buf = struct.pack("<q", 0)
+        probe = ctypes.create_string_buffer(32)
+        bytes_ret = wt.DWORD(0)
+        ok = kernel32.DeviceIoControl(
+            self.h_vol,
+            FSCTL_GET_VOLUME_BITMAP,
+            in_buf,
+            len(in_buf),
+            probe,
+            len(probe),
+            ctypes.byref(bytes_ret),
+            None,
+        )
+        if not ok:
+            err = ctypes.get_last_error()
+            if err != ERROR_MORE_DATA:
+                raise ctypes.WinError(err)
+        _start_lcn, bitmap_size = struct.unpack_from("<qq", probe, 0)
+        if bitmap_size <= 0:
+            raise RuntimeError(_tr(self.lang, f"Oddíl {self.drive} nevrátil platnou bitmapu (není NTFS?).", f"Volume {self.drive} did not return a valid bitmap (not NTFS?)."))
+        self.total_clusters = bitmap_size
+
+    def _load_window(self, start_lcn: int) -> None:
+        aligned = (max(0, start_lcn) // 8) * 8
+        if aligned >= self.total_clusters:
+            aligned = 0
+
+        in_buf = struct.pack("<q", aligned)
+        bytes_ret = wt.DWORD(0)
+        ok = kernel32.DeviceIoControl(
+            self.h_vol,
+            FSCTL_GET_VOLUME_BITMAP,
+            in_buf,
+            len(in_buf),
+            self.raw_buf,
+            len(self.raw_buf),
+            ctypes.byref(bytes_ret),
+            None,
+        )
+        if not ok:
+            err = ctypes.get_last_error()
+            if err != ERROR_MORE_DATA:
+                raise ctypes.WinError(err)
+
+        actual_start, rem_clusters = struct.unpack_from("<qq", self.raw_buf, 0)
+        avail_bytes = max(0, bytes_ret.value - 16)
+        whole_bytes = min(avail_bytes, max(0, rem_clusters // 8))
+        self.win_start_lcn = actual_start
+        self.win_data = bytearray(memoryview(self.raw_buf)[16 : 16 + whole_bytes])
+        self.win_clusters = whole_bytes * 8
+
+    def invalidate_and_skip(self, skip_to_lcn: int) -> None:
+        self.cursor_lcn = skip_to_lcn % max(1, self.total_clusters)
+        self.win_start_lcn = -1
+        self.win_clusters = 0
+        self.win_data = bytearray()
+
+    def _overlaps(self, lcn: int, length: int, avoid_start: int, avoid_len: int) -> bool:
+        if avoid_start < 0 or avoid_len <= 0:
+            return False
+        return lcn < (avoid_start + avoid_len) and (lcn + length) > avoid_start
+
+    def _mark_bits_used(self, rel_bit_start: int, count: int) -> None:
+        for k in range(count):
+            bit_pos = rel_bit_start + k
+            self.win_data[bit_pos >> 3] |= 1 << (bit_pos & 7)
+
+    def _search_in_window(
+        self, want_clusters: int, start_byte: int, avoid_start: int, avoid_len: int
+    ) -> Optional[int]:
+        if want_clusters <= 0 or not self.win_data:
+            return None
+
+        need_bytes = (want_clusters + 7) // 8
+        if need_bytes > len(self.win_data):
+            return None
+
+        if want_clusters >= 8:
+            needle = b"\x00" * need_bytes
+            pos = max(0, start_byte)
+            while True:
+                idx = self.win_data.find(needle, pos)
+                if idx == -1:
+                    break
+                cand_lcn = self.win_start_lcn + idx * 8
+                if cand_lcn + want_clusters > self.total_clusters:
+                    break
+                if not self._overlaps(cand_lcn, want_clusters, avoid_start, avoid_len):
+                    full_bytes = want_clusters // 8
+                    rem_bits = want_clusters & 7
+                    if full_bytes:
+                        self.win_data[idx : idx + full_bytes] = b"\xff" * full_bytes
+                    if rem_bits:
+                        self.win_data[idx + full_bytes] |= (1 << rem_bits) - 1
+                    self.cursor_lcn = cand_lcn + want_clusters
+                    return cand_lcn
+                pos = idx + 1
+            return None
+
+        run_start = -1
+        run_len = 0
+        win_len_bytes = len(self.win_data)
+        for idx in range(max(0, start_byte), win_len_bytes):
+            b = self.win_data[idx]
+            if b == 0xFF:
+                run_start = -1
+                run_len = 0
+                continue
+            for bit in range(8):
+                if not (b & (1 << bit)):
+                    rel_bit = (idx << 3) + bit
+                    if run_len == 0:
+                        run_start = rel_bit
+                    run_len += 1
+                    if run_len >= want_clusters:
+                        cand_lcn = self.win_start_lcn + run_start
+                        if cand_lcn + want_clusters > self.total_clusters:
+                            return None
+                        if not self._overlaps(cand_lcn, want_clusters, avoid_start, avoid_len):
+                            self._mark_bits_used(run_start, want_clusters)
+                            self.cursor_lcn = cand_lcn + want_clusters
+                            return cand_lcn
+                        run_start += 1
+                        run_len -= 1
+                else:
+                    run_start = -1
+                    run_len = 0
+        return None
+
+    def find_free_run(
+        self, want_clusters: int, avoid_start: int, avoid_len: int
+    ) -> Tuple[int, int]:
+        req = min(want_clusters, self.max_chunk_clusters)
+        candidates: List[int] = []
+        for sz in (req, req // 2, 1024, 256, 64, 16, 8, 1):
+            if 0 < sz <= req and sz not in candidates:
+                candidates.append(sz)
+
+        window_span = BITMAP_WINDOW_BYTES * 8
+        max_windows = (self.total_clusters // window_span) + 2
+
+        for try_clusters in candidates:
+            first_win_start: Optional[int] = None
+            first_start_byte = 0
+            for step in range(max_windows):
+                if (
+                    self.win_start_lcn < 0
+                    or self.cursor_lcn < self.win_start_lcn
+                    or self.cursor_lcn >= self.win_start_lcn + self.win_clusters
+                ):
+                    self._load_window(self.cursor_lcn)
+
+                start_byte = max(0, (self.cursor_lcn - self.win_start_lcn) // 8)
+                if step == 0:
+                    first_win_start = self.win_start_lcn
+                    first_start_byte = start_byte
+                elif self.win_start_lcn == first_win_start and start_byte == 0 and first_start_byte > 0:
+                    found = self._search_in_window(try_clusters, 0, avoid_start, avoid_len)
+                    if found is not None:
+                        return (found, try_clusters)
+                    break
+
+                found = self._search_in_window(try_clusters, start_byte, avoid_start, avoid_len)
+                if found is not None:
+                    return (found, try_clusters)
+
+                next_lcn = self.win_start_lcn + self.win_clusters
+                if next_lcn >= self.total_clusters or self.win_clusters == 0:
+                    next_lcn = 0
+                self.cursor_lcn = next_lcn
+                if first_start_byte == 0 and next_lcn == first_win_start:
+                    break
+                if step > 0 and self.win_start_lcn == first_win_start:
+                    break
+
+        raise RuntimeError(_tr(self.lang, f"Na oddílu {self.drive} nebyl nalezen volný NTFS blok pro přesun.", f"No free NTFS cluster run found on volume {self.drive}."))
+
+    def close(self) -> None:
+        if is_valid_handle(self.h_vol):
+            kernel32.CloseHandle(self.h_vol)
+            self.h_vol = INVALID_HANDLE_VALUE
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
+
+
+def get_file_extents(h_file: wt.HANDLE) -> List[Tuple[int, int, int]]:
+    extents: List[Tuple[int, int, int]] = []
+    out_buf = ctypes.create_string_buffer(65536)
+    starting_vcn = 0
+    bytes_ret = wt.DWORD(0)
+
+    while True:
+        in_buf = struct.pack("<q", starting_vcn)
+        ok = kernel32.DeviceIoControl(
+            h_file,
+            FSCTL_GET_RETRIEVAL_POINTERS,
+            in_buf,
+            len(in_buf),
+            out_buf,
+            len(out_buf),
+            ctypes.byref(bytes_ret),
+            None,
+        )
+        more_data = False
+        if not ok:
+            err = ctypes.get_last_error()
+            if err == ERROR_HANDLE_EOF:
+                break
+            if err == ERROR_MORE_DATA:
+                more_data = True
+            else:
+                raise ctypes.WinError(err)
+
+        if bytes_ret.value < 16:
+            break
+
+        extent_count, start_vcn = struct.unpack_from("<I4xq", out_buf, 0)
+        cur_vcn = start_vcn
+        for i in range(extent_count):
+            off = 16 + i * 16
+            if off + 16 > bytes_ret.value:
+                break
+            next_vcn, lcn = struct.unpack_from("<qq", out_buf, off)
+            length = next_vcn - cur_vcn
+            if length > 0 and lcn >= 0:
+                extents.append((cur_vcn, length, lcn))
+            cur_vcn = next_vcn
+
+        if not more_data or cur_vcn <= starting_vcn:
+            break
+        starting_vcn = cur_vcn
+
+    return extents
+
+
+def format_trigger_tag(
+    avg_mb: Optional[float],
+    p5_mb: Optional[float],
+    thresh: float,
+    p5_thresh: float,
+    full_refresh: bool = False,
+    avg_only: bool = False,
+) -> Tuple[str, str]:
+    if full_refresh:
+        return ("Full", "Full")
+    if avg_mb is None and p5_mb is None:
+        return ("", "")
+    slow_a = avg_mb is not None and avg_mb < thresh
+    slow_p = (not avg_only) and p5_mb is not None and p5_mb < p5_thresh
+    if slow_a and slow_p:
+        return (f"avg+P5 {p5_mb:.0f}", "avg+P5")
+    if slow_p:
+        return (f"P5 {p5_mb:.0f}", "P5")
+    if slow_a:
+        if p5_mb is not None:
+            return (f"avg | P5 {p5_mb:.0f}", "avg")
+        return ("avg", "avg")
+    if p5_mb is not None:
+        return (f"P5 {p5_mb:.0f}", "P5")
+    return ("", "")
+
+
+def move_file_via_ntfs(
+    win_path: str,
+    vol_ctx: VolumeMoveContext,
+    stop_event: threading.Event,
+    pause_event: threading.Event,
+    moved_bytes_out: Optional[List[int]] = None,
+    progress_cb=None,
+    lang: str = DEFAULT_LANG,
+) -> Tuple[int, bool]:
+    h_file = kernel32.CreateFileW(
+        win_path,
+        FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        None,
+        OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_NO_RECALL,
+        None,
+    )
+    if not is_valid_handle(h_file):
+        err = ctypes.get_last_error()
+        if err in (ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION):
+            raise ImmovableFileError(_tr(lang, f"Soubor nelze otevřít pro přesun (WinError {err})", f"Cannot open file for move (WinError {err})"))
+        raise ctypes.WinError(err)
+
+    try:
+        extents = get_file_extents(h_file)
+        if not extents:
+            return (0, True)
+
+        total_clusters = sum(ext_len for _, ext_len, _ in extents)
+        moved_clusters = 0
+        bytes_ret = wt.DWORD(0)
+        last_cb_t = 0.0
+
+        for vcn_start, ext_len, lcn_start in extents:
+            cur_vcn = vcn_start
+            cur_orig_lcn = lcn_start
+            rem = ext_len
+
+            while rem > 0:
+                check_pause_and_stop(stop_event, pause_event)
+
+                chunk_req = min(rem, vol_ctx.max_chunk_clusters)
+                moved_this_step = False
+                last_err = 0
+
+                for attempt in range(4):
+                    target_lcn, got_clusters = vol_ctx.find_free_run(
+                        chunk_req, cur_orig_lcn, rem
+                    )
+
+                    mfd = MOVE_FILE_DATA()
+                    mfd.FileHandle = h_file
+                    mfd.StartingVcn = cur_vcn
+                    mfd.StartingLcn = target_lcn
+                    mfd.ClusterCount = got_clusters
+
+                    ok = kernel32.DeviceIoControl(
+                        vol_ctx.h_vol,
+                        FSCTL_MOVE_FILE,
+                        ctypes.byref(mfd),
+                        ctypes.sizeof(mfd),
+                        None,
+                        0,
+                        ctypes.byref(bytes_ret),
+                        None,
+                    )
+                    if ok:
+                        moved_clusters += got_clusters
+                        if moved_bytes_out is not None:
+                            moved_bytes_out[0] = moved_clusters * vol_ctx.cluster_size
+                        if progress_cb is not None and total_clusters > 0:
+                            now_cb = time.perf_counter()
+                            if moved_clusters >= total_clusters or (now_cb - last_cb_t) >= 0.1:
+                                progress_cb(min(1.0, moved_clusters / total_clusters), "NTFS Move")
+                                last_cb_t = now_cb
+                        cur_vcn += got_clusters
+                        cur_orig_lcn += got_clusters
+                        rem -= got_clusters
+                        moved_this_step = True
+                        break
+
+                    last_err = ctypes.get_last_error()
+                    if last_err in (
+                        ERROR_INVALID_PARAMETER,
+                        ERROR_ALREADY_EXISTS,
+                        ERROR_DISK_FULL,
+                    ):
+                        vol_ctx.invalidate_and_skip(target_lcn + got_clusters)
+                        chunk_req = max(1, got_clusters // 2)
+                        continue
+                    if last_err in (ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION):
+                        if attempt == 0:
+                            vol_ctx.invalidate_and_skip(target_lcn + got_clusters)
+                            continue
+                        raise ImmovableFileError(
+                            _tr(
+                                lang,
+                                f"Jádro NTFS odmítlo přesun (WinError {last_err} – zamčený/chráněný systémový soubor)",
+                                f"NTFS kernel refused move (WinError {last_err} – locked/protected system file)",
+                            )
+                        )
+                    raise ctypes.WinError(last_err)
+
+                if not moved_this_step:
+                    raise ImmovableFileError(
+                        _tr(
+                            lang,
+                            f"Nepodařilo se najít volné cílové LCN po 4 pokusech (WinError {last_err})",
+                            f"Failed to find free target LCN after 4 attempts (WinError {last_err})",
+                        )
+                    )
+
+        return (moved_clusters * vol_ctx.cluster_size, False)
+    finally:
+        kernel32.CloseHandle(h_file)
+
+
+# ======================================================================================
+# Prochazeni souboru a Win32 cteni / v6 prepis (auditováno z v8.6: B1, B2, B3, B9, B11)
+# ======================================================================================
+
+def iter_eligible_files(
+    root_dir: str,
+    min_size_bytes: int,
+    skip_onedrive: bool,
+    include_system: bool,
+    allow_hardlinks: bool,
+    stats: Dict[str, int],
+    stop_event: threading.Event,
+    pause_event: threading.Event,
+) -> Iterator[Tuple[str, int, int, int, int, int]]:
+    skip_dirs = set(ALWAYS_SKIP_DIR_NAMES)
+    if not include_system:
+        skip_dirs.update(NON_SYSTEM_SKIP_DIR_NAMES)
+    onedrive_env_roots = get_onedrive_env_paths() if skip_onedrive else set()
+
+    seen_inodes: Set[Tuple[int, int]] = set()
+    stack = [to_win32_path(root_dir)]
+
+    while stack:
+        check_pause_and_stop(stop_event, pause_event)
+
+        current_dir = stack.pop()
+
+        try:
+            dir_st = os.lstat(current_dir)
+            dir_attrs = getattr(dir_st, "st_file_attributes", 0)
+            dir_reparse = getattr(dir_st, "st_reparse_tag", 0)
+            if is_cloud_entry(dir_attrs, dir_reparse):
+                stats["cloud_skipped"] += 1
+                continue
+        except OSError:
+            continue
+
+        dir_items: List[Tuple[str, bool]] = []
+        try:
+            with os.scandir(current_dir) as it:
+                for entry in it:
+                    check_pause_and_stop(stop_event, pause_event)
+                    try:
+                        is_d = entry.is_dir(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    dir_items.append((entry.name, is_d))
+        except OSError:
+            continue
+
+        for entry_name, is_dir in dir_items:
+            check_pause_and_stop(stop_event, pause_event)
+
+            name_lower = entry_name.lower()
+            if name_lower.endswith(".ssdrefresh.tmp"):
+                continue
+
+            entry_path = os.path.join(current_dir, entry_name)
+
+            try:
+                st = os.lstat(entry_path)
+            except OSError:
+                continue
+
+            attrs = getattr(st, "st_file_attributes", 0)
+            reparse_tag = getattr(st, "st_reparse_tag", 0)
+
+            if is_dir:
+                if name_lower in skip_dirs:
+                    continue
+                if skip_onedrive and is_onedrive_dir(name_lower, display_path(entry_path), onedrive_env_roots):
+                    continue
+                if is_cloud_entry(attrs, reparse_tag):
+                    stats["cloud_skipped"] += 1
+                    continue
+                if attrs & FILE_ATTRIBUTE_REPARSE_POINT:
+                    continue
+                stack.append(entry_path)
+                continue
+
+            if name_lower in SKIP_FILE_NAMES:
+                continue
+            if st.st_size == 0 or st.st_size < min_size_bytes:
+                continue
+            if is_cloud_entry(attrs, reparse_tag):
+                stats["cloud_skipped"] += 1
+                continue
+            if attrs & UNSUPPORTED_ATTR_MASK:
+                continue
+            if attrs & FILE_ATTRIBUTE_REPARSE_POINT:
+                continue
+
+            if st.st_nlink > 1:
+                if not allow_hardlinks:
+                    continue
+                if st.st_ino:
+                    ino_key = (st.st_dev, st.st_ino)
+                    if ino_key in seen_inodes:
+                        stats["hardlink_dedup"] += 1
+                        continue
+                    seen_inodes.add(ino_key)
+
+            yield (entry_path, st.st_size, st.st_mtime_ns, attrs, reparse_tag, st.st_nlink)
+
+
+def scan_file_blocks(
+    win_path: str,
+    buf: AlignedBuffer,
+    block_size: int,
+    stop_event: threading.Event,
+    pause_event: threading.Event,
+    use_backup_semantics: bool = False,
+    compute_sha: bool = False,
+    file_size_hint: int = 0,
+    progress_cb=None,
+    lang: str = DEFAULT_LANG,
+) -> Tuple[float, float, int, int, Optional[str]]:
+    flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL
+    if use_backup_semantics:
+        flags |= FILE_FLAG_BACKUP_SEMANTICS
+    share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+    h = kernel32.CreateFileW(win_path, GENERIC_READ, share, None, OPEN_EXISTING, flags, None)
+    if not is_valid_handle(h):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    try:
+        bytes_read = wt.DWORD(0)
+        total_bytes = 0
+        total_time = 0.0
+        offset = 0
+        last_cb_t = 0.0
+        hasher = hashlib.sha256() if compute_sha else None
+
+        block_speeds: List[float] = []
+        all_speeds: List[float] = []
+        slowest_speed = float("inf")
+        slowest_offset = 0
+
+        while True:
+            check_pause_and_stop(stop_event, pause_event)
+
+            t0 = time.perf_counter()
+            ok = kernel32.ReadFile(h, buf.ptr, block_size, ctypes.byref(bytes_read), None)
+            dt = time.perf_counter() - t0
+
+            if not ok:
+                raise ctypes.WinError(ctypes.get_last_error())
+
+            n = bytes_read.value
+            if n == 0:
+                break
+
+            if hasher is not None:
+                hasher.update(buf.as_ctypes_view(n))
+
+            dt = max(dt, 1e-9)
+            speed_mb_s = (n / 1_000_000.0) / dt
+
+            total_bytes += n
+            total_time += dt
+            if progress_cb is not None and file_size_hint > 0:
+                now_cb = time.perf_counter()
+                if total_bytes >= file_size_hint or (now_cb - last_cb_t) >= 0.1:
+                    phase_lbl = "SHA-256" if compute_sha else _tr(lang, "Čtení", "Reading")
+                    progress_cb(min(1.0, total_bytes / file_size_hint), phase_lbl)
+                    last_cb_t = now_cb
+            all_speeds.append(speed_mb_s)
+
+            if n >= MIN_P5_BLOCK_BYTES:
+                block_speeds.append(speed_mb_s)
+                if speed_mb_s < slowest_speed:
+                    slowest_speed = speed_mb_s
+                    slowest_offset = offset
+
+            offset += n
+            if n < block_size:
+                break
+
+        if total_bytes == 0:
+            return (0.0, 0.0, 0, 0, hasher.hexdigest() if hasher else None)
+
+        avg_mb_s = (total_bytes / 1_000_000.0) / max(total_time, 1e-9)
+        p5_mb_s = compute_p5(block_speeds if block_speeds else all_speeds)
+        return (avg_mb_s, p5_mb_s, slowest_offset, total_bytes, hasher.hexdigest() if hasher else None)
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def confirm_slow_zone(
+    win_path: str,
+    offset: int,
+    buf: AlignedBuffer,
+    block_size: int,
+    use_backup_semantics: bool = False,
+) -> float:
+    time.sleep(0.05)
+    flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_OPEN_NO_RECALL
+    if use_backup_semantics:
+        flags |= FILE_FLAG_BACKUP_SEMANTICS
+    share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+    h = kernel32.CreateFileW(win_path, GENERIC_READ, share, None, OPEN_EXISTING, flags, None)
+    if not is_valid_handle(h):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    try:
+        if offset > 0:
+            if not kernel32.SetFilePointerEx(h, ctypes.c_int64(offset), None, FILE_BEGIN):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+        bytes_read = wt.DWORD(0)
+        t0 = time.perf_counter()
+        ok = kernel32.ReadFile(h, buf.ptr, block_size, ctypes.byref(bytes_read), None)
+        dt = time.perf_counter() - t0
+        if not ok:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        n = bytes_read.value
+        if n == 0:
+            return 0.0
+        return (n / 1_000_000.0) / max(dt, 1e-9)
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def get_file_times(win_path: str) -> Tuple[FILETIME, FILETIME, FILETIME]:
+    h = kernel32.CreateFileW(
+        win_path,
+        GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        None,
+        OPEN_EXISTING,
+        FILE_FLAG_OPEN_NO_RECALL,
+        None,
+    )
+    if not is_valid_handle(h):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        ct, at, mt = FILETIME(), FILETIME(), FILETIME()
+        if not kernel32.GetFileTime(h, ctypes.byref(ct), ctypes.byref(at), ctypes.byref(mt)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return (ct, at, mt)
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def set_file_times(win_path: str, times: Tuple[FILETIME, FILETIME, FILETIME]) -> None:
+    ct, at, mt = times
+    h = kernel32.CreateFileW(
+        win_path,
+        FILE_WRITE_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        None,
+        OPEN_EXISTING,
+        FILE_FLAG_OPEN_NO_RECALL,
+        None,
+    )
+    if not is_valid_handle(h):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not kernel32.SetFileTime(h, ctypes.byref(ct), ctypes.byref(at), ctypes.byref(mt)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def refresh_single_file_replace(
+    win_orig: str,
+    file_size: int,
+    orig_attrs: int,
+    buf: AlignedBuffer,
+    block_size: int,
+    stop_event: threading.Event,
+    pause_event: threading.Event,
+    use_backup_semantics: bool = False,
+    progress_cb=None,
+    lang: str = DEFAULT_LANG,
+) -> Tuple[float, str, Optional[str]]:
+    parent_dir = os.path.dirname(win_orig)
+    base_name = os.path.basename(win_orig)
+
+    free_bytes = shutil.disk_usage(parent_dir).free
+    if free_bytes < file_size + FREE_SPACE_RESERVE:
+        raise InsufficientSpaceError(
+            _tr(
+                lang,
+                f"Nedostatek volného místa pro .tmp (volno {free_bytes / (1024**3):.2f} GiB, "
+                f"potřeba {(file_size + FREE_SPACE_RESERVE) / (1024**3):.2f} GiB)",
+                f"Insufficient free space for .tmp (free {free_bytes / (1024**3):.2f} GiB, "
+                f"needed {(file_size + FREE_SPACE_RESERVE) / (1024**3):.2f} GiB)",
+            )
+        )
+
+    if len(base_name) > 235:
+        short_hash = hashlib.sha1(base_name.encode("utf-8", errors="surrogatepass")).hexdigest()[:16]
+        tmp_name = f".{short_hash}.ssdrefresh.tmp"
+    else:
+        tmp_name = f".{base_name}.ssdrefresh.tmp"
+    win_tmp = os.path.join(parent_dir, tmp_name)
+    orig_st = os.lstat(win_orig)
+    if orig_st.st_size != file_size:
+        raise SourceModifiedError(
+            _tr(
+                lang,
+                f"Soubor se změnil ještě před čtením ({orig_st.st_size} != {file_size} B) — přeskakuji.",
+                f"File changed before reading ({orig_st.st_size} != {file_size} B) — skipping.",
+            )
+        )
+    orig_times = get_file_times(win_orig)
+    readonly_cleared = False
+    recovery_warning: Optional[str] = None
+
+    try:
+        src_hasher = hashlib.sha256()
+        src_flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL
+        if use_backup_semantics:
+            src_flags |= FILE_FLAG_BACKUP_SEMANTICS
+        h_src = kernel32.CreateFileW(
+            win_orig,
+            GENERIC_READ,
+            FILE_SHARE_READ,
+            None,
+            OPEN_EXISTING,
+            src_flags,
+            None,
+        )
+        if not is_valid_handle(h_src):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        if os.path.exists(win_tmp) and os.path.exists(win_orig):
+            stale_attrs = kernel32.GetFileAttributesW(win_tmp)
+            if stale_attrs != INVALID_FILE_ATTRIBUTES and (
+                stale_attrs & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
+            ):
+                kernel32.SetFileAttributesW(win_tmp, FILE_ATTRIBUTE_NORMAL)
+
+        h_tmp = INVALID_HANDLE_VALUE
+        try:
+            h_tmp = kernel32.CreateFileW(
+                win_tmp,
+                GENERIC_WRITE,
+                0,
+                None,
+                CREATE_ALWAYS,
+                FILE_FLAG_WRITE_THROUGH | FILE_FLAG_SEQUENTIAL_SCAN,
+                None,
+            )
+            if not is_valid_handle(h_tmp):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+            if not kernel32.SetFilePointerEx(h_tmp, ctypes.c_int64(file_size), None, FILE_BEGIN):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if not kernel32.SetEndOfFile(h_tmp):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if not kernel32.SetFilePointerEx(h_tmp, ctypes.c_int64(0), None, FILE_BEGIN):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+            bytes_read = wt.DWORD(0)
+            bytes_written = wt.DWORD(0)
+            copied_total = 0
+            last_cb_t = 0.0
+
+            while True:
+                check_pause_and_stop(stop_event, pause_event)
+
+                if not kernel32.ReadFile(h_src, buf.ptr, block_size, ctypes.byref(bytes_read), None):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                n = bytes_read.value
+                if n == 0:
+                    break
+
+                src_hasher.update(buf.as_ctypes_view(n))
+
+                if not kernel32.WriteFile(h_tmp, buf.ptr, n, ctypes.byref(bytes_written), None):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                if bytes_written.value != n:
+                    raise IOError(_tr(lang, f"Neúplný zápis ({bytes_written.value}/{n} B)", f"Incomplete write ({bytes_written.value}/{n} B)"))
+
+                copied_total += n
+                if progress_cb is not None and file_size > 0:
+                    now_cb = time.perf_counter()
+                    if copied_total >= file_size or (now_cb - last_cb_t) >= 0.1:
+                        progress_cb(0.5 * min(1.0, copied_total / file_size), _tr(lang, "Kopie .tmp", "Copy .tmp"))
+                        last_cb_t = now_cb
+                if n < block_size:
+                    break
+
+            if copied_total != file_size:
+                raise SourceModifiedError(_tr(lang, f"Velikost souboru se změnila ({copied_total} != {file_size})", f"File size changed ({copied_total} != {file_size})"))
+
+            if not kernel32.FlushFileBuffers(h_tmp):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            if is_valid_handle(h_tmp):
+                kernel32.CloseHandle(h_tmp)
+            kernel32.CloseHandle(h_src)
+
+        src_digest = src_hasher.hexdigest()
+
+        dst_hasher = hashlib.sha256()
+        h_verify = kernel32.CreateFileW(
+            win_tmp,
+            GENERIC_READ,
+            FILE_SHARE_READ,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN,
+            None,
+        )
+        if not is_valid_handle(h_verify):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        try:
+            bytes_read = wt.DWORD(0)
+            verify_bytes = 0
+            verify_time = 0.0
+            last_cb_t = 0.0
+
+            while True:
+                check_pause_and_stop(stop_event, pause_event)
+
+                t0 = time.perf_counter()
+                ok = kernel32.ReadFile(h_verify, buf.ptr, block_size, ctypes.byref(bytes_read), None)
+                dt = time.perf_counter() - t0
+                if not ok:
+                    raise ctypes.WinError(ctypes.get_last_error())
+                n = bytes_read.value
+                if n == 0:
+                    break
+
+                verify_bytes += n
+                verify_time += max(dt, 1e-9)
+                dst_hasher.update(buf.as_ctypes_view(n))
+                if progress_cb is not None and file_size > 0:
+                    now_cb = time.perf_counter()
+                    if verify_bytes >= file_size or (now_cb - last_cb_t) >= 0.1:
+                        progress_cb(0.5 + 0.5 * min(1.0, verify_bytes / file_size), "SHA-256 read-back")
+                        last_cb_t = now_cb
+
+                if n < block_size:
+                    break
+        finally:
+            kernel32.CloseHandle(h_verify)
+
+        dst_digest = dst_hasher.hexdigest()
+        if verify_bytes != file_size or dst_digest != src_digest:
+            raise RuntimeError(_tr(lang, "SHA-256 read-back NESOUHLASÍ! Originál zůstal nedotčen.", "SHA-256 read-back MISMATCH! Original left untouched."))
+
+        after_avg_mb_s = (verify_bytes / 1_000_000.0) / max(verify_time, 1e-9)
+
+        set_file_times(win_tmp, orig_times)
+
+        cur_st = os.lstat(win_orig)
+        if (
+            cur_st.st_size != orig_st.st_size
+            or cur_st.st_mtime_ns != orig_st.st_mtime_ns
+            or (orig_st.st_ino and cur_st.st_ino != orig_st.st_ino)
+        ):
+            raise SourceModifiedError(
+                _tr(
+                    lang,
+                    "Soubor se změnil jiným procesem během ověřování — přeskakuji (originál zůstal nedotčen).",
+                    "File modified by another process during verification — skipping (original left untouched).",
+                )
+            )
+
+        if orig_attrs & FILE_ATTRIBUTE_READONLY:
+            cur_before = kernel32.GetFileAttributesW(win_orig)
+            base_attrs = cur_before if cur_before != INVALID_FILE_ATTRIBUTES else orig_attrs
+            clean_attrs = base_attrs & ~FILE_ATTRIBUTE_READONLY
+            if clean_attrs == 0:
+                clean_attrs = FILE_ATTRIBUTE_NORMAL
+            if not kernel32.SetFileAttributesW(win_orig, clean_attrs):
+                raise ctypes.WinError(ctypes.get_last_error())
+            readonly_cleared = True
+
+        last_err = None
+        for attempt in range(5):
+            ok = kernel32.ReplaceFileW(
+                win_orig, win_tmp, None, REPLACEFILE_IGNORE_MERGE_ERRORS, None, None
+            )
+            if ok:
+                last_err = None
+                break
+            last_err = ctypes.get_last_error()
+
+            if last_err in (ERROR_UNABLE_TO_MOVE_REPLACEMENT, ERROR_UNABLE_TO_MOVE_REPLACEMENT_2):
+                if not os.path.exists(win_orig) and os.path.exists(win_tmp):
+                    recovered = False
+                    rec_err: Optional[OSError] = None
+                    for rec_try in range(3):
+                        try:
+                            os.replace(win_tmp, win_orig)
+                            recovered = True
+                            break
+                        except OSError as e_rec:
+                            rec_err = e_rec
+                            time.sleep(0.25 * (rec_try + 1))
+                    if recovered:
+                        if last_err == ERROR_UNABLE_TO_MOVE_REPLACEMENT:
+                            recovery_warning = _tr(
+                                lang,
+                                "ReplaceFileW vrátil 1176 — data zachráněna přes os.replace "
+                                "(zkontroluj ACL / ADS / Object ID)",
+                                "ReplaceFileW returned 1176 — data recovered via os.replace "
+                                "(check ACL / ADS / Object ID)",
+                            )
+                        else:
+                            recovery_warning = _tr(
+                                lang,
+                                "ReplaceFileW vrátil 1177 — data zachráněna přes os.replace "
+                                "(atributy/streamy zůstaly, zkontroluj případný ~RF*.tmp)",
+                                "ReplaceFileW returned 1177 — data recovered via os.replace "
+                                "(attributes/streams kept, check for stray ~RF*.tmp)",
+                            )
+                        last_err = None
+                        break
+                    raise RuntimeError(
+                        _tr(
+                            lang,
+                            f"KRITICKÉ VAROVÁNÍ: ReplaceFileW selhalo (WinError {last_err}) a originál už neexistuje. "
+                            f"Obnova přes os.replace selhala ({rec_err}). "
+                            f"Ověřená kopie dat byla PONECHÁNA na disku (nesmazána): {display_path(win_tmp)}",
+                            f"CRITICAL WARNING: ReplaceFileW failed (WinError {last_err}) and the original no longer exists. "
+                            f"Recovery via os.replace failed ({rec_err}). "
+                            f"Verified copy was KEPT on disk (not deleted): {display_path(win_tmp)}",
+                        )
+                    )
+                break
+
+            if (
+                last_err in (
+                    ERROR_ACCESS_DENIED,
+                    ERROR_SHARING_VIOLATION,
+                    ERROR_LOCK_VIOLATION,
+                    ERROR_UNABLE_TO_REMOVE_REPLACED,
+                )
+                and os.path.exists(win_orig)
+                and os.path.exists(win_tmp)
+            ):
+                time.sleep(0.3 * (attempt + 1))
+                continue
+            break
+
+        if last_err is not None:
+            if not os.path.exists(win_orig) and os.path.exists(win_tmp):
+                raise RuntimeError(
+                    _tr(
+                        lang,
+                        f"KRITICKÉ VAROVÁNÍ: ReplaceFileW selhalo (WinError {last_err}) a originál už neexistuje. "
+                        f"Ověřená kopie dat byla PONECHÁNA na disku (nesmazána): {display_path(win_tmp)}",
+                        f"CRITICAL WARNING: ReplaceFileW failed (WinError {last_err}) and the original no longer exists. "
+                        f"Verified copy was KEPT on disk (not deleted): {display_path(win_tmp)}",
+                    )
+                )
+            raise ctypes.WinError(last_err)
+
+        readonly_cleared = False
+
+        try:
+            set_file_times(win_orig, orig_times)
+        except OSError:
+            pass
+        try:
+            restore_file_attrs_preserving_extra(win_orig, orig_attrs)
+        except OSError:
+            pass
+
+        return (after_avg_mb_s, dst_digest, recovery_warning)
+
+    except BaseException:
+        if readonly_cleared and os.path.exists(win_orig):
+            try:
+                restore_file_attrs_preserving_extra(win_orig, orig_attrs)
+            except OSError:
+                pass
+        try:
+            if os.path.exists(win_tmp) and os.path.exists(win_orig):
+                os.remove(win_tmp)
+        except OSError:
+            pass
+        raise
+
+
+# ======================================================================================
+# Backend API pro pywebview (Edge WebView2)
+# ======================================================================================
+
+class RefreshBackendAPI:
+    def __init__(self):
+        self._window = None
+        self._win_title = ""
+        self._admin_mode = is_admin()
+        self._privs = (
+            enable_privileges(["SeBackupPrivilege", "SeManageVolumePrivilege"])
+            if self._admin_mode
+            else {}
+        )
+        self._log_path = os.path.join(get_app_dir(), "ssd_gentle_refresh_log.jsonl")
+        self._queue_path = os.path.join(get_app_dir(), "ssd_gentle_refresh_queue.json")
+        self._config_path = os.path.join(get_app_dir(), "ssd_gentle_refresh_config.json")
+        self._tmp_csv_path = os.path.join(
+            tempfile.gettempdir(), f"ssd_gentle_refresh_v913_scan_{os.getpid()}.csv"
+        )
+        self._active_disk_mutex: Optional[Any] = None
+        self._active_disk_phys: Optional[int] = None
+        self._lock = threading.Lock()
+        self._csv_lock = threading.Lock()
+        self._trim_lock = threading.Lock()
+        self._active_csv_file = None
+        self._active_trim_proc: Optional[subprocess.Popen] = None
+        self._worker_thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
+        self._pause_event = threading.Event()
+        self._closing = False
+
+        self._running = False
+        self._status = "Připraveno."
+        self._current_file = ""
+        self._job_kind = ""
+        self._threshold = 1000.0
+        self._target_label = ""
+        self._stats = self._empty_stats()
+        self._pending_logs: List[Dict[str, str]] = []
+        self._graph_points: List[Dict[str, Any]] = []
+        self._id_to_index: Dict[int, int] = {}
+        self._graph_ver = 0
+        self._csv_row_count = 0
+        self._stat_total_pts = 0
+        self._stat_avg_cnt = 0
+        self._stat_avg_sum = 0.0
+        self._stat_avg_min: Optional[float] = None
+        self._stat_avg_max: Optional[float] = None
+        self._stat_p5_min: Optional[float] = None
+        self._stat_after_cnt = 0
+        self._stat_after_sum = 0.0
+        self._last_dry_candidates: List[Dict[str, Any]] = []
+        self._last_dry_meta: Optional[Dict[str, Any]] = None
+        self._dry_queue_ver = 0
+        self._pause_started_at: Optional[float] = None
+        self._paused_accum_s = 0.0
+        self._avg_only = False
+        self._progress: Dict[str, Any] = self._empty_progress()
+        self._config_data: Dict[str, Any] = self._load_config_file()
+        self._lang: str = normalize_lang(self._config_data.get("lang", DEFAULT_LANG))
+        self._theme: str = "light" if self._config_data.get("theme") == "light" else "dark"
+        self._ui_mode: str = "ez" if self._config_data.get("ui_mode") == "ez" else "advanced"
+        self._status = _tr(self._lang, "Připraveno.", "Ready.")
+        self._load_dry_queue_from_disk()
+        atexit.register(self._cleanup_temp)
+
+    def _default_config_data(self) -> Dict[str, Any]:
+        return {
+            "version": 1,
+            "lang": DEFAULT_LANG,
+            "theme": "dark",
+            "ui_mode": "advanced",
+            "last": {
+                "target": "C:\\",
+                "method": "hybrid",
+                "threshold": "1000",
+                "min_size_mb": "4",
+                "max_write_gb": "120",
+                "block_mb": "16",
+                "include_system": True,
+                "full_refresh": False,
+                "avg_only": False,
+                "verify_move_sha": True,
+                "anti_jitter": True,
+                "skip_onedrive": True,
+                "ignore_log": False,
+                "auto_trim": False,
+                "thermal_guard": True,
+                "thermal_max_c": str(THERMAL_DEFAULT_MAX_C),
+                "queue_order": "avg_asc",
+            },
+            "profiles": {},
+        }
+
+    def _load_config_file(self) -> Dict[str, Any]:
+        data = self._default_config_data()
+        if not os.path.exists(self._config_path):
+            return data
+        try:
+            with open(self._config_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                if raw.get("lang") in SUPPORTED_LANGS:
+                    data["lang"] = str(raw["lang"])
+                if raw.get("theme") in ("dark", "light"):
+                    data["theme"] = str(raw["theme"])
+                if raw.get("ui_mode") in ("ez", "advanced"):
+                    data["ui_mode"] = str(raw["ui_mode"])
+                if isinstance(raw.get("last"), dict):
+                    data["last"].update(raw["last"])
+                if isinstance(raw.get("profiles"), dict):
+                    data["profiles"] = {
+                        str(k): dict(v) for k, v in raw["profiles"].items() if isinstance(v, dict)
+                    }
+        except (OSError, ValueError, TypeError):
+            pass
+        return data
+
+    def _save_config_file_locked(self) -> None:
+        try:
+            _atomic_write_json(self._config_path, self._config_data)
+        except OSError:
+            pass
+
+    def _save_dry_queue_locked(self) -> None:
+        try:
+            if not self._last_dry_candidates or not self._last_dry_meta:
+                if os.path.exists(self._queue_path):
+                    os.remove(self._queue_path)
+                return
+            _atomic_write_json(self._queue_path, {
+                "version": 1,
+                "meta": self._last_dry_meta,
+                "candidates": self._last_dry_candidates,
+            })
+        except OSError:
+            pass
+
+    def _load_dry_queue_from_disk(self) -> None:
+        if not os.path.exists(self._queue_path):
+            return
+        try:
+            with open(self._queue_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if not isinstance(raw, dict):
+                return
+            cands_raw = raw.get("candidates")
+            meta_raw = raw.get("meta")
+            if not isinstance(cands_raw, list) or not isinstance(meta_raw, dict) or not cands_raw:
+                return
+            clean_cands: List[Dict[str, Any]] = []
+            for c in cands_raw:
+                if not isinstance(c, dict) or not c.get("win_path") or not c.get("path"):
+                    continue
+                clean_cands.append({
+                    "path": str(c["path"]),
+                    "win_path": str(c["win_path"]),
+                    "size": int(c.get("size", 0)),
+                    "mtime_ns": int(c.get("mtime_ns", 0)),
+                    "avg": float(c["avg"]) if c.get("avg") is not None else None,
+                    "p5": float(c["p5"]) if c.get("p5") is not None else None,
+                    "trigger": str(c.get("trigger", "")),
+                    "enabled": bool(c.get("enabled", True)),
+                })
+            if clean_cands:
+                try:
+                    t_val = float(meta_raw.get("threshold", 0.0))
+                    meta_raw["threshold"] = t_val if math.isfinite(t_val) else 0.0
+                except (ValueError, TypeError):
+                    meta_raw["threshold"] = 0.0
+                self._last_dry_candidates = clean_cands
+                meta_raw["count"] = len(clean_cands)
+                meta_raw["total_bytes"] = sum(int(c["size"]) for c in clean_cands)
+                self._last_dry_meta = meta_raw
+                self._dry_queue_ver = 1
+        except (OSError, ValueError, TypeError):
+            pass
+
+    def _empty_progress(self) -> Dict[str, Any]:
+        return {
+            "mode": "none",
+            "pct": None,
+            "done_bytes": 0,
+            "total_bytes": 0,
+            "files_done": 0,
+            "files_total": 0,
+            "cur_file_pct": None,
+            "cur_phase": "",
+            "eta_s": None,
+            "speed_mb_s": None,
+            "tbw_used_bytes": 0,
+            "tbw_limit_bytes": 0,
+            "apply_mode": False,
+            "avg_only": False,
+        }
+
+    def _dry_queue_summary_locked(self) -> Dict[str, Any]:
+        if not self._last_dry_candidates or not self._last_dry_meta:
+            return {
+                "count": 0,
+                "selected_count": 0,
+                "total_bytes": 0,
+                "selected_bytes": 0,
+                "target": "",
+                "threshold": 0.0,
+                "method": "",
+                "ts": "",
+                "stopped": False,
+                "include_system": True,
+                "skip_onedrive": True,
+                "persisted": False,
+            }
+        sel = [c for c in self._last_dry_candidates if c.get("enabled", True)]
+        return {
+            "count": len(self._last_dry_candidates),
+            "selected_count": len(sel),
+            "total_bytes": sum(int(c.get("size", 0)) for c in self._last_dry_candidates),
+            "selected_bytes": sum(int(c.get("size", 0)) for c in sel),
+            "target": str(self._last_dry_meta.get("target", "")),
+            "threshold": _safe_finite_float(self._last_dry_meta.get("threshold", 0.0), 0.0),
+            "method": str(self._last_dry_meta.get("method", "")),
+            "ts": str(self._last_dry_meta.get("ts", "")),
+            "stopped": bool(self._last_dry_meta.get("stopped", False)),
+            "include_system": bool(self._last_dry_meta.get("include_system", True)),
+            "skip_onedrive": bool(self._last_dry_meta.get("skip_onedrive", True)),
+            "persisted": os.path.exists(self._queue_path),
+        }
+
+    def get_dry_queue_items(self) -> Dict[str, Any]:
+        with self._lock:
+            items = [
+                {
+                    "path": str(c.get("path", "")),
+                    "size": int(c.get("size", 0)),
+                    "avg": round(float(c["avg"]), 1) if c.get("avg") is not None else None,
+                    "p5": round(float(c["p5"]), 1) if c.get("p5") is not None else None,
+                    "trigger": str(c.get("trigger", "")),
+                    "enabled": bool(c.get("enabled", True)),
+                }
+                for c in self._last_dry_candidates
+            ]
+            meta = dict(self._last_dry_meta) if self._last_dry_meta else {}
+            q = self._dry_queue_summary_locked()
+            ver = self._dry_queue_ver
+        return {"ok": True, "items": items, "meta": meta, "dry_queue": q, "dry_queue_ver": ver}
+
+    def update_dry_queue_selection(self, disabled_paths: List[str], sort_mode: str = "keep") -> Dict[str, Any]:
+        with self._lock:
+            if self._running:
+                return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze frontu měnit.", "Cannot modify queue while a job is running.")}
+            dis_set = {os.path.normcase(str(p)) for p in (disabled_paths or [])}
+            for c in self._last_dry_candidates:
+                c["enabled"] = os.path.normcase(str(c.get("path", ""))) not in dis_set
+            if sort_mode and sort_mode != "keep":
+                self._last_dry_candidates = sort_dry_candidates(self._last_dry_candidates, sort_mode)
+            self._save_dry_queue_locked()
+            self._dry_queue_ver += 1
+            q = self._dry_queue_summary_locked()
+            ver = self._dry_queue_ver
+        return {"ok": True, "dry_queue": q, "dry_queue_ver": ver}
+
+    def remove_dry_queue_items(self, paths: List[str]) -> Dict[str, Any]:
+        with self._lock:
+            if self._running:
+                return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze z fronty mazat.", "Cannot remove queue items while a job is running.")}
+            rem_set = {os.path.normcase(str(p)) for p in (paths or [])}
+            if not rem_set:
+                return {"ok": True, "dry_queue": self._dry_queue_summary_locked(), "dry_queue_ver": self._dry_queue_ver}
+            self._last_dry_candidates = [
+                c for c in self._last_dry_candidates
+                if os.path.normcase(str(c.get("path", ""))) not in rem_set
+            ]
+            if not self._last_dry_candidates:
+                self._last_dry_meta = None
+            elif self._last_dry_meta is not None:
+                self._last_dry_meta["count"] = len(self._last_dry_candidates)
+                self._last_dry_meta["total_bytes"] = sum(int(c.get("size", 0)) for c in self._last_dry_candidates)
+            self._save_dry_queue_locked()
+            self._dry_queue_ver += 1
+            q = self._dry_queue_summary_locked()
+            ver = self._dry_queue_ver
+        return {"ok": True, "dry_queue": q, "dry_queue_ver": ver}
+
+    def clear_dry_queue(self) -> Dict[str, Any]:
+        with self._lock:
+            if self._running:
+                return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze frontu vyčistit.", "Cannot clear queue while a job is running.")}
+            self._last_dry_candidates = []
+            self._last_dry_meta = None
+            self._save_dry_queue_locked()
+            self._dry_queue_ver += 1
+            q = self._dry_queue_summary_locked()
+            ver = self._dry_queue_ver
+        self._emit_log(_tr(self._lang, "[FRONTA DRY-RUN] Fronta studených souborů (i soubor na disku) byla vyčištěna.\n", "[DRY-RUN QUEUE] Cold-file queue (including disk file) cleared.\n"), "info")
+        return {"ok": True, "dry_queue": q, "dry_queue_ver": ver}
+
+    def _release_active_disk_mutex(self) -> None:
+        with self._lock:
+            h = self._active_disk_mutex
+            self._active_disk_mutex = None
+            self._active_disk_phys = None
+        if h is not None:
+            release_physical_disk_mutex(h)
+
+    def _empty_stats(self) -> Dict[str, Any]:
+        return {
+            "scanned_files": 0,
+            "scanned_bytes": 0,
+            "jitter_files": 0,
+            "jitter_bytes": 0,
+            "cold_files": 0,
+            "cold_bytes": 0,
+            "refreshed_files": 0,
+            "refreshed_bytes": 0,
+            "moved_files": 0,
+            "moved_unverified": 0,
+            "partial_moves": 0,
+            "recovered_replace_warnings": 0,
+            "modified_skipped": 0,
+            "skipped_missing": 0,
+            "skipped_avg_only": 0,
+            "replaced_files": 0,
+            "resident_skipped": 0,
+            "immovable_skipped": 0,
+            "locked_read_skipped": 0,
+            "hardlink_dedup": 0,
+            "cloud_skipped": 0,
+            "cloud_apply_skipped": 0,
+            "tbw_skipped": 0,
+            "tbw_oversized_skipped": 0,
+            "log_skipped": 0,
+            "errors": 0,
+        }
+
+    def _cleanup_temp(self) -> None:
+        try:
+            if os.path.exists(self._tmp_csv_path):
+                os.remove(self._tmp_csv_path)
+        except OSError:
+            pass
+
+    def _emit_log(self, msg: str, level: str = "info") -> None:
+        with self._lock:
+            self._pending_logs.append({"t": msg, "l": level})
+            if len(self._pending_logs) > MAX_UI_LOG_BUFFER:
+                del self._pending_logs[: len(self._pending_logs) - MAX_UI_LOG_BUFFER]
+
+    def _reset_graph(self, threshold: float, target_label: str) -> None:
+        with self._lock:
+            self._threshold = threshold
+            self._target_label = target_label
+            self._graph_points = []
+            self._id_to_index = {}
+            self._csv_row_count = 0
+            self._stat_total_pts = 0
+            self._stat_avg_cnt = 0
+            self._stat_avg_sum = 0.0
+            self._stat_avg_min = None
+            self._stat_avg_max = None
+            self._stat_p5_min = None
+            self._stat_after_cnt = 0
+            self._stat_after_sum = 0.0
+            self._graph_ver += 1
+
+    def _compress_graph_locked(self) -> None:
+        if len(self._graph_points) >= MAX_GRAPH_POINTS + 800:
+            keep_tail = 32
+            head = decimate_points_preserve_dips(
+                self._graph_points[:-keep_tail], (MAX_GRAPH_POINTS - keep_tail) // 2
+            )
+            self._graph_points = head + self._graph_points[-keep_tail:]
+            self._id_to_index = {p["id"]: i for i, p in enumerate(self._graph_points)}
+
+    def _add_graph_point(self, pt: Dict[str, Any]) -> None:
+        with self._lock:
+            self._stat_total_pts += 1
+            avg = pt.get("avg")
+            if avg is not None:
+                self._stat_avg_cnt += 1
+                self._stat_avg_sum += avg
+                self._stat_avg_min = avg if self._stat_avg_min is None else min(self._stat_avg_min, avg)
+                self._stat_avg_max = avg if self._stat_avg_max is None else max(self._stat_avg_max, avg)
+            p5 = pt.get("p5")
+            if p5 is not None:
+                self._stat_p5_min = p5 if self._stat_p5_min is None else min(self._stat_p5_min, p5)
+            after = pt.get("after_avg")
+            if after is not None and pt.get("status") != "error":
+                self._stat_after_cnt += 1
+                self._stat_after_sum += after
+
+            idx = len(self._graph_points)
+            self._graph_points.append(pt)
+            self._id_to_index[pt["id"]] = idx
+            self._compress_graph_locked()
+            self._graph_ver += 1
+
+    def _patch_graph_point(self, rec_id: int, updates: Dict[str, Any]) -> None:
+        with self._lock:
+            new_after = updates.get("after_avg")
+            new_status = updates.get("status")
+            idx = self._id_to_index.get(rec_id)
+            if idx is not None:
+                old_after = self._graph_points[idx].get("after_avg")
+                effective_status = new_status if new_status is not None else self._graph_points[idx].get("status")
+                if new_after is not None and old_after is None and effective_status != "error":
+                    self._stat_after_cnt += 1
+                    self._stat_after_sum += new_after
+                self._graph_points[idx].update(updates)
+            elif new_after is not None and new_status != "error":
+                self._stat_after_cnt += 1
+                self._stat_after_sum += new_after
+            self._graph_ver += 1
+
+    def _terminate_active_trim(self, force_kill: bool = False) -> None:
+        with self._trim_lock:
+            proc = self._active_trim_proc
+        if proc is not None and proc.poll() is None:
+            try:
+                if force_kill:
+                    proc.kill()
+                else:
+                    proc.terminate()
+            except OSError:
+                pass
+
+    def _shutdown_graceful(self, timeout_s: float = 8.0) -> None:
+        self._closing = True
+        self._stop_event.set()
+        self._pause_event.clear()
+        self._terminate_active_trim(force_kill=False)
+        t = self._worker_thread
+        if t is not None and t.is_alive():
+            deadline = time.perf_counter() + timeout_s
+            killed_trim = False
+            while t.is_alive() and time.perf_counter() < deadline:
+                if not killed_trim and (deadline - time.perf_counter()) < (timeout_s - 3.0):
+                    self._terminate_active_trim(force_kill=True)
+                    killed_trim = True
+                time.sleep(0.08)
+        set_prevent_sleep(False)
+        self._release_active_disk_mutex()
+        self._cleanup_temp()
+
+    # ---------------- Veřejné JS API metody ----------------
+
+    def get_init_info(self) -> Dict[str, Any]:
+        drives = get_local_drives_info()
+        with self._lock:
+            dq = self._dry_queue_summary_locked()
+            dq_ver = self._dry_queue_ver
+            cfg_last = dict(self._config_data.get("last", {}))
+            profiles = {k: dict(v) for k, v in (self._config_data.get("profiles") or {}).items()}
+        return {
+            "version": VERSION,
+            "admin": self._admin_mode,
+            "privileges": {
+                "SeBackupPrivilege": bool(self._privs.get("SeBackupPrivilege")),
+                "SeManageVolumePrivilege": bool(self._privs.get("SeManageVolumePrivilege")),
+            },
+            "drives": drives,
+            "log_path": self._log_path,
+            "queue_path": self._queue_path,
+            "config_path": self._config_path,
+            "app_dir": get_app_dir(),
+            "dry_queue": dq,
+            "dry_queue_ver": dq_ver,
+            "last_config": cfg_last,
+            "custom_profiles": profiles,
+            "lang": self._lang,
+            "theme": self._theme,
+            "ui_mode": self._ui_mode,
+        }
+
+    def _compute_window_title(self) -> str:
+        admin_tag = _tr(self._lang, "Správce", "Administrator") if self._admin_mode else _tr(self._lang, "Standardní uživatel", "Standard user")
+        return f"SSD Gentle Refresh v{VERSION} [{admin_tag}]"
+
+    def set_language(self, lang: str) -> Dict[str, Any]:
+        norm = normalize_lang(lang)
+        old_title = self._win_title
+        with self._lock:
+            self._lang = norm
+            self._config_data["lang"] = norm
+            self._save_config_file_locked()
+            if not self._running and self._status in ("Připraveno.", "Ready."):
+                self._status = _tr(norm, "Připraveno.", "Ready.")
+            new_title = self._compute_window_title()
+            self._win_title = new_title
+        if self._window is not None:
+            try:
+                if hasattr(self._window, "set_title"):
+                    self._window.set_title(new_title)
+            except Exception:
+                pass
+        if user32 is not None and old_title and old_title != new_title:
+            try:
+                hwnd = user32.FindWindowW(None, old_title)
+                if hwnd:
+                    user32.SetWindowTextW(wt.HWND(hwnd), new_title)
+            except Exception:
+                pass
+        return {"ok": True, "lang": norm, "title": new_title}
+
+    def save_config(self, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
+        if not isinstance(raw_cfg, dict):
+            return {"ok": False}
+        allowed = (
+            "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
+            "include_system", "full_refresh", "avg_only", "verify_move_sha",
+            "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
+            "thermal_guard", "thermal_max_c", "queue_order",
+        )
+        with self._lock:
+            last = self._config_data.setdefault("last", {})
+            for k in allowed:
+                if k in raw_cfg:
+                    last[k] = raw_cfg[k]
+            self._save_config_file_locked()
+        return {"ok": True}
+
+    def save_custom_profile(self, name: str, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
+        clean_name = str(name or "").strip()[:36]
+        if not clean_name:
+            return {"ok": False, "error": _tr(self._lang, "Zadej název profilu.", "Enter a profile name.")}
+        keys = (
+            "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
+            "include_system", "full_refresh", "avg_only", "verify_move_sha",
+            "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
+            "thermal_guard", "thermal_max_c", "queue_order",
+        )
+        if not isinstance(raw_cfg, dict):
+            return {"ok": False, "error": _tr(self._lang, "Neplatná konfigurace profilu.", "Invalid profile configuration.")}
+        prof = {k: raw_cfg.get(k) for k in keys if k in raw_cfg}
+        with self._lock:
+            profs = self._config_data.setdefault("profiles", {})
+            profs[clean_name] = prof
+            self._save_config_file_locked()
+            out_profs = {k: dict(v) for k, v in profs.items()}
+        return {"ok": True, "profiles": out_profs, "name": clean_name}
+
+    def delete_custom_profile(self, name: str) -> Dict[str, Any]:
+        clean_name = str(name or "").strip()[:36]
+        with self._lock:
+            profs = self._config_data.setdefault("profiles", {})
+            if clean_name in profs:
+                del profs[clean_name]
+                self._save_config_file_locked()
+            out_profs = {k: dict(v) for k, v in profs.items()}
+        return {"ok": True, "profiles": out_profs}
+
+    def reveal_in_explorer(self, path: str) -> Dict[str, Any]:
+        clean = display_path(str(path or "").strip())
+        if not clean:
+            return {"ok": False, "error": _tr(self._lang, "Prázdná cesta.", "Empty path.")}
+        win_p = to_win32_path(clean)
+        try:
+            if os.path.exists(win_p):
+                subprocess.Popen(["explorer.exe", f"/select,{clean}"])
+                return {"ok": True}
+            parent = os.path.dirname(clean)
+            if parent and os.path.exists(to_win32_path(parent)):
+                os.startfile(parent)
+                return {"ok": True}
+            return {"ok": False, "error": _tr(self._lang, "Soubor ani jeho složka už neexistují.", "Neither the file nor its folder exists anymore.")}
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
+
+    def probe_drive_threshold(self, target_path: str, block_mb: int = 16) -> Dict[str, Any]:
+        with self._lock:
+            if self._running:
+                return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze měřit práh.", "Cannot probe threshold while a job is running.")}
+        target = str(target_path or "").strip()
+        if not target or not os.path.exists(target):
+            return {"ok": False, "error": _tr(self._lang, f"Cesta neexistuje: {target}", f"Path does not exist: {target}")}
+        try:
+            blk_mb = max(1, min(MAX_BLOCK_MB, int(str(block_mb).strip())))
+        except ValueError:
+            blk_mb = 16
+        blk_sz = blk_mb * 1024 * 1024
+        letter = get_local_drive_letter(target)
+        bus_type = ""
+        if letter:
+            tel = query_drive_telemetry(letter + "\\")
+            bus_type = str(tel.get("bus_type", ""))
+
+        candidates: List[Tuple[int, str]] = []
+        skip_dirs = set(ALWAYS_SKIP_DIR_NAMES) | {"onedrive"}
+        stack = [(to_win32_path(target), 0)]
+        visited = 0
+        while stack and visited < 400 and len(candidates) < 20:
+            cur, depth = stack.pop()
+            try:
+                with os.scandir(cur) as it:
+                    for entry in it:
+                        visited += 1
+                        if visited > 450:
+                            break
+                        nl = entry.name.lower()
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                if depth < 2 and nl not in skip_dirs and not nl.startswith("onedrive - "):
+                                    stack.append((entry.path, depth + 1))
+                                continue
+                            st = entry.stat(follow_symlinks=False)
+                            attrs = getattr(st, "st_file_attributes", 0)
+                            rtag = getattr(st, "st_reparse_tag", 0)
+                            if is_cloud_entry(attrs, rtag) or (attrs & UNSUPPORTED_ATTR_MASK) or (attrs & FILE_ATTRIBUTE_REPARSE_POINT):
+                                continue
+                            if nl in SKIP_FILE_NAMES or nl.endswith(".ssdrefresh.tmp"):
+                                continue
+                            if 16 * 1024 * 1024 <= st.st_size <= 512 * 1024 * 1024:
+                                candidates.append((st.st_size, entry.path))
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+
+        candidates.sort(key=lambda x: -x[0])
+        chosen = candidates[:3]
+        speeds: List[float] = []
+        if chosen:
+            try:
+                with AlignedBuffer(blk_sz) as buf:
+                    for fsz, wp in chosen:
+                        flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL
+                        if self._privs.get("SeBackupPrivilege"):
+                            flags |= FILE_FLAG_BACKUP_SEMANTICS
+                        h = kernel32.CreateFileW(wp, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, flags, None)
+                        if not is_valid_handle(h):
+                            continue
+                        try:
+                            max_read = min(fsz, 128 * 1024 * 1024)
+                            got = 0
+                            t_sum = 0.0
+                            br = wt.DWORD(0)
+                            while got < max_read:
+                                t0 = time.perf_counter()
+                                ok = kernel32.ReadFile(h, buf.ptr, blk_sz, ctypes.byref(br), None)
+                                dt = max(time.perf_counter() - t0, 1e-9)
+                                if not ok or br.value == 0:
+                                    break
+                                got += br.value
+                                t_sum += dt
+                                if br.value < blk_sz:
+                                    break
+                            if got >= 8 * 1024 * 1024 and t_sum > 0:
+                                speeds.append((got / 1_000_000.0) / t_sum)
+                        finally:
+                            kernel32.CloseHandle(h)
+            except Exception:
+                pass
+
+        if speeds:
+            speeds.sort()
+            med = speeds[len(speeds) // 2]
+            suggested = max(150, int(round((med * 0.45) / 100.0) * 100))
+            return {
+                "ok": True,
+                "measured_mb_s": round(med, 0),
+                "suggested_mb_s": suggested,
+                "files_used": len(speeds),
+                "bus_type": bus_type,
+                "estimated": False,
+            }
+        fallback = 2000 if bus_type == "NVMe" else (250 if bus_type == "SATA" else 300)
+        return {
+            "ok": True,
+            "measured_mb_s": None,
+            "suggested_mb_s": fallback,
+            "files_used": 0,
+            "bus_type": bus_type,
+            "estimated": True,
+        }
+
+    def load_compare_csv(self, csv_path_override: str = "") -> Dict[str, Any]:
+        dest = str(csv_path_override or "").strip()
+        if not dest:
+            if self._window is None:
+                return {"ok": False, "error": _tr(self._lang, "Okno není připraveno.", "Window is not ready.")}
+            try:
+                import webview
+                dlg_type = getattr(webview, "FileDialog", None)
+                open_const = dlg_type.OPEN if dlg_type is not None else webview.OPEN_DIALOG
+                res = self._window.create_file_dialog(
+                    open_const,
+                    file_types=(_tr(self._lang, "CSV tabulka (*.csv)", "CSV spreadsheet (*.csv)"), _tr(self._lang, "Všechny soubory (*.*)", "All files (*.*)")),
+                )
+                if not res:
+                    return {"ok": False, "cancelled": True}
+                dest = res if isinstance(res, str) else res[0]
+            except Exception as e:
+                return {"ok": False, "error": str(e)}
+
+        if not os.path.exists(dest):
+            return {"ok": False, "error": _tr(self._lang, f"CSV soubor neexistuje: {dest}", f"CSV file does not exist: {dest}")}
+
+        base_pts: List[Dict[str, Any]] = []
+        base_map: Dict[str, float] = {}
+        try:
+            with open(dest, "r", encoding="utf-8-sig", newline="") as f:
+                reader = csv.DictReader(f, delimiter=";")
+                pid = 1
+                for row in reader:
+                    p = (row.get("path") or "").strip()
+                    raw_avg = (row.get("avg_mb_s") or "").strip().replace(",", ".")
+                    raw_gib = (row.get("cum_gib") or "0").strip().replace(",", ".")
+                    if not p or not raw_avg:
+                        continue
+                    try:
+                        avg_v = float(raw_avg)
+                        gib_v = float(raw_gib)
+                        if not (math.isfinite(avg_v) and math.isfinite(gib_v)):
+                            continue
+                    except ValueError:
+                        continue
+                    key = os.path.normcase(p)
+                    base_map[key] = avg_v
+                    base_pts.append({"id": pid, "cum_gib": gib_v, "avg": avg_v, "p5": None, "status": "ok", "path": p})
+                    pid += 1
+        except (OSError, UnicodeDecodeError, csv.Error) as e:
+            return {"ok": False, "error": str(e)}
+
+        if not base_pts:
+            return {"ok": False, "error": _tr(self._lang, "Vybraný CSV neobsahuje žádné platné řádky s avg_mb_s.", "Selected CSV contains no valid rows with avg_mb_s.")}
+
+        if len(base_pts) > MAX_GRAPH_POINTS:
+            base_pts = decimate_points_preserve_dips(base_pts, MAX_GRAPH_POINTS // 2)
+
+        with self._lock:
+            cur_pts = [dict(p) for p in self._graph_points]
+
+        deltas: List[float] = []
+        sum_base = 0.0
+        sum_cur = 0.0
+        improved = 0
+        regressed = 0
+        for cp in cur_pts:
+            c_avg = cp.get("avg")
+            if c_avg is None:
+                continue
+            b_avg = base_map.get(os.path.normcase(str(cp.get("path", ""))))
+            if b_avg is None or b_avg <= 0:
+                continue
+            sum_base += b_avg
+            sum_cur += float(c_avg)
+            d = float(c_avg) - b_avg
+            deltas.append(d)
+            if d > 25.0:
+                improved += 1
+            elif d < -25.0:
+                regressed += 1
+
+        matched = len(deltas)
+        mean_b = round(sum_base / matched, 0) if matched else None
+        mean_c = round(sum_cur / matched, 0) if matched else None
+        mean_d = round((sum_cur - sum_base) / matched, 0) if matched else None
+        mean_pct = round(((sum_cur - sum_base) / sum_base) * 100.0, 1) if matched and sum_base > 0 else None
+
+        return {
+            "ok": True,
+            "file_name": os.path.basename(dest),
+            "total_base_rows": len(base_map),
+            "points": base_pts,
+            "matched": matched,
+            "mean_base_avg": mean_b,
+            "mean_cur_avg": mean_c,
+            "mean_delta_mb": mean_d,
+            "mean_delta_pct": mean_pct,
+            "improved": improved,
+            "regressed": regressed,
+        }
+
+    def set_ui_mode(self, mode: str) -> Dict[str, Any]:
+        m = "ez" if str(mode or "").strip().lower() == "ez" else "advanced"
+        with self._lock:
+            self._ui_mode = m
+            self._config_data["ui_mode"] = m
+            self._save_config_file_locked()
+        return {"ok": True, "ui_mode": m}
+
+    def set_theme(self, theme: str) -> Dict[str, Any]:
+        t = "light" if theme == "light" else "dark"
+        with self._lock:
+            self._theme = t
+            self._config_data["theme"] = t
+            self._save_config_file_locked()
+        threading.Thread(
+            target=apply_win11_frame_theme, args=(self._win_title, t, False), daemon=True
+        ).start()
+        return {"ok": True, "theme": t}
+
+    def copy_to_clipboard(self, text: str) -> Dict[str, Any]:
+        """Native Win32 Unicode clipboard write (works on opaque WebView2 about:blank origin)."""
+        if os.name != "nt" or user32 is None or kernel32 is None:
+            return {"ok": False, "error": _tr(self._lang, "Schránka je podporována jen ve Windows.", "Clipboard is only supported on Windows.")}
+        payload = str(text or "").encode("utf-16-le") + b"\x00\x00"
+        CF_UNICODETEXT = 13
+        GMEM_MOVEABLE = 0x0002
+        opened = False
+        for _ in range(5):
+            if user32.OpenClipboard(None):
+                opened = True
+                break
+            time.sleep(0.03)
+        if not opened:
+            return {"ok": False, "error": _tr(self._lang, "Schránka je dočasně obsazena jinou aplikací.", "Clipboard is temporarily locked by another app.")}
+        h_mem = None
+        try:
+            if not user32.EmptyClipboard():
+                return {"ok": False, "error": _tr(self._lang, "Nepodařilo se vyprázdnit schránku.", "Failed to empty clipboard.")}
+            h_mem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(payload))
+            if not h_mem:
+                return {"ok": False, "error": _tr(self._lang, "Nedostatek paměti pro schránku.", "Out of memory for clipboard.")}
+            ptr = kernel32.GlobalLock(h_mem)
+            if not ptr:
+                kernel32.GlobalFree(h_mem)
+                h_mem = None
+                return {"ok": False, "error": _tr(self._lang, "Nelze uzamknout paměť schránky.", "Failed to lock clipboard memory.")}
+            try:
+                ctypes.memmove(ptr, payload, len(payload))
+            finally:
+                kernel32.GlobalUnlock(h_mem)
+            if not user32.SetClipboardData(CF_UNICODETEXT, h_mem):
+                kernel32.GlobalFree(h_mem)
+                h_mem = None
+                return {"ok": False, "error": _tr(self._lang, "Zápis do schránky selhal.", "Failed to set clipboard data.")}
+            h_mem = None  # ownership transferred to OS
+            return {"ok": True}
+        except Exception as e:
+            if h_mem:
+                kernel32.GlobalFree(h_mem)
+            return {"ok": False, "error": str(e)}
+        finally:
+            user32.CloseClipboard()
+
+    def get_drive_diagnostics(self) -> Dict[str, Any]:
+        lang = self._lang
+        pcie_map = get_pcie_link_map()
+        drives: List[Dict[str, Any]] = []
+        if kernel32 is not None:
+            mask = kernel32.GetLogicalDrives()
+            for i in range(26):
+                if mask & (1 << i):
+                    letter = f"{chr(65 + i)}:\\"
+                    if kernel32.GetDriveTypeW(letter) in (DRIVE_FIXED, DRIVE_REMOVABLE):
+                        drives.append(query_drive_telemetry(letter, pcie_map=pcie_map, collect_diag=True))
+        lines = [
+            f"SSD Gentle Refresh v{VERSION} — " + _tr(lang, "Diagnostika disků", "Drive Diagnostics"),
+            _tr(lang, f"Práva: {'Správce' if self._admin_mode else 'Standardní uživatel'}", f"Privileges: {'Administrator' if self._admin_mode else 'Standard user'}"),
+            "=" * 64,
+        ]
+        for d in drives:
+            if d.get("pcie_cur_gen") or d.get("pcie_max_gen"):
+                cur_g = f"Gen{d['pcie_cur_gen'] or d['pcie_max_gen']}" + (f" x{d['pcie_cur_width']}" if d.get("pcie_cur_width") else "")
+                max_g = f"Gen{d['pcie_max_gen']}" + (f" x{d['pcie_max_width']}" if d.get("pcie_max_width") else "") if d.get("pcie_max_gen") else ""
+                pcie_s = f"{cur_g} (max {max_g})" if max_g else cur_g
+            else:
+                pcie_s = "—"
+            lines.append(f"[{d['drive']}] {d['model'] or '?'} | Disk {d['phys_num']} | {d['bus_type'] or '?'} | {d['media_type'] or '?'} | {d['sector_fmt'] or '?'}")
+            lines.append(f"  PCIe: {pcie_s} | Temp: {d['temp_c']} C (src={d['temp_source'] or 'none'}, sensors={d['sensors_c']}, warn={d['warn_temp_c']}, crit={d['crit_temp_c']})")
+            if any(d.get(k) is not None for k in ("health_pct", "pct_used", "tb_read", "tb_written", "power_on_hours", "power_cycles")):
+                lines.append(
+                    f"  Health: {d['health_pct']}% | used={d['pct_used']}% | spare={d['avail_spare']}% (thr={d['avail_spare_thresh']}%) | TBR={d['tb_read']} TB | TBW={d['tb_written']} TB | cycles={d['power_cycles']} | unsafe={d['unsafe_shutdowns']} | media_err={d['media_errors']} | err_log={d['error_log_entries']} | POH={d['power_on_hours']} h | crit_warn={d['crit_warning']}"
+                )
+            for pl in d.get("diag_probes", []):
+                lines.append(f"    - {pl}")
+            lines.append("-" * 64)
+        return {"ok": True, "report": "\n".join(lines), "drives": drives}
+
+    def refresh_telemetry(self, path_or_drive: str) -> Dict[str, Any]:
+        drives = get_local_drives_info()
+        active = None
+        letter = get_local_drive_letter(path_or_drive) if path_or_drive else None
+        if letter:
+            target_root = letter + "\\"
+            for d in drives:
+                if d["drive"].upper() == target_root:
+                    active = d
+                    break
+        if active is None and drives:
+            active = drives[0]
+        return {"drives": drives, "active": active}
+
+    def browse_folder(self, current_path: str) -> Optional[str]:
+        if self._window is None:
+            return None
+        try:
+            import webview
+            dlg_type = getattr(webview, "FileDialog", None)
+            folder_const = dlg_type.FOLDER if dlg_type is not None else webview.FOLDER_DIALOG
+            init_dir = current_path if (current_path and os.path.exists(current_path)) else "C:\\"
+            res = self._window.create_file_dialog(folder_const, directory=init_dir)
+            if res and len(res) > 0:
+                return os.path.normpath(res[0])
+        except Exception:
+            pass
+        return None
+
+    def open_app_folder(self) -> Dict[str, Any]:
+        try:
+            os.startfile(get_app_dir())
+            return {"ok": True}
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
+
+    def start_job(self, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
+        if not isinstance(raw_cfg, dict):
+            return {"ok": False, "error": _tr(self._lang, "Neplatné parametry úlohy.", "Invalid job parameters.")}
+        with self._lock:
+            if self._running:
+                return {"ok": False, "error": _tr(self._lang, "Jiná operace už běží.", "Another operation is already running.")}
+
+        method = str(raw_cfg.get("method", "hybrid"))
+        if method not in METHOD_LABELS:
+            method = "hybrid"
+        apply_mode = bool(raw_cfg.get("apply", False))
+        use_dry_queue = bool(apply_mode and raw_cfg.get("use_dry_queue", False))
+
+        dry_all_snapshot: List[Dict[str, Any]] = []
+        dry_run_order: List[int] = []
+        dry_meta_snapshot: Optional[Dict[str, Any]] = None
+        queue_order = str(raw_cfg.get("queue_order", "avg_asc")).lower()
+        if use_dry_queue:
+            with self._lock:
+                if not self._last_dry_candidates or not self._last_dry_meta:
+                    return {
+                        "ok": False,
+                        "error": _tr(self._lang, "Fronta z posledního DRY-RUN je prázdná. Nejdřív spusť chytrý DRY-RUN.", "Queue from the last DRY-RUN is empty. Run a smart DRY-RUN first."),
+                    }
+                dry_all_snapshot = [dict(c) for c in self._last_dry_candidates]
+                dry_meta_snapshot = dict(self._last_dry_meta)
+            enabled_pairs = [
+                (i, c) for i, c in enumerate(dry_all_snapshot) if c.get("enabled", True)
+            ]
+            if not enabled_pairs:
+                return {
+                    "ok": False,
+                    "error": _tr(self._lang, "Ve frontě nejsou zaškrtnuty žádné soubory. Zaškrtni je v záložce Fronta.", "No files are checked in the queue. Check items in the Queue tab."),
+                }
+            if queue_order == "avg_asc":
+                enabled_pairs.sort(key=lambda ic: (float(ic[1]["avg"]) if ic[1].get("avg") is not None else 1e12, float(ic[1]["p5"]) if ic[1].get("p5") is not None else 1e12))
+            elif queue_order == "p5_asc":
+                enabled_pairs.sort(key=lambda ic: (float(ic[1]["p5"]) if ic[1].get("p5") is not None else 1e12, float(ic[1]["avg"]) if ic[1].get("avg") is not None else 1e12))
+            elif queue_order == "size_desc":
+                enabled_pairs.sort(key=lambda ic: -int(ic[1].get("size", 0)))
+            elif queue_order == "size_asc":
+                enabled_pairs.sort(key=lambda ic: int(ic[1].get("size", 0)))
+            elif queue_order == "path_asc":
+                enabled_pairs.sort(key=lambda ic: str(ic[1].get("path", "")).lower())
+            dry_run_order = [i for i, _ in enabled_pairs]
+            target = str(dry_meta_snapshot.get("target", "")).strip()
+        else:
+            target = str(raw_cfg.get("target", "")).strip()
+
+        if not target or not os.path.exists(target):
+            return {"ok": False, "error": _tr(self._lang, f"Zadaná cesta neexistuje:\n{target}", f"Target path does not exist:\n{target}")}
+
+        try:
+            threshold = parse_float_field(raw_cfg.get("threshold", 1000), self._lang)
+            min_size_mb = parse_float_field(raw_cfg.get("min_size_mb", 4), self._lang)
+            max_write_gb = parse_float_field(raw_cfg.get("max_write_gb", 120), self._lang)
+            block_mb = int(str(raw_cfg.get("block_mb", 16)).strip())
+            thermal_max_c = int(round(parse_float_field(raw_cfg.get("thermal_max_c", THERMAL_DEFAULT_MAX_C), self._lang)))
+            if threshold <= 0 or min_size_mb < 0 or max_write_gb <= 0:
+                raise ValueError(_tr(self._lang, "Záporné nebo nulové hodnoty nejsou povoleny.", "Negative or zero values are not allowed."))
+            if not (1 <= block_mb <= MAX_BLOCK_MB):
+                return {
+                    "ok": False,
+                    "error": _tr(self._lang, f"Velikost bloku musí být celé číslo v rozsahu 1–{MAX_BLOCK_MB} MiB.", f"Block size must be an integer between 1 and {MAX_BLOCK_MB} MiB."),
+                }
+            if not (45 <= thermal_max_c <= 95):
+                return {
+                    "ok": False,
+                    "error": _tr(self._lang, "Teplotní pojistka musí být celé číslo v rozsahu 45–95 °C.", "Thermal guard must be an integer between 45 and 95 °C."),
+                }
+        except ValueError:
+            return {
+                "ok": False,
+                "error": _tr(self._lang, "Zkontroluj číselné hodnoty (práh, min. velikost, TBW limit, blok, teplota — nesmí být NaN/Inf ani záporné).", "Check numeric inputs (threshold, min size, TBW limit, block, temp — no NaN/Inf or negative values)."),
+            }
+
+        abs_target = os.path.abspath(target)
+        drive_letter = get_local_drive_letter(abs_target)
+
+        if apply_mode and method in ("hybrid", "move"):
+            if drive_letter is None:
+                return {
+                    "ok": False,
+                    "error": _tr(self._lang, "Metoda NTFS Move (FSCTL_MOVE_FILE) funguje jen na lokálním oddílu s písmenem jednotky (např. C:\\).", "NTFS Move (FSCTL_MOVE_FILE) only works on a local volume with a drive letter (e.g. C:\\)."),
+                }
+            if not self._admin_mode:
+                return {
+                    "ok": False,
+                    "error": _tr(self._lang, "Metoda NTFS Move vyžaduje spuštění programu jako Správce.", "NTFS Move requires running the program as Administrator."),
+                }
+
+        phys_num = get_physical_drive_number(drive_letter + "\\") if drive_letter else None
+        h_disk_mutex, lock_ok = acquire_physical_disk_mutex(phys_num)
+        if not lock_ok:
+            return {
+                "ok": False,
+                "error": _tr(self._lang, f"Na fyzickém disku Disk {phys_num} (kam patří i {drive_letter}\\) už běží jiná instance SSD Gentle Refresh! Souběžný přístup ke stejnému SSD je zablokován.", f"Another SSD Gentle Refresh instance is already running on physical Disk {phys_num} (which also hosts {drive_letter}\\)! Concurrent access to the same SSD is blocked."),
+            }
+
+        cfg: Dict[str, Any] = {
+            "target": abs_target,
+            "apply": apply_mode,
+            "use_dry_queue": use_dry_queue,
+            "dry_all_candidates": dry_all_snapshot,
+            "dry_run_order": dry_run_order,
+            "dry_meta": dry_meta_snapshot,
+            "queue_order": queue_order,
+            "method": method,
+            "threshold": threshold,
+            "min_size_mb": min_size_mb,
+            "max_write_gb": max_write_gb,
+            "block_mb": block_mb,
+            "include_system": bool(raw_cfg.get("include_system", True)),
+            "full_refresh": False if use_dry_queue else bool(raw_cfg.get("full_refresh", False)),
+            "avg_only": bool(raw_cfg.get("avg_only", False)),
+            "verify_move_sha": bool(raw_cfg.get("verify_move_sha", True)),
+            "no_jitter": not bool(raw_cfg.get("anti_jitter", True)),
+            "skip_onedrive": bool(raw_cfg.get("skip_onedrive", True)),
+            "ignore_log": bool(raw_cfg.get("ignore_log", False)),
+            "auto_trim": bool(raw_cfg.get("auto_trim", False)),
+            "thermal_guard": bool(raw_cfg.get("thermal_guard", True)),
+            "thermal_max_c": thermal_max_c,
+        }
+
+        with self._lock:
+            self._running = True
+            self._active_disk_mutex = h_disk_mutex
+            self._active_disk_phys = phys_num
+            self._job_kind = "apply_queue" if use_dry_queue else ("apply" if apply_mode else "dry")
+            self._stats = self._empty_stats()
+            self._pending_logs.clear()
+            self._status = _tr(self._lang, "Spouštím obnovu z fronty DRY-RUN..." if use_dry_queue else "Spouštím operaci...", "Starting refresh from DRY-RUN queue..." if use_dry_queue else "Starting operation...")
+            self._current_file = abs_target
+            self._pause_started_at = None
+            self._paused_accum_s = 0.0
+            self._avg_only = bool(cfg["avg_only"])
+            self._progress = self._empty_progress()
+            self._progress["apply_mode"] = apply_mode
+            self._progress["avg_only"] = bool(cfg["avg_only"])
+            self._progress["tbw_limit_bytes"] = int(max_write_gb * (1024 ** 3)) if apply_mode else 0
+            if use_dry_queue:
+                self._progress["mode"] = "exact"
+                self._progress["pct"] = 0.0
+                self._progress["total_bytes"] = sum(int(dry_all_snapshot[i].get("size", 0)) for i in dry_run_order)
+                self._progress["files_total"] = len(dry_run_order)
+            else:
+                is_root_start = bool(drive_letter) and os.path.normpath(abs_target).rstrip("\\").upper() == drive_letter.upper()
+                self._progress["mode"] = "approx" if is_root_start else "indeterminate"
+                self._progress["pct"] = 0.0 if is_root_start else None
+            if not raw_cfg.get("ez_defaults"):
+                self._config_data.setdefault("last", {}).update({
+                    k: raw_cfg.get(k) for k in (
+                        "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
+                        "include_system", "full_refresh", "avg_only", "verify_move_sha",
+                        "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
+                        "thermal_guard", "thermal_max_c", "queue_order",
+                    ) if k in raw_cfg
+                })
+            elif "target" in raw_cfg:
+                self._config_data.setdefault("last", {})["target"] = raw_cfg.get("target")
+            self._save_config_file_locked()
+        self._stop_event.clear()
+        self._pause_event.clear()
+        graph_thresh = (
+            float(dry_meta_snapshot.get("threshold", threshold))
+            if (use_dry_queue and dry_meta_snapshot)
+            else threshold
+        )
+        self._reset_graph(graph_thresh, abs_target)
+
+        t = threading.Thread(target=self._worker_run, args=(cfg,), daemon=True)
+        self._worker_thread = t
+        t.start()
+        return {"ok": True}
+
+    def toggle_pause(self) -> Dict[str, Any]:
+        with self._lock:
+            if not self._running or self._job_kind == "trim":
+                return {"ok": False, "paused": False}
+        if self._pause_event.is_set():
+            self._pause_event.clear()
+            with self._lock:
+                if self._pause_started_at is not None:
+                    self._paused_accum_s += max(0.0, time.perf_counter() - self._pause_started_at)
+                    self._pause_started_at = None
+                self._status = _tr(self._lang, "Pokračuji v operaci...", "Resuming operation...")
+            self._emit_log(_tr(self._lang, "[POKRAČOVÁNÍ] Operace obnovena.\n", "[RESUMED] Operation resumed.\n"), "info")
+            return {"ok": True, "paused": False}
+        self._pause_event.set()
+        with self._lock:
+            self._pause_started_at = time.perf_counter()
+            self._status = _tr(self._lang, "Pozastaveno uživatelem...", "Paused by user...")
+        self._emit_log(_tr(self._lang, "[PAUZA] Operace pozastavena (stiskni Pokračovat).\n", "[PAUSED] Operation paused (click Resume).\n"), "warn")
+        return {"ok": True, "paused": True}
+
+    def stop_job(self) -> Dict[str, Any]:
+        with self._lock:
+            if not self._running:
+                return {"ok": False}
+            if self._pause_started_at is not None:
+                self._paused_accum_s += max(0.0, time.perf_counter() - self._pause_started_at)
+                self._pause_started_at = None
+            self._status = _tr(self._lang, "Zastavuji bezpečně po dokončení aktuální operace...", "Stopping safely after current operation...")
+        self._stop_event.set()
+        self._pause_event.clear()
+        self._terminate_active_trim(force_kill=False)
+        return {"ok": True}
+
+    def run_trim(self, target_path: str) -> Dict[str, Any]:
+        with self._lock:
+            if self._running:
+                return {"ok": False, "error": _tr(self._lang, "Jiná operace už běží.", "Another operation is already running.")}
+        clean_t = str(target_path or "").strip()
+        drive = get_local_drive_letter(clean_t) if clean_t else None
+        if not drive:
+            return {
+                "ok": False,
+                "error": _tr(self._lang, "TRIM (defrag /L) vyžaduje lokální oddíl s písmenem disku (např. C:\\, nikoli UNC cestu).", "TRIM (defrag /L) requires a local volume with a drive letter (e.g. C:\\, not a UNC path)."),
+            }
+        if not self._admin_mode:
+            return {
+                "ok": False,
+                "error": _tr(self._lang, "Příkaz defrag /L vyžaduje spuštění programu jako Správce.", "defrag /L requires running the program as Administrator."),
+            }
+        phys_num = get_physical_drive_number(drive + "\\")
+        h_disk_mutex, lock_ok = acquire_physical_disk_mutex(phys_num)
+        if not lock_ok:
+            return {
+                "ok": False,
+                "error": _tr(self._lang, f"Na fyzickém disku Disk {phys_num} ({drive}\\) už běží jiná instance SSD Gentle Refresh.", f"Another SSD Gentle Refresh instance is already running on physical Disk {phys_num} ({drive}\\)."),
+            }
+        with self._lock:
+            self._running = True
+            self._active_disk_mutex = h_disk_mutex
+            self._active_disk_phys = phys_num
+            self._job_kind = "trim"
+            self._status = _tr(self._lang, f"Spouštím TRIM na jednotce {drive}...", f"Starting TRIM on volume {drive}...")
+            self._current_file = f"defrag {drive} /L /U /V"
+            self._progress = self._empty_progress()
+            self._progress["mode"] = "indeterminate"
+        self._stop_event.clear()
+        self._pause_event.clear()
+        t = threading.Thread(target=self._worker_trim, args=(drive,), daemon=True)
+        self._worker_thread = t
+        t.start()
+        return {"ok": True, "drive": drive}
+
+    def poll_state(self, last_graph_ver: int = -1) -> Dict[str, Any]:
+        with self._lock:
+            logs = self._pending_logs
+            self._pending_logs = []
+            send_graph = self._graph_ver != last_graph_ver
+            summary = {
+                "total_pts": self._stat_total_pts,
+                "in_graph": len(self._graph_points),
+                "min_avg": round(self._stat_avg_min, 0) if self._stat_avg_min is not None else None,
+                "mean_avg": round(self._stat_avg_sum / self._stat_avg_cnt, 0) if self._stat_avg_cnt > 0 else None,
+                "max_avg": round(self._stat_avg_max, 0) if self._stat_avg_max is not None else None,
+                "min_p5": round(self._stat_p5_min, 0) if self._stat_p5_min is not None else None,
+                "mean_after": round(self._stat_after_sum / self._stat_after_cnt, 0) if self._stat_after_cnt > 0 else None,
+                "after_cnt": self._stat_after_cnt,
+            }
+            payload: Dict[str, Any] = {
+                "running": self._running,
+                "paused": self._pause_event.is_set(),
+                "job_kind": self._job_kind,
+                "status": self._status,
+                "current_file": self._current_file,
+                "stats": dict(self._stats),
+                "logs": logs,
+                "graph_ver": self._graph_ver,
+                "threshold": self._threshold,
+                "target_label": self._target_label,
+                "summary": summary,
+                "csv_rows": self._csv_row_count,
+                "dry_queue": self._dry_queue_summary_locked(),
+                "dry_queue_ver": self._dry_queue_ver,
+                "avg_only": self._avg_only,
+                "progress": dict(self._progress),
+            }
+            if send_graph:
+                payload["points"] = [dict(p) for p in self._graph_points]
+        return payload
+
+    def get_history(self, limit: int = 400) -> Dict[str, Any]:
+        rows: List[Dict[str, Any]] = []
+        total = 0
+        if not os.path.exists(self._log_path):
+            return {"ok": True, "rows": [], "total": 0, "exists": False}
+        try:
+            with open(self._log_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                        if not isinstance(rec, dict):
+                            continue
+                        total += 1
+                        rows.append(rec)
+                    except (ValueError, TypeError):
+                        continue
+            rows.reverse()
+            try:
+                lim = max(1, int(limit))
+            except (ValueError, TypeError):
+                lim = 400
+            return {"ok": True, "rows": rows[:lim], "total": total, "exists": True}
+        except OSError as e:
+            return {"ok": False, "error": str(e), "rows": [], "total": 0, "exists": True}
+
+    def delete_history(self) -> Dict[str, Any]:
+        with self._lock:
+            if self._running:
+                return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze smazat historii.", "Cannot delete history while a job is running.")}
+        if not os.path.exists(self._log_path):
+            return {"ok": True, "message": _tr(self._lang, "Žádný .jsonl log neexistuje.", "No .jsonl log file exists.")}
+        try:
+            os.remove(self._log_path)
+            self._emit_log(_tr(self._lang, f"[LOG] Smazán soubor historie: {self._log_path}\n", f"[LOG] Deleted history file: {self._log_path}\n"), "warn")
+            return {"ok": True, "message": _tr(self._lang, "Historie obnovy byla smazána.", "Refresh history deleted.")}
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
+
+    def export_csv(self) -> Dict[str, Any]:
+        with self._csv_lock:
+            has_stream = os.path.exists(self._tmp_csv_path) and self._csv_row_count > 0
+        if not has_stream:
+            return {"ok": False, "error": _tr(self._lang, "Zatím nejsou k dispozici žádná naměřená data.", "No measurement data available yet.")}
+        if self._window is None:
+            return {"ok": False, "error": _tr(self._lang, "Okno není připraveno.", "Window is not ready.")}
+        try:
+            import webview
+            dlg_type = getattr(webview, "FileDialog", None)
+            save_const = dlg_type.SAVE if dlg_type is not None else webview.SAVE_DIALOG
+            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            res = self._window.create_file_dialog(
+                save_const,
+                save_filename=f"ssd_mereni_{ts}.csv",
+                file_types=(_tr(self._lang, "CSV tabulka (*.csv)", "CSV spreadsheet (*.csv)"), _tr(self._lang, "Všechny soubory (*.*)", "All files (*.*)")),
+            )
+            if not res:
+                return {"ok": False, "cancelled": True}
+            dest = res if isinstance(res, str) else res[0]
+            if not dest.lower().endswith(".csv"):
+                dest += ".csv"
+            with self._csv_lock:
+                if self._active_csv_file is not None:
+                    try:
+                        self._active_csv_file.flush()
+                    except OSError:
+                        pass
+                shutil.copyfile(self._tmp_csv_path, dest)
+            return {"ok": True, "path": dest}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def save_png_data(self, data_url: str) -> Dict[str, Any]:
+        if not isinstance(data_url, str) or not data_url.startswith("data:image/png;base64,"):
+            return {"ok": False, "error": _tr(self._lang, "Neplatná data obrázku.", "Invalid image data.")}
+        try:
+            png_bytes = base64.b64decode(data_url.split(",", 1)[1], validate=True)
+        except Exception:
+            return {"ok": False, "error": _tr(self._lang, "Neplatná data obrázku.", "Invalid image data.")}
+        if len(png_bytes) < 8 or png_bytes[:8] != b"\x89PNG\r\n\x1a\n":
+            return {"ok": False, "error": _tr(self._lang, "Neplatná data obrázku.", "Invalid image data.")}
+        if self._window is None:
+            return {"ok": False, "error": _tr(self._lang, "Okno není připraveno.", "Window is not ready.")}
+        try:
+            import webview
+            dlg_type = getattr(webview, "FileDialog", None)
+            save_const = dlg_type.SAVE if dlg_type is not None else webview.SAVE_DIALOG
+            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            res = self._window.create_file_dialog(
+                save_const,
+                save_filename=f"ssd_graf_{ts}.png",
+                file_types=(_tr(self._lang, "PNG obrázek (*.png)", "PNG image (*.png)"),),
+            )
+            if not res:
+                return {"ok": False, "cancelled": True}
+            dest = res if isinstance(res, str) else res[0]
+            if not dest.lower().endswith(".png"):
+                dest += ".png"
+            with open(dest, "wb") as f:
+                f.write(png_bytes)
+            return {"ok": True, "path": dest}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    # ---------------- Worker vlákna ----------------
+
+    def _worker_trim(self, drive: str) -> None:
+        self._emit_log("\n" + "=" * 86 + "\n", "header")
+        lang = self._lang
+        self._emit_log(_tr(lang, f"Spouštím TRIM: defrag {drive} /L /U /V\n", f"Running TRIM: defrag {drive} /L /U /V\n"), "header")
+        set_prevent_sleep(True)
+        try:
+            oem_cp_num = kernel32.GetOEMCP()
+            oem_cp = "utf-8" if oem_cp_num == 65001 else f"cp{oem_cp_num}"
+            proc = subprocess.Popen(
+                ["defrag", drive, "/L", "/U", "/V"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                creationflags=CREATE_NO_WINDOW,
+            )
+            with self._trim_lock:
+                self._active_trim_proc = proc
+            if self._stop_event.is_set():
+                self._terminate_active_trim()
+            assert proc.stdout is not None
+            for raw_line in proc.stdout:
+                line = raw_line.decode(oem_cp, errors="replace")
+                self._emit_log(line, "info")
+            rc = proc.wait()
+            if self._stop_event.is_set():
+                self._emit_log(_tr(lang, f"[TRIM PŘERUŠEN] defrag na {drive} byl ukončen uživatelem.\n", f"[TRIM CANCELLED] defrag on {drive} was terminated by user.\n"), "warn")
+                final_txt = _tr(lang, f"TRIM na {drive} přerušen.", f"TRIM on {drive} cancelled.")
+            elif rc == 0:
+                self._emit_log(_tr(lang, f"[TRIM DOKONČEN] Jednotka {drive} byla úspěšně oříznuta.\n", f"[TRIM COMPLETE] Volume {drive} trimmed successfully.\n"), "ok")
+                final_txt = _tr(lang, f"TRIM na {drive} dokončen.", f"TRIM on {drive} complete.")
+            else:
+                self._emit_log(_tr(lang, f"[TRIM CHYBA] defrag skončil s kódem {rc}.\n", f"[TRIM ERROR] defrag exited with code {rc}.\n"), "err")
+                final_txt = _tr(lang, f"TRIM na {drive} skončil s chybou ({rc}).", f"TRIM on {drive} failed ({rc}).")
+        except Exception as e:
+            self._emit_log(_tr(lang, f"[TRIM CHYBA] {e}\n", f"[TRIM ERROR] {e}\n"), "err")
+            final_txt = _tr(lang, f"Chyba TRIM: {e}", f"TRIM error: {e}")
+        finally:
+            with self._trim_lock:
+                self._active_trim_proc = None
+            set_prevent_sleep(False)
+            self._release_active_disk_mutex()
+            with self._lock:
+                self._running = False
+                self._job_kind = ""
+                self._status = final_txt
+                self._current_file = ""
+                if (not self._stop_event.is_set()) and (('rc' in locals()) and rc == 0):
+                    self._progress["mode"] = "done"
+                    self._progress["pct"] = 100.0
+                    self._progress["cur_phase"] = _tr(lang, "Dokončeno", "Done")
+                else:
+                    self._progress["mode"] = "done"
+                    self._progress["pct"] = 0.0
+                    self._progress["cur_phase"] = _tr(lang, "Přerušeno", "Stopped")
+                self._progress["cur_file_pct"] = None
+                self._progress["eta_s"] = None
+
+    def _worker_run(self, cfg: Dict[str, Any]) -> None:
+        set_prevent_sleep(True)
+        lang = self._lang
+        target_path = cfg["target"]
+        apply_mode = cfg["apply"]
+        use_dry_queue = bool(apply_mode and cfg.get("use_dry_queue", False))
+        dry_all_snapshot: List[Dict[str, Any]] = list(cfg.get("dry_all_candidates") or []) if use_dry_queue else []
+        dry_run_order: List[int] = list(cfg.get("dry_run_order") or []) if use_dry_queue else []
+        dry_snapshot: List[Dict[str, Any]] = [dry_all_snapshot[i] for i in dry_run_order] if use_dry_queue else []
+        dry_meta_in: Optional[Dict[str, Any]] = dict(cfg["dry_meta"]) if (use_dry_queue and cfg.get("dry_meta")) else None
+        auto_trim = bool(cfg.get("auto_trim", False))
+        thermal_guard = bool(cfg.get("thermal_guard", True))
+        thermal_max_c = int(cfg.get("thermal_max_c", THERMAL_DEFAULT_MAX_C))
+        thermal_resume_c = max(30, thermal_max_c - THERMAL_HYSTERESIS_C)
+        last_thermal_check_t = 0.0
+        target_drive_letter = get_local_drive_letter(target_path)
+        method = cfg["method"]
+        threshold = cfg["threshold"]
+        p5_threshold = threshold * 0.6
+        min_size_bytes = int(cfg["min_size_mb"] * 1024 * 1024)
+        max_write_bytes = int(cfg["max_write_gb"] * (1024 ** 3))
+        block_size = cfg["block_mb"] * 1024 * 1024
+        include_system = cfg["include_system"]
+        full_refresh = False if use_dry_queue else cfg["full_refresh"]
+        avg_only = bool(cfg.get("avg_only", False))
+        verify_move_sha = cfg["verify_move_sha"]
+        no_jitter = cfg["no_jitter"]
+        skip_onedrive = cfg["skip_onedrive"]
+        ignore_log = cfg["ignore_log"]
+
+        allow_hardlinks = method in ("hybrid", "move")
+        use_backup_semantics = bool(self._privs.get("SeBackupPrivilege"))
+        log_thresh = float(dry_meta_in.get("threshold", threshold)) if dry_meta_in else threshold
+        trig_thresh = log_thresh if use_dry_queue else threshold
+        trig_p5_thresh = trig_thresh * 0.6
+
+        done_set: Set[Tuple[str, int, int]] = set()
+        if apply_mode and not ignore_log:
+            done_set = load_done_log(self._log_path, log_thresh, full_refresh)
+
+        job_start_t = time.perf_counter()
+        if use_dry_queue:
+            prog_mode = "exact"
+            prog_total_bytes = sum(int(c.get("size", 0)) for c in dry_snapshot)
+            prog_files_total = len(dry_snapshot)
+        else:
+            drive_l = get_local_drive_letter(target_path)
+            is_drive_root = bool(drive_l) and os.path.normpath(target_path).rstrip("\\").upper() == drive_l.upper()
+            prog_total_bytes = 0
+            prog_files_total = 0
+            prog_mode = "indeterminate"
+            if is_drive_root:
+                try:
+                    used_b = shutil.disk_usage(target_path).used
+                    if used_b > 0:
+                        prog_mode = "approx"
+                        prog_total_bytes = int(used_b)
+                except OSError:
+                    pass
+
+        prog_done_bytes = 0
+        prog_files_done = 0
+
+        def emit(msg: str, level: str = "info") -> None:
+            self._emit_log(msg, level)
+
+        def set_status(status: str, cur_file: str, st: Dict[str, Any]) -> None:
+            with self._lock:
+                self._status = status
+                self._current_file = cur_file
+                self._stats = dict(st)
+
+        def update_progress(
+            in_flight_bytes: int = 0,
+            cur_file_pct: Optional[float] = None,
+            cur_phase: str = "",
+            force_pct: Optional[float] = None,
+        ) -> None:
+            now_p = time.perf_counter()
+            done_eff = max(0, prog_done_bytes + in_flight_bytes)
+            with self._lock:
+                paused_extra = (now_p - self._pause_started_at) if self._pause_started_at is not None else 0.0
+                elapsed_s = max(0.0, (now_p - job_start_t) - self._paused_accum_s - paused_extra)
+                speed_mb: Optional[float] = None
+                eta_s: Optional[float] = None
+                pct_val: Optional[float] = force_pct
+                if elapsed_s >= 1.0 and done_eff > 0:
+                    bps = done_eff / elapsed_s
+                    speed_mb = bps / 1_000_000.0
+                    if prog_mode in ("exact", "approx") and prog_total_bytes > 0 and elapsed_s >= 1.5 and done_eff >= 8 * 1024 * 1024:
+                        eta_s = max(0.0, (prog_total_bytes - done_eff) / max(bps, 1.0))
+                if pct_val is None and prog_mode in ("exact", "approx") and prog_total_bytes > 0:
+                    raw_pct = (done_eff / prog_total_bytes) * 100.0
+                    cap = 100.0 if prog_mode == "exact" else 99.5
+                    pct_val = max(0.0, min(cap, raw_pct))
+                self._progress = {
+                    "mode": prog_mode,
+                    "pct": round(pct_val, 2) if pct_val is not None else None,
+                    "done_bytes": int(done_eff),
+                    "total_bytes": int(prog_total_bytes),
+                    "files_done": int(prog_files_done),
+                    "files_total": int(prog_files_total),
+                    "cur_file_pct": round(cur_file_pct, 1) if cur_file_pct is not None else None,
+                    "cur_phase": cur_phase,
+                    "eta_s": round(eta_s, 1) if eta_s is not None else None,
+                    "speed_mb_s": round(speed_mb, 1) if speed_mb is not None else None,
+                    "tbw_used_bytes": int(stats["refreshed_bytes"]),
+                    "tbw_limit_bytes": int(max_write_bytes) if apply_mode else 0,
+                    "apply_mode": apply_mode,
+                    "avg_only": avg_only,
+                }
+
+        def make_file_cb(cur_size: int):
+            def _cb(frac: float, phase: str) -> None:
+                f_clamped = max(0.0, min(1.0, float(frac)))
+                update_progress(
+                    in_flight_bytes=int(f_clamped * cur_size),
+                    cur_file_pct=f_clamped * 100.0,
+                    cur_phase=phase,
+                )
+            return _cb
+
+        def check_thermal_guard(cur_file: str, force_now: bool = False) -> None:
+            nonlocal last_thermal_check_t
+            if not (thermal_guard and target_drive_letter and apply_mode):
+                return
+            now_th = time.perf_counter()
+            if not force_now and (now_th - last_thermal_check_t) < THERMAL_CHECK_INTERVAL_S:
+                return
+            last_thermal_check_t = now_th
+            tel = query_drive_telemetry(target_drive_letter + "\\")
+            temp_c = tel.get("temp_c")
+            if temp_c is None or temp_c < thermal_max_c:
+                return
+            cool_start = time.perf_counter()
+            emit(
+                _tr(
+                    lang,
+                    f"[TEPELNÁ POJISTKA] Disk {target_drive_letter}\\ dosáhl {temp_c} °C "
+                    f"(limit {thermal_max_c} °C) — čekám na vychladnutí na ≤ {thermal_resume_c} °C...\n",
+                    f"[THERMAL GUARD] Drive {target_drive_letter}\\ reached {temp_c} °C "
+                    f"(limit {thermal_max_c} °C) — waiting to cool to ≤ {thermal_resume_c} °C...\n",
+                ),
+                "warn",
+            )
+            with self._lock:
+                cool_prev_paused = self._paused_accum_s
+                self._progress["cur_file_pct"] = None
+                self._progress["cur_phase"] = _tr(lang, "Chlazení", "Cooling")
+            set_status(_tr(lang, f"Chlazení SSD ({temp_c} °C → ≤ {thermal_resume_c} °C)...", f"Cooling SSD ({temp_c} °C → ≤ {thermal_resume_c} °C)..."), cur_file, stats)
+            try:
+                while True:
+                    for _ in range(int(THERMAL_POLL_SLEEP_S * 5)):
+                        check_pause_and_stop(self._stop_event, self._pause_event)
+                        time.sleep(0.2)
+                    tel2 = query_drive_telemetry(target_drive_letter + "\\")
+                    t2 = tel2.get("temp_c")
+                    if t2 is None or t2 <= thermal_resume_c:
+                        emit(
+                            _tr(
+                                lang,
+                                f"[TEPELNÁ POJISTKA] SSD vychladlo na {t2 if t2 is not None else '—'} °C — pokračuji.\n",
+                                f"[THERMAL GUARD] SSD cooled to {t2 if t2 is not None else '—'} °C — resuming.\n",
+                            ),
+                            "ok",
+                        )
+                        last_thermal_check_t = time.perf_counter()
+                        return
+                    set_status(_tr(lang, f"Chlazení SSD ({t2} °C → ≤ {thermal_resume_c} °C)...", f"Cooling SSD ({t2} °C → ≤ {thermal_resume_c} °C)..."), cur_file, stats)
+            finally:
+                with self._lock:
+                    user_paused_during = max(0.0, self._paused_accum_s - cool_prev_paused)
+                    self._paused_accum_s += max(0.0, (time.perf_counter() - cool_start) - user_paused_during)
+
+        if use_dry_queue:
+            q_bytes = sum(int(c.get("size", 0)) for c in dry_snapshot)
+            mode_str = _tr(lang, "APPLY Z FRONTY DRY-RUN (BEZ OPAKOVANÉHO SKENU)", "APPLY FROM DRY-RUN QUEUE (NO RE-SCAN)")
+            sel_str = _tr(
+                lang,
+                f"FRONTA Z DRY-RUN ({len(dry_snapshot)} souborů, {q_bytes / (1024**3):.2f} GiB)",
+                f"DRY-RUN QUEUE ({len(dry_snapshot)} files, {q_bytes / (1024**3):.2f} GiB)",
+            )
+            if avg_only:
+                sel_str += _tr(lang, f" | JEN AVG (< {trig_thresh:.0f} MB/s)", f" | AVG ONLY (< {trig_thresh:.0f} MB/s)")
+        else:
+            mode_str = _tr(lang, "APPLY (REÁLNÁ OBNOVA)", "APPLY (LIVE REFRESH)") if apply_mode else _tr(lang, "DRY-RUN (POUZE TEST / ČTENÍ)", "DRY-RUN (READ-ONLY TEST)")
+            if full_refresh:
+                sel_str = _tr(lang, "FULL REFRESH (vše bez měření rychlosti)", "FULL REFRESH (all files without speed check)")
+            elif avg_only:
+                sel_str = _tr(lang, f"CHYTRÝ — JEN PRŮMĚR (avg < {threshold:.0f} MB/s, P5 ignorováno)", f"SMART — AVG ONLY (avg < {threshold:.0f} MB/s, P5 ignored)")
+            else:
+                sel_str = _tr(lang, f"CHYTRÝ (avg < {threshold:.0f} MB/s nebo P5 < {p5_threshold:.0f} MB/s)", f"SMART (avg < {threshold:.0f} MB/s or P5 < {p5_threshold:.0f} MB/s)")
+
+        yes_no = lambda b: _tr(lang, "ANO" if b else "NE", "YES" if b else "NO")
+        emit("=" * 86 + "\n", "header")
+        emit(_tr(lang, f"SSD Gentle Refresh v{VERSION} (auditovaný engine v8.6)\n", f"SSD Gentle Refresh v{VERSION} (audited engine v8.6)\n"), "header")
+        emit(_tr(lang, f"Režim:           {mode_str}\n", f"Mode:            {mode_str}\n"), "header")
+        emit(_tr(lang, f"Metoda:          {METHOD_LABELS_I18N[lang][method]}\n", f"Method:          {METHOD_LABELS_I18N[lang][method]}\n"), "header")
+        emit(_tr(lang, f"Cíl:             {target_path}\n", f"Target:          {target_path}\n"), "header")
+        emit(_tr(lang, f"Výběr souborů:   {sel_str}\n", f"Selection:       {sel_str}\n"), "header")
+        if use_dry_queue and dry_meta_in:
+            if dry_meta_in.get("stopped"):
+                emit(_tr(lang, "Poznámka fronty: Předchozí běh/DRY-RUN nebyl dokončen — obnovují se zachycené zbývající položky.\n", "Queue note: Previous run/DRY-RUN was incomplete — refreshing captured remaining items.\n"), "warn")
+            if dry_meta_in.get("method") and dry_meta_in["method"] != method:
+                emit(
+                    _tr(
+                        lang,
+                        f"Poznámka metody: DRY-RUN běžel s '{dry_meta_in['method']}', nyní APPLY s '{method}'.\n",
+                        f"Method note: DRY-RUN ran with '{dry_meta_in['method']}', now APPLY uses '{method}'.\n",
+                    ),
+                    "warn",
+                )
+        emit(_tr(lang, f"Systémové složky:{yes_no(include_system)} | Hardlinky: {'ANO (NTFS Move)' if allow_hardlinks else 'NE (chráněno)'}\n", f"System folders:  {yes_no(include_system)} | Hardlinks: {'YES (NTFS Move)' if allow_hardlinks else 'NO (protected)'}\n"), "header")
+        emit(_tr(lang, f"Min. velikost:   {cfg['min_size_mb']:.1f} MiB | Blok: {cfg['block_mb']} MiB\n", f"Min size:        {cfg['min_size_mb']:.1f} MiB | Block: {cfg['block_mb']} MiB\n"), "header")
+        if apply_mode and target_drive_letter:
+            try:
+                sm_drv = query_drive_telemetry(target_drive_letter + "\\")
+                sm_msgs: List[str] = []
+                sm_hp = sm_drv.get("health_pct")
+                if sm_hp is None and sm_drv.get("pct_used") is not None:
+                    sm_hp = max(0, 100 - int(sm_drv["pct_used"]))
+                if sm_drv.get("crit_warning"):
+                    sm_msgs.append(_tr(lang, f"Critical Warning 0x{int(sm_drv['crit_warning']):02X}", f"Critical Warning 0x{int(sm_drv['crit_warning']):02X}"))
+                if sm_drv.get("media_errors") and int(sm_drv["media_errors"]) > 0:
+                    sm_msgs.append(_tr(lang, f"chyby médií / realokované sektory: {sm_drv['media_errors']}", f"media errors / reallocated sectors: {sm_drv['media_errors']}"))
+                sp, spt = sm_drv.get("avail_spare"), sm_drv.get("avail_spare_thresh")
+                if sp is not None and spt is not None and int(sp) <= int(spt):
+                    sm_msgs.append(_tr(lang, f"nízká rezerva bloků {sp}% (limit {spt}%)", f"low spare blocks {sp}% (threshold {spt}%)"))
+                if sm_hp is not None and int(sm_hp) < 70:
+                    sm_msgs.append(_tr(lang, f"nízké zdraví SSD {sm_hp}%", f"low SSD health {sm_hp}%"))
+                if sm_msgs:
+                    emit(_tr(lang, f"[S.M.A.R.T. VAROVÁNÍ] Disk {target_drive_letter}\\: {' · '.join(sm_msgs)}\n", f"[S.M.A.R.T. WARNING] Drive {target_drive_letter}\\: {' · '.join(sm_msgs)}\n"), "warn")
+            except Exception:
+                pass
+        if apply_mode:
+            emit(_tr(lang, f"TBW pojistka:    {cfg['max_write_gb']:.1f} GiB | Log záznamů: {len(done_set)}\n", f"TBW cap:         {cfg['max_write_gb']:.1f} GiB | Log entries: {len(done_set)}\n"), "header")
+        emit("=" * 86 + "\n", "header")
+
+        stats = self._empty_stats()
+        launch_auto_trim_drive: Optional[str] = None
+        dry_candidates: List[Dict[str, Any]] = []
+        done_dry_indices: Set[int] = set()
+        dry_queue_started = False
+        slowest_heap: List[Tuple[float, float, int, Dict[str, Any]]] = []
+        slowest_seq = 0
+        bytes_since_cooldown = 0
+        tbw_limit_reached = False
+        stopped_by_user = False
+        last_ui_push = 0.0
+        final_msg = _tr(lang, "Hotovo.", "Done.")
+        next_pt_id = 1
+
+        vol_ctx: Optional[VolumeMoveContext] = None
+        csv_file = None
+        csv_writer = None
+        csv_unflushed = 0
+        last_csv_flush = time.perf_counter()
+        log_file = None
+        log_unflushed = 0
+        last_log_flush = time.perf_counter()
+        log_write_warned = False
+
+        def record_slowest(rec: Dict[str, Any]) -> None:
+            nonlocal slowest_seq
+            slowest_seq += 1
+            item = (-rec["p5"], -rec["avg"], slowest_seq, rec)
+            if len(slowest_heap) < 15:
+                heapq.heappush(slowest_heap, item)
+            elif item > slowest_heap[0]:
+                heapq.heapreplace(slowest_heap, item)
+
+        def alloc_pt_id() -> int:
+            nonlocal next_pt_id
+            pid = next_pt_id
+            next_pt_id += 1
+            return pid
+
+        def write_jsonl_record(record: Dict[str, Any]) -> None:
+            nonlocal log_file, log_unflushed, last_log_flush, log_write_warned
+            line = json.dumps(record, ensure_ascii=False) + "\n"
+            try:
+                if log_file is None:
+                    log_file = open(self._log_path, "a", encoding="utf-8")
+                log_file.write(line)
+                log_unflushed += 1
+                now_l = time.perf_counter()
+                if log_unflushed >= 32 or (now_l - last_log_flush) >= 1.0:
+                    log_file.flush()
+                    log_unflushed = 0
+                    last_log_flush = now_l
+            except OSError as e_log:
+                if not log_write_warned:
+                    log_write_warned = True
+                    emit(
+                        _tr(
+                            lang,
+                            f"[VAROVÁNÍ LOG] Nelze zapisovat historii do {self._log_path} ({e_log}). "
+                            f"Průběh běhu se nebude ukládat pro navázání.\n",
+                            f"[LOG WARNING] Cannot write history to {self._log_path} ({e_log}). "
+                            f"Progress will not be saved for resuming.\n",
+                        ),
+                        "warn",
+                    )
+
+        def write_csv_row(
+            idx_num: int,
+            cum_gib_v: float,
+            size_mib_v: float,
+            avg_v: Optional[float],
+            p5_v: Optional[float],
+            after_v: Optional[float],
+            status_v: str,
+            engine_v: str,
+            path_v: str,
+        ) -> None:
+            nonlocal csv_unflushed, last_csv_flush
+            if csv_writer is None or csv_file is None:
+                return
+            with self._csv_lock:
+                csv_writer.writerow([
+                    idx_num,
+                    f"{cum_gib_v:.4f}",
+                    f"{size_mib_v:.2f}",
+                    f"{avg_v:.1f}" if avg_v is not None else "",
+                    f"{p5_v:.1f}" if p5_v is not None else "",
+                    f"{after_v:.1f}" if after_v is not None else "",
+                    status_v,
+                    engine_v,
+                    path_v,
+                ])
+                self._csv_row_count += 1
+                csv_unflushed += 1
+                now_t = time.perf_counter()
+                if csv_unflushed >= 32 or (now_t - last_csv_flush) >= 1.0:
+                    try:
+                        csv_file.flush()
+                    except OSError:
+                        pass
+                    csv_unflushed = 0
+                    last_csv_flush = now_t
+
+        try:
+            try:
+                with self._csv_lock:
+                    csv_file = open(self._tmp_csv_path, "w", encoding="utf-8-sig", newline="")
+                    self._active_csv_file = csv_file
+                    csv_writer = csv.writer(csv_file, delimiter=";")
+                    csv_writer.writerow([
+                        "index", "cum_gib", "size_mib", "avg_mb_s", "p5_mb_s",
+                        "after_avg_mb_s", "status", "engine", "path",
+                    ])
+                    csv_file.flush()
+            except OSError:
+                with self._csv_lock:
+                    self._active_csv_file = None
+                csv_file = None
+                csv_writer = None
+
+            if apply_mode and method in ("hybrid", "move"):
+                drive = get_local_drive_letter(target_path)
+                if not drive:
+                    raise RuntimeError(_tr(lang, "Metoda NTFS Move vyžaduje lokální oddíl s písmenem jednotky (např. C:\\).", "NTFS Move requires a local volume with a drive letter (e.g. C:\\)."))
+                vol_ctx = VolumeMoveContext(drive, block_size, lang=lang)
+                emit(
+                    _tr(
+                        lang,
+                        f"[NTFS API] Oddíl {drive} otevřen: cluster {vol_ctx.cluster_size} B, "
+                        f"celkem {vol_ctx.total_clusters:,} clusterů.\n",
+                        f"[NTFS API] Volume {drive} opened: cluster {vol_ctx.cluster_size} B, "
+                        f"{vol_ctx.total_clusters:,} clusters total.\n",
+                    ),
+                    "ok",
+                )
+
+            def execute_ntfs_move(
+                win_p: str,
+                clean_p: str,
+                fsize: int,
+                orig_mtime_ns: int,
+                before_avg: Optional[float],
+                before_p5: Optional[float],
+                pt_id: Optional[int],
+                cum_gib: float,
+                progress_cb=None,
+            ) -> bool:
+                nonlocal bytes_since_cooldown, file_csv_written
+                assert vol_ctx is not None
+
+                trig_lbl, trig_short = format_trigger_tag(
+                    before_avg, before_p5, trig_thresh, trig_p5_thresh, full_refresh, avg_only
+                )
+                trig_suffix = f" | {trig_lbl}" if trig_lbl else ""
+
+                def _sub_cb(lo: float, hi: float, label: str):
+                    if progress_cb is None:
+                        return None
+                    def _inner(frac: float, _ph: str) -> None:
+                        progress_cb(lo + (hi - lo) * max(0.0, min(1.0, frac)), label)
+                    return _inner
+
+                pre_sha: Optional[str] = None
+                if verify_move_sha:
+                    try:
+                        _, _, _, _, pre_sha = scan_file_blocks(
+                            win_p, buf, block_size, self._stop_event, self._pause_event,
+                            use_backup_semantics=use_backup_semantics,
+                            compute_sha=True,
+                            file_size_hint=fsize,
+                            progress_cb=_sub_cb(0.0, 0.25, "Pre-SHA"),
+                        )
+                    except StopRequested:
+                        raise
+                    except OSError:
+                        pre_sha = None
+
+                set_status(_tr(lang, "NTFS Move (jádro)", "NTFS Move (kernel)"), clean_p, stats)
+                size_mib = fsize / (1024 * 1024)
+                moved_acc = [0]
+                try:
+                    mv_lo = 0.25 if (verify_move_sha and pre_sha is not None) else 0.0
+                    mv_hi = 0.75 if (verify_move_sha and pre_sha is not None) else 1.0
+                    moved_bytes, is_resident = move_file_via_ntfs(
+                        win_p, vol_ctx, self._stop_event, self._pause_event, moved_acc,
+                        progress_cb=_sub_cb(mv_lo, mv_hi, "NTFS Move"),
+                        lang=lang,
+                    )
+                except BaseException:
+                    partial_bytes = moved_acc[0]
+                    if partial_bytes > 0:
+                        stats["partial_moves"] += 1
+                        stats["refreshed_bytes"] += partial_bytes
+                        bytes_since_cooldown += partial_bytes
+                        write_jsonl_record({
+                            "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+                            "status": "partial_move",
+                            "engine": "ntfs_move",
+                            "path": clean_p,
+                            "size": fsize,
+                            "moved_bytes": partial_bytes,
+                            "mtime_ns": orig_mtime_ns,
+                            "before_avg": round(before_avg, 1) if before_avg is not None else None,
+                            "before_p5": round(before_p5, 1) if before_p5 is not None else None,
+                            "after_avg": None,
+                            "sha256": "",
+                            "sha_verified": False,
+                            "sha_status": "partial",
+                        })
+                        part_id = pt_id if pt_id is not None else alloc_pt_id()
+                        write_csv_row(
+                            part_id, cum_gib, size_mib,
+                            before_avg, before_p5, None, "partial_move", "NTFS Move", clean_p,
+                        )
+                        file_csv_written = True
+                        emit(
+                            _tr(
+                                lang,
+                                f"[ČÁSTEČNÝ NTFS MOVE] Před přerušením přesunuto "
+                                f"{partial_bytes / (1024 * 1024):.1f} / {size_mib:.1f} MiB "
+                                f"(započítáno do TBW) | {clean_p}\n",
+                                f"[PARTIAL NTFS MOVE] Moved "
+                                f"{partial_bytes / (1024 * 1024):.1f} / {size_mib:.1f} MiB "
+                                f"before interruption (counted toward TBW) | {clean_p}\n",
+                            ),
+                            "warn",
+                        )
+                    raise
+
+                if is_resident:
+                    stats["resident_skipped"] += 1
+                    res_id = pt_id if pt_id is not None else alloc_pt_id()
+                    write_csv_row(
+                        res_id, cum_gib, size_mib,
+                        before_avg, before_p5, None, "skipped_resident", "NTFS Move", clean_p,
+                    )
+                    file_csv_written = True
+                    return False
+
+                after_avg: Optional[float] = None
+                sha_note = ""
+                final_sha = ""
+                sha_verified = False
+                sha_status = "disabled"
+                sha_mismatch = False
+
+                if verify_move_sha and pre_sha is not None:
+                    try:
+                        after_avg, _, _, _, post_sha = scan_file_blocks(
+                            win_p, buf, block_size, self._stop_event, self._pause_event,
+                            use_backup_semantics=use_backup_semantics,
+                            compute_sha=True,
+                            file_size_hint=fsize,
+                            progress_cb=_sub_cb(0.75, 1.0, "Post-SHA"),
+                        )
+                        if post_sha == pre_sha:
+                            sha_note = "SHA-256 OK"
+                            final_sha = post_sha
+                            sha_verified = True
+                            sha_status = "ok"
+                        else:
+                            cur_st = os.lstat(win_p)
+                            if cur_st.st_mtime_ns != orig_mtime_ns or cur_st.st_size != fsize:
+                                sha_note = _tr(lang, "změněno OS za běhu — bez SHA", "modified by OS mid-run — no SHA")
+                                sha_status = "modified_by_os"
+                            else:
+                                sha_note = _tr(lang, "SHA-256 NESOUHLASÍ!", "SHA-256 MISMATCH!")
+                                sha_status = "mismatch"
+                                sha_mismatch = True
+                    except StopRequested:
+                        raise
+                    except OSError:
+                        sha_note = _tr(lang, "zamčeno pro ověření — bez SHA", "locked for verify — no SHA")
+                        sha_status = "locked_verify"
+                elif not verify_move_sha:
+                    sha_note = _tr(lang, "bez SHA kontroly", "no SHA check")
+                    sha_status = "disabled"
+                else:
+                    sha_note = _tr(lang, "zamčený OS soubor — bez SHA", "locked OS file — no SHA")
+                    sha_status = "locked_source"
+
+                effective_bytes = max(moved_bytes, fsize)
+                bytes_since_cooldown += effective_bytes
+
+                try:
+                    new_st = os.lstat(win_p)
+                    new_mtime = new_st.st_mtime_ns
+                except OSError:
+                    new_mtime = orig_mtime_ns
+
+                if sha_mismatch:
+                    stats["errors"] += 1
+                    stats["refreshed_bytes"] += effective_bytes
+                    write_jsonl_record({
+                        "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+                        "status": "sha_mismatch",
+                        "engine": "ntfs_move",
+                        "path": clean_p,
+                        "size": fsize,
+                        "mtime_ns": new_mtime,
+                        "before_avg": round(before_avg, 1) if before_avg is not None else None,
+                        "before_p5": round(before_p5, 1) if before_p5 is not None else None,
+                        "after_avg": round(after_avg, 1) if after_avg is not None else None,
+                        "sha256": "",
+                        "sha_verified": False,
+                        "sha_status": "mismatch",
+                    })
+                    if pt_id is not None:
+                        err_row_id = pt_id
+                        self._patch_graph_point(pt_id, {
+                            "after_avg": None,
+                            "status": "error",
+                            "engine": _tr(lang, "NTFS Move SHA-256 CHYBA", "NTFS Move SHA-256 ERROR"),
+                        })
+                    else:
+                        err_row_id = alloc_pt_id()
+                        if after_avg is not None:
+                            self._add_graph_point({
+                                "id": err_row_id,
+                                "path": clean_p,
+                                "size_mib": size_mib,
+                                "cum_gib": cum_gib,
+                                "avg": None,
+                                "p5": None,
+                                "after_avg": after_avg,
+                                "status": "error",
+                                "engine": _tr(lang, "NTFS Move SHA-256 CHYBA", "NTFS Move SHA-256 ERROR"),
+                            })
+                    write_csv_row(
+                        err_row_id, cum_gib, size_mib,
+                        before_avg, before_p5, after_avg, "sha_mismatch", "NTFS Move", clean_p,
+                    )
+                    file_csv_written = True
+                    emit(
+                        _tr(lang, f"[CHYBA SHA-256] Po NTFS Move nesedí hash bez změny souboru: {clean_p}\n", f"[SHA-256 ERROR] Hash mismatch after NTFS Move without file change: {clean_p}\n"),
+                        "err",
+                    )
+                    return True
+
+                stats["refreshed_files"] += 1
+                stats["moved_files"] += 1
+                stats["refreshed_bytes"] += effective_bytes
+                if verify_move_sha and not sha_verified:
+                    stats["moved_unverified"] += 1
+
+                move_rec: Dict[str, Any] = {
+                    "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+                    "status": "refreshed",
+                    "engine": "ntfs_move",
+                    "path": clean_p,
+                    "size": fsize,
+                    "mtime_ns": new_mtime,
+                    "before_avg": round(before_avg, 1) if before_avg is not None else None,
+                    "before_p5": round(before_p5, 1) if before_p5 is not None else None,
+                    "after_avg": round(after_avg, 1) if after_avg is not None else None,
+                    "sha256": final_sha,
+                    "sha_verified": sha_verified,
+                    "sha_status": sha_status,
+                }
+                if trig_short:
+                    move_rec["trigger"] = trig_short
+                write_jsonl_record(move_rec)
+
+                csv_status = "refreshed" if (sha_verified or not verify_move_sha) else f"refreshed_{sha_status}"
+                if pt_id is not None:
+                    self._patch_graph_point(pt_id, {
+                        "after_avg": after_avg,
+                        "status": "refreshed",
+                        "engine": "NTFS Move",
+                    })
+                    write_csv_row(
+                        pt_id, cum_gib, size_mib,
+                        before_avg, before_p5, after_avg, csv_status, "NTFS Move", clean_p,
+                    )
+                elif after_avg is not None:
+                    pid = alloc_pt_id()
+                    self._add_graph_point({
+                        "id": pid,
+                        "path": clean_p,
+                        "size_mib": size_mib,
+                        "cum_gib": cum_gib,
+                        "avg": None,
+                        "p5": None,
+                        "after_avg": after_avg,
+                        "status": "refreshed",
+                        "engine": "NTFS Move",
+                    })
+                    write_csv_row(
+                        pid, cum_gib, size_mib,
+                        None, None, after_avg, csv_status, "NTFS Move", clean_p,
+                    )
+                else:
+                    pid = alloc_pt_id()
+                    write_csv_row(
+                        pid, cum_gib, size_mib,
+                        None, None, None, csv_status, "NTFS Move", clean_p,
+                    )
+                file_csv_written = True
+
+                if before_avg is not None and after_avg is not None:
+                    speed_txt = f"{before_avg:5.0f} -> {after_avg:5.0f} MB/s"
+                elif after_avg is not None:
+                    speed_txt = _tr(lang, f"po přesunu {after_avg:5.0f} MB/s", f"after move {after_avg:5.0f} MB/s")
+                else:
+                    speed_txt = _tr(lang, f"přesunuto {moved_bytes / (1024 * 1024):6.1f} MiB", f"moved {moved_bytes / (1024 * 1024):6.1f} MiB")
+
+                emit(
+                    f"[NTFS MOVE{trig_suffix}] {speed_txt} ({sha_note}) | {size_mib:7.1f} MiB | {clean_p}\n",
+                    "move",
+                )
+                return True
+
+            with AlignedBuffer(block_size) as buf:
+                try:
+                    onedrive_env_roots = get_onedrive_env_paths() if skip_onedrive else set()
+                    root_clean = target_path.rstrip("\\")
+                    root_name_lower = os.path.basename(root_clean).lower()
+                    def _target_in_onedrive(path_s: str) -> bool:
+                        dr, rs = os.path.splitdrive(path_s.rstrip("\\"))
+                        ac = dr
+                        for pt in (x for x in rs.split("\\") if x):
+                            ac = f"{ac}\\{pt}" if ac else pt
+                            if is_onedrive_dir(pt.lower(), ac, onedrive_env_roots):
+                                return True
+                        return False
+
+                    if skip_onedrive and _target_in_onedrive(root_clean):
+                        emit(
+                            _tr(
+                                lang,
+                                f"[ONEDRIVE - PŘESKOČENO] Cílová složka '{target_path}' je OneDrive a máš zapnuté "
+                                f"'Přeskočit celé OneDrive'.\n",
+                                f"[ONEDRIVE - SKIPPED] Target folder '{target_path}' is inside OneDrive and "
+                                f"'Skip entire OneDrive' is enabled.\n",
+                            ),
+                            "warn",
+                        )
+                        root_blocked_onedrive = True
+                    else:
+                        root_blocked_onedrive = False
+
+                    seen_queue_inodes: Set[Tuple[int, int]] = set()
+                    queued_cum_bytes = 0
+                    if root_blocked_onedrive:
+                        work_items: Any = ()
+                    elif use_dry_queue:
+                        dry_queue_started = True
+                        work_items = zip(dry_run_order, dry_snapshot)
+                    else:
+                        work_items = enumerate(iter_eligible_files(
+                            target_path,
+                            min_size_bytes,
+                            skip_onedrive,
+                            include_system,
+                            allow_hardlinks,
+                            stats,
+                            self._stop_event,
+                            self._pause_event,
+                        ))
+
+                    update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+
+                    for q_pos, (item_idx, item) in enumerate(work_items, 1):
+                        check_pause_and_stop(self._stop_event, self._pause_event)
+
+                        if use_dry_queue:
+                            cand = item
+                            win_path = str(cand["win_path"])
+                            clean_path = str(cand.get("path") or display_path(win_path))
+                            expected_size = int(cand["size"])
+                            expected_mtime_ns = int(cand["mtime_ns"])
+                            avg_mb = cand.get("avg")
+                            p5_mb = cand.get("p5")
+                            cur_pt_id = None
+                            file_csv_written = False
+                            size_mib = expected_size / (1024 * 1024)
+
+                            def _finish_queue_item() -> None:
+                                nonlocal prog_done_bytes, prog_files_done
+                                prog_done_bytes += expected_size
+                                prog_files_done += 1
+                                update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+
+                            if avg_only and avg_mb is not None and avg_mb >= log_thresh:
+                                stats["skipped_avg_only"] += 1
+                                row_id = alloc_pt_id()
+                                write_csv_row(
+                                    row_id, queued_cum_bytes / (1024 ** 3), size_mib,
+                                    avg_mb, p5_mb, None, "skipped_avg_only", "", clean_path,
+                                )
+                                p5_note = (_tr(lang, f", P5 {p5_mb:.0f} ignorováno", f", P5 {p5_mb:.0f} ignored")) if p5_mb is not None else ""
+                                emit(
+                                    _tr(
+                                        lang,
+                                        f"[AVG-ONLY - PŘESKOČENO] avg {avg_mb:.0f} >= {log_thresh:.0f} MB/s"
+                                        f"{p5_note} (ponecháno ve frontě) | {clean_path}\n",
+                                        f"[AVG-ONLY - SKIPPED] avg {avg_mb:.0f} >= {log_thresh:.0f} MB/s"
+                                        f"{p5_note} (kept in queue) | {clean_path}\n",
+                                    ),
+                                    "info",
+                                )
+                                _finish_queue_item()
+                                continue
+
+                            if skip_onedrive and is_path_under_onedrive(clean_path, root_clean, onedrive_env_roots):
+                                emit(_tr(lang, f"[ONEDRIVE - PŘESKOČENO] {clean_path}\n", f"[ONEDRIVE - SKIPPED] {clean_path}\n"), "warn")
+                                _finish_queue_item()
+                                continue
+
+                            name_lower = os.path.basename(clean_path).lower()
+                            if name_lower in SKIP_FILE_NAMES or name_lower.endswith(".ssdrefresh.tmp"):
+                                done_dry_indices.add(item_idx)
+                                _finish_queue_item()
+                                continue
+
+                            try:
+                                st = os.lstat(win_path)
+                            except FileNotFoundError:
+                                stats["skipped_missing"] += 1
+                                row_id = alloc_pt_id()
+                                write_csv_row(
+                                    row_id, queued_cum_bytes / (1024 ** 3), size_mib,
+                                    avg_mb, p5_mb, None, "skipped_missing", "", clean_path,
+                                )
+                                emit(_tr(lang, f"[CHYBÍ - PŘESKOČENO] Soubor už neexistuje: {clean_path}\n", f"[MISSING - SKIPPED] File no longer exists: {clean_path}\n"), "warn")
+                                done_dry_indices.add(item_idx)
+                                _finish_queue_item()
+                                continue
+                            except OSError as e:
+                                winerr = getattr(e, "winerror", None)
+                                if winerr in (ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION):
+                                    stats["locked_read_skipped"] += 1
+                                    emit(_tr(lang, f"[ZAMČENO - PONECHÁNO VE FRONTĚ] {clean_path} ({e})\n", f"[LOCKED - KEPT IN QUEUE] {clean_path} ({e})\n"), "warn")
+                                else:
+                                    stats["errors"] += 1
+                                    emit(_tr(lang, f"[CHYBA STAT] {clean_path} ({e})\n", f"[STAT ERROR] {clean_path} ({e})\n"), "err")
+                                _finish_queue_item()
+                                continue
+
+                            file_size = st.st_size
+                            mtime_ns = st.st_mtime_ns
+                            attrs = getattr(st, "st_file_attributes", 0)
+                            reparse_tag = getattr(st, "st_reparse_tag", 0)
+                            nlink = st.st_nlink
+                            size_mib = file_size / (1024 * 1024)
+
+                            if file_size != expected_size or mtime_ns != expected_mtime_ns:
+                                stats["modified_skipped"] += 1
+                                row_id = alloc_pt_id()
+                                write_csv_row(
+                                    row_id, queued_cum_bytes / (1024 ** 3), size_mib,
+                                    avg_mb, p5_mb, None, "skipped_modified", "", clean_path,
+                                )
+                                emit(
+                                    _tr(
+                                        lang,
+                                        f"[ZMĚNĚNO OD DRY-RUN - PŘESKOČENO] {clean_path} "
+                                        f"(jiná velikost nebo mtime)\n",
+                                        f"[MODIFIED SINCE DRY-RUN - SKIPPED] {clean_path} "
+                                        f"(size or mtime changed)\n",
+                                    ),
+                                    "warn",
+                                )
+                                done_dry_indices.add(item_idx)
+                                _finish_queue_item()
+                                continue
+
+                            if is_cloud_entry(attrs, reparse_tag):
+                                stats["cloud_apply_skipped"] += 1
+                                row_id = alloc_pt_id()
+                                write_csv_row(
+                                    row_id, queued_cum_bytes / (1024 ** 3), size_mib,
+                                    avg_mb, p5_mb, None, "skipped_cloud", "", clean_path,
+                                )
+                                emit(_tr(lang, f"[CLOUD-SYNC - PŘESKOČENO] {clean_path}\n", f"[CLOUD-SYNC - SKIPPED] {clean_path}\n"), "warn")
+                                done_dry_indices.add(item_idx)
+                                _finish_queue_item()
+                                continue
+
+                            if file_size == 0 or (attrs & UNSUPPORTED_ATTR_MASK) or (attrs & FILE_ATTRIBUTE_REPARSE_POINT):
+                                row_id = alloc_pt_id()
+                                write_csv_row(
+                                    row_id, queued_cum_bytes / (1024 ** 3), size_mib,
+                                    avg_mb, p5_mb, None, "skipped_unsupported", "", clean_path,
+                                )
+                                emit(_tr(lang, f"[NEPODPOROVÁNO - PŘESKOČENO] {clean_path}\n", f"[UNSUPPORTED - SKIPPED] {clean_path}\n"), "warn")
+                                done_dry_indices.add(item_idx)
+                                _finish_queue_item()
+                                continue
+
+                            if nlink > 1:
+                                if not allow_hardlinks:
+                                    row_id = alloc_pt_id()
+                                    write_csv_row(
+                                        row_id, queued_cum_bytes / (1024 ** 3), size_mib,
+                                        avg_mb, p5_mb, None, "skipped_hardlink", "", clean_path,
+                                    )
+                                    emit(_tr(lang, f"[HARDLINK - PŘESKOČENO v6] {clean_path} (ponecháno pro hybrid/move)\n", f"[HARDLINK - SKIPPED v6] {clean_path} (kept for hybrid/move)\n"), "warn")
+                                    _finish_queue_item()
+                                    continue
+                                if st.st_ino:
+                                    ino_key = (st.st_dev, st.st_ino)
+                                    if ino_key in seen_queue_inodes:
+                                        stats["hardlink_dedup"] += 1
+                                        done_dry_indices.add(item_idx)
+                                        _finish_queue_item()
+                                        continue
+                                    seen_queue_inodes.add(ino_key)
+
+                            if not ignore_log:
+                                key = (os.path.normcase(clean_path), file_size, mtime_ns)
+                                if key in done_set:
+                                    stats["log_skipped"] += 1
+                                    done_dry_indices.add(item_idx)
+                                    _finish_queue_item()
+                                    continue
+
+                            queued_cum_bytes += file_size
+                            cum_gib = queued_cum_bytes / (1024 ** 3)
+                            prefer_move = (
+                                method == "move"
+                                or (method == "hybrid" and (nlink > 1 or is_system_move_path(clean_path)))
+                            )
+                            now = time.perf_counter()
+                            if now - last_ui_push >= 0.12:
+                                set_status(
+                                    _tr(lang, f"Obnovuji z fronty DRY-RUN ({q_pos}/{len(dry_snapshot)})...", f"Refreshing from DRY-RUN queue ({q_pos}/{len(dry_snapshot)})..."),
+                                    clean_path,
+                                    stats,
+                                )
+                                last_ui_push = now
+
+                            stats["cold_files"] += 1
+                            stats["cold_bytes"] += file_size
+                            cur_pt_id = alloc_pt_id()
+                            self._add_graph_point({
+                                "id": cur_pt_id,
+                                "path": clean_path,
+                                "size_mib": size_mib,
+                                "cum_gib": cum_gib,
+                                "avg": avg_mb,
+                                "p5": p5_mb,
+                                "after_avg": None,
+                                "status": "cold",
+                                "engine": "",
+                            })
+                        else:
+                            win_path, file_size, mtime_ns, attrs, reparse_tag, nlink = item
+                            clean_path = display_path(win_path)
+
+                            if apply_mode and not ignore_log:
+                                key = (os.path.normcase(clean_path), file_size, mtime_ns)
+                                if key in done_set:
+                                    stats["log_skipped"] += 1
+                                    prog_done_bytes += file_size
+                                    prog_files_done += 1
+                                    update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                                    continue
+
+                            now = time.perf_counter()
+                            if now - last_ui_push >= 0.12:
+                                set_status(_tr(lang, "Skenuji a měřím..." if not full_refresh else "Zpracovávám soubory...", "Scanning & measuring..." if not full_refresh else "Processing files..."), clean_path, stats)
+                                last_ui_push = now
+
+                            prefer_move = (
+                                method == "move"
+                                or (method == "hybrid" and (nlink > 1 or is_system_move_path(clean_path)))
+                            )
+                            avg_mb = None
+                            p5_mb = None
+                            cur_pt_id = None
+                            file_csv_written = False
+                            size_mib = file_size / (1024 * 1024)
+
+                            if full_refresh:
+                                stats["scanned_files"] += 1
+                                stats["scanned_bytes"] += file_size
+                                stats["cold_files"] += 1
+                                stats["cold_bytes"] += file_size
+                                cum_gib = stats["scanned_bytes"] / (1024 ** 3)
+                                if not apply_mode:
+                                    prog_done_bytes += file_size
+                                    prog_files_done += 1
+                                    update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                                    continue
+                            else:
+                                try:
+                                    avg_mb, p5_mb, slowest_off, read_bytes, _ = scan_file_blocks(
+                                        win_path, buf, block_size, self._stop_event, self._pause_event,
+                                        use_backup_semantics=use_backup_semantics,
+                                        compute_sha=False,
+                                        file_size_hint=file_size,
+                                        progress_cb=make_file_cb(file_size),
+                                        lang=lang,
+                                    )
+                                except StopRequested:
+                                    raise
+                                except OSError as e:
+                                    winerr = getattr(e, "winerror", None)
+                                    if winerr in (ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION):
+                                        stats["locked_read_skipped"] += 1
+                                    else:
+                                        stats["errors"] += 1
+                                        emit(_tr(lang, f"[CHYBA ČTENÍ] {clean_path} ({e})\n", f"[READ ERROR] {clean_path} ({e})\n"), "err")
+                                    prog_done_bytes += file_size
+                                    prog_files_done += 1
+                                    update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                                    continue
+
+                                if read_bytes == 0:
+                                    prog_done_bytes += file_size
+                                    prog_files_done += 1
+                                    update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                                    continue
+
+                                stats["scanned_files"] += 1
+                                stats["scanned_bytes"] += read_bytes
+                                cum_gib = stats["scanned_bytes"] / (1024 ** 3)
+                                size_mib = read_bytes / (1024 * 1024)
+                                is_slow_avg = avg_mb < threshold
+                                is_slow_p5 = (not avg_only) and (p5_mb < p5_threshold)
+
+                                cur_pt_id = alloc_pt_id()
+
+                                if not (is_slow_avg or is_slow_p5):
+                                    record_slowest({
+                                        "path": clean_path, "p5": p5_mb, "avg": avg_mb, "size_mib": size_mib
+                                    })
+                                    self._add_graph_point({
+                                        "id": cur_pt_id,
+                                        "path": clean_path,
+                                        "size_mib": size_mib,
+                                        "cum_gib": cum_gib,
+                                        "avg": avg_mb,
+                                        "p5": p5_mb,
+                                        "after_avg": None,
+                                        "status": "ok",
+                                        "engine": "",
+                                    })
+                                    write_csv_row(
+                                        cur_pt_id, cum_gib, size_mib,
+                                        avg_mb, p5_mb, None, "ok", "", clean_path,
+                                    )
+                                    prog_done_bytes += read_bytes
+                                    prog_files_done += 1
+                                    update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                                    continue
+
+                                if no_jitter:
+                                    confirm_tag = "bez jitter filtru"
+                                elif is_slow_avg:
+                                    try:
+                                        retest_mb = confirm_slow_zone(
+                                            win_path, slowest_off, buf, block_size,
+                                            use_backup_semantics=use_backup_semantics,
+                                        )
+                                    except OSError as e:
+                                        stats["errors"] += 1
+                                        emit(_tr(lang, f"[CHYBA RETEST] {clean_path} ({e})\n", f"[RETEST ERROR] {clean_path} ({e})\n"), "err")
+                                        prog_done_bytes += read_bytes
+                                        prog_files_done += 1
+                                        update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                                        continue
+
+                                    is_jitter_hit = False
+                                    if retest_mb >= threshold:
+                                        full_retest_limit = max(64 * 1024 * 1024, block_size * 2)
+                                        if read_bytes <= full_retest_limit:
+                                            try:
+                                                avg2, p5_2, _, _, _ = scan_file_blocks(
+                                                    win_path, buf, block_size, self._stop_event, self._pause_event,
+                                                    use_backup_semantics=use_backup_semantics,
+                                                    compute_sha=False,
+                                                )
+                                                if avg2 >= threshold and (avg_only or p5_2 >= p5_threshold):
+                                                    is_jitter_hit = True
+                                                    retest_mb = avg2
+                                                else:
+                                                    avg_mb, p5_mb = avg2, p5_2
+                                            except StopRequested:
+                                                raise
+                                            except OSError:
+                                                pass
+                                        else:
+                                            max_aligned_off = ((max(0, read_bytes - block_size)) // block_size) * block_size
+                                            cand_offsets = []
+                                            for frac in (0.25, 0.75, 0.50, 0.0, 1.0):
+                                                off_c = int((read_bytes * frac) // block_size) * block_size
+                                                off_c = min(off_c, max_aligned_off)
+                                                if off_c != slowest_off and off_c not in cand_offsets:
+                                                    cand_offsets.append(off_c)
+                                                if len(cand_offsets) >= 2:
+                                                    break
+                                            probe_speeds = [retest_mb]
+                                            all_fast = bool(cand_offsets)
+                                            for p_off in cand_offsets:
+                                                check_pause_and_stop(self._stop_event, self._pause_event)
+                                                try:
+                                                    sp = confirm_slow_zone(
+                                                        win_path, p_off, buf, block_size,
+                                                        use_backup_semantics=use_backup_semantics,
+                                                    )
+                                                    probe_speeds.append(sp)
+                                                    if sp < threshold:
+                                                        all_fast = False
+                                                        break
+                                                except OSError:
+                                                    all_fast = False
+                                                    break
+                                            if all_fast:
+                                                is_jitter_hit = True
+                                                retest_mb = min(probe_speeds)
+
+                                    if is_jitter_hit:
+                                        stats["jitter_files"] += 1
+                                        stats["jitter_bytes"] += read_bytes
+                                        self._add_graph_point({
+                                            "id": cur_pt_id,
+                                            "path": clean_path,
+                                            "size_mib": size_mib,
+                                            "cum_gib": cum_gib,
+                                            "avg": avg_mb,
+                                            "p5": p5_mb,
+                                            "after_avg": None,
+                                            "status": "jitter",
+                                            "engine": "",
+                                        })
+                                        write_csv_row(
+                                            cur_pt_id, cum_gib, size_mib,
+                                            avg_mb, p5_mb, None, "jitter", "", clean_path,
+                                        )
+                                        emit(
+                                            _tr(
+                                                lang,
+                                                f"[JITTER - PŘESKOČENO] P5 {p5_mb:5.0f} | avg {avg_mb:5.0f} "
+                                                f"-> retest {retest_mb:5.0f} MB/s | {size_mib:7.1f} MiB | {clean_path}\n",
+                                                f"[JITTER - SKIPPED] P5 {p5_mb:5.0f} | avg {avg_mb:5.0f} "
+                                                f"-> retest {retest_mb:5.0f} MB/s | {size_mib:7.1f} MiB | {clean_path}\n",
+                                            ),
+                                            "jitter",
+                                        )
+                                        prog_done_bytes += read_bytes
+                                        prog_files_done += 1
+                                        update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                                        continue
+                                    confirm_tag = _tr(lang, f"avg pod prahem, retest {retest_mb:.0f} MB/s", f"avg below threshold, retest {retest_mb:.0f} MB/s")
+                                else:
+                                    try:
+                                        retest_mb = confirm_slow_zone(
+                                            win_path, slowest_off, buf, block_size,
+                                            use_backup_semantics=use_backup_semantics,
+                                        )
+                                    except OSError as e:
+                                        stats["errors"] += 1
+                                        emit(_tr(lang, f"[CHYBA RETEST] {clean_path} ({e})\n", f"[RETEST ERROR] {clean_path} ({e})\n"), "err")
+                                        prog_done_bytes += read_bytes
+                                        prog_files_done += 1
+                                        update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                                        continue
+
+                                    if retest_mb >= p5_threshold:
+                                        stats["jitter_files"] += 1
+                                        stats["jitter_bytes"] += read_bytes
+                                        self._add_graph_point({
+                                            "id": cur_pt_id,
+                                            "path": clean_path,
+                                            "size_mib": size_mib,
+                                            "cum_gib": cum_gib,
+                                            "avg": avg_mb,
+                                            "p5": p5_mb,
+                                            "after_avg": None,
+                                            "status": "jitter",
+                                            "engine": "",
+                                        })
+                                        write_csv_row(
+                                            cur_pt_id, cum_gib, size_mib,
+                                            avg_mb, p5_mb, None, "jitter", "", clean_path,
+                                        )
+                                        emit(
+                                            _tr(
+                                                lang,
+                                                f"[JITTER - PŘESKOČENO] P5 {p5_mb:5.0f} | avg {avg_mb:5.0f} "
+                                                f"-> retest {retest_mb:5.0f} MB/s | {size_mib:7.1f} MiB | {clean_path}\n",
+                                                f"[JITTER - SKIPPED] P5 {p5_mb:5.0f} | avg {avg_mb:5.0f} "
+                                                f"-> retest {retest_mb:5.0f} MB/s | {size_mib:7.1f} MiB | {clean_path}\n",
+                                            ),
+                                            "jitter",
+                                        )
+                                        prog_done_bytes += read_bytes
+                                        prog_files_done += 1
+                                        update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                                        continue
+                                    confirm_tag = f"retest {retest_mb:.0f} MB/s"
+
+                                record_slowest({
+                                    "path": clean_path, "p5": p5_mb, "avg": avg_mb, "size_mib": size_mib
+                                })
+                                stats["cold_files"] += 1
+                                stats["cold_bytes"] += read_bytes
+                                self._add_graph_point({
+                                    "id": cur_pt_id,
+                                    "path": clean_path,
+                                    "size_mib": size_mib,
+                                    "cum_gib": cum_gib,
+                                    "avg": avg_mb,
+                                    "p5": p5_mb,
+                                    "after_avg": None,
+                                    "status": "cold",
+                                    "engine": "",
+                                })
+
+                                if not apply_mode:
+                                    dry_trig_lbl, dry_trig_short = format_trigger_tag(
+                                        avg_mb, p5_mb, threshold, p5_threshold, False, avg_only
+                                    )
+                                    dry_candidates.append({
+                                        "path": clean_path,
+                                        "win_path": win_path,
+                                        "size": file_size,
+                                        "mtime_ns": mtime_ns,
+                                        "avg": avg_mb,
+                                        "p5": p5_mb,
+                                        "trigger": dry_trig_short,
+                                        "enabled": True,
+                                    })
+                                    write_csv_row(
+                                        cur_pt_id, cum_gib, size_mib,
+                                        avg_mb, p5_mb, None, "cold", "", clean_path,
+                                    )
+                                    eng_hint = "NTFS Move" if prefer_move else "v6 Replace"
+                                    trig_part = f" | {dry_trig_lbl}" if dry_trig_lbl else ""
+                                    emit(
+                                        _tr(
+                                            lang,
+                                            f"[STUDENÝ | {eng_hint}{trig_part}] P5 {p5_mb:5.0f} | avg {avg_mb:5.0f} "
+                                            f"({confirm_tag}) | {size_mib:7.1f} MiB | {clean_path}\n",
+                                            f"[COLD | {eng_hint}{trig_part}] P5 {p5_mb:5.0f} | avg {avg_mb:5.0f} "
+                                            f"({confirm_tag}) | {size_mib:7.1f} MiB | {clean_path}\n",
+                                        ),
+                                        "cold",
+                                    )
+                                    set_status(_tr(lang, "Nalezen studený soubor", "Cold file found"), clean_path, stats)
+                                    prog_done_bytes += read_bytes
+                                    prog_files_done += 1
+                                    update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                                    continue
+
+                        # --- APPLY větev ---
+                        check_thermal_guard(clean_path)
+                        apply_file_cb = make_file_cb(file_size)
+                        trig_lbl, trig_short = format_trigger_tag(
+                            avg_mb, p5_mb, trig_thresh, trig_p5_thresh, full_refresh, avg_only
+                        )
+                        trig_suffix = f" | {trig_lbl}" if trig_lbl else ""
+
+                        if is_cloud_entry(attrs, reparse_tag):
+                            stats["cloud_apply_skipped"] += 1
+                            row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
+                            write_csv_row(
+                                row_id, cum_gib, size_mib,
+                                avg_mb, p5_mb, None, "skipped_cloud", "", clean_path,
+                            )
+                            emit(_tr(lang, f"[CLOUD-SYNC - PŘESKOČENO] {clean_path}\n", f"[CLOUD-SYNC - SKIPPED] {clean_path}\n"), "warn")
+                            if use_dry_queue:
+                                done_dry_indices.add(item_idx)
+                            prog_done_bytes += file_size
+                            prog_files_done += 1
+                            update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                            continue
+
+                        if not prefer_move and nlink > 1:
+                            row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
+                            write_csv_row(
+                                row_id, cum_gib, size_mib,
+                                avg_mb, p5_mb, None, "skipped_hardlink", "", clean_path,
+                            )
+                            emit(_tr(lang, f"[HARDLINK - PŘESKOČENO v6] {clean_path}\n", f"[HARDLINK - SKIPPED v6] {clean_path}\n"), "warn")
+                            prog_done_bytes += file_size
+                            prog_files_done += 1
+                            update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                            continue
+
+                        remaining_tbw = max_write_bytes - stats["refreshed_bytes"]
+                        if file_size > remaining_tbw:
+                            if file_size > max_write_bytes:
+                                stats["tbw_oversized_skipped"] += 1
+                                row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
+                                write_csv_row(
+                                    row_id, cum_gib, size_mib,
+                                    avg_mb, p5_mb, None, "skipped_tbw_oversized", "", clean_path,
+                                )
+                                emit(
+                                    _tr(
+                                        lang,
+                                        f"[TBW LIMIT - MOC VELKÝ] {file_size / (1024**3):.2f} GiB > "
+                                        f"limit {cfg['max_write_gb']:.1f} GiB (přeskakuji) | {clean_path}\n",
+                                        f"[TBW LIMIT - TOO LARGE] {file_size / (1024**3):.2f} GiB > "
+                                        f"limit {cfg['max_write_gb']:.1f} GiB (skipping) | {clean_path}\n",
+                                    ),
+                                    "warn",
+                                )
+                                prog_done_bytes += file_size
+                                prog_files_done += 1
+                                update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                                continue
+
+                            tbw_limit_reached = True
+                            stats["tbw_skipped"] += 1
+                            row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
+                            write_csv_row(
+                                row_id, cum_gib, size_mib,
+                                avg_mb, p5_mb, None, "skipped_tbw", "", clean_path,
+                            )
+                            min_useful_rem = max(min_size_bytes, 16 * 1024 * 1024)
+                            if remaining_tbw < min_useful_rem:
+                                emit(
+                                    _tr(
+                                        lang,
+                                        f"\n[TBW LIMIT] Dosažen limit {cfg['max_write_gb']:.1f} GiB "
+                                        f"(zbývá {remaining_tbw / (1024**2):.0f} MiB). Přerušuji další zápisy.\n",
+                                        f"\n[TBW LIMIT] Reached limit {cfg['max_write_gb']:.1f} GiB "
+                                        f"({remaining_tbw / (1024**2):.0f} MiB left). Stopping further writes.\n",
+                                    ),
+                                    "warn",
+                                )
+                                update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                                break
+                            emit(
+                                _tr(
+                                    lang,
+                                    f"[TBW LIMIT - PŘESKOČENO] {file_size / (1024**3):.2f} GiB se nevejde "
+                                    f"do zbývajících {remaining_tbw / (1024**3):.2f} GiB | {clean_path}\n",
+                                    f"[TBW LIMIT - SKIPPED] {file_size / (1024**3):.2f} GiB does not fit "
+                                    f"in remaining {remaining_tbw / (1024**3):.2f} GiB | {clean_path}\n",
+                                ),
+                                "warn",
+                            )
+                            update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+                            continue
+
+                        item_accounted = False
+                        try:
+                            did_write = False
+                            errors_before_apply = stats["errors"]
+                            if prefer_move:
+                                did_write = execute_ntfs_move(
+                                    win_path, clean_path, file_size, mtime_ns, avg_mb, p5_mb, cur_pt_id, cum_gib,
+                                    progress_cb=apply_file_cb,
+                                )
+                                if use_dry_queue and stats["errors"] == errors_before_apply:
+                                    done_dry_indices.add(item_idx)
+                            else:
+                                set_status(_tr(lang, "Přepisuji + SHA-256 (v6)", "Rewriting + SHA-256 (v6)"), clean_path, stats)
+                                try:
+                                    after_mb, sha_hex, rec_warn = refresh_single_file_replace(
+                                        win_path,
+                                        file_size,
+                                        attrs,
+                                        buf,
+                                        block_size,
+                                        self._stop_event,
+                                        self._pause_event,
+                                        use_backup_semantics=use_backup_semantics,
+                                        progress_cb=apply_file_cb,
+                                        lang=lang,
+                                    )
+                                    stats["refreshed_files"] += 1
+                                    stats["replaced_files"] += 1
+                                    stats["refreshed_bytes"] += file_size
+                                    bytes_since_cooldown += file_size
+                                    did_write = True
+                                    if use_dry_queue:
+                                        done_dry_indices.add(item_idx)
+                                    if rec_warn:
+                                        stats["recovered_replace_warnings"] += 1
+
+                                    new_st = os.lstat(win_path)
+                                    log_rec: Dict[str, Any] = {
+                                        "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+                                        "status": "refreshed",
+                                        "engine": "replace_v6",
+                                        "path": clean_path,
+                                        "size": file_size,
+                                        "mtime_ns": new_st.st_mtime_ns,
+                                        "before_avg": round(avg_mb, 1) if avg_mb is not None else None,
+                                        "before_p5": round(p5_mb, 1) if p5_mb is not None else None,
+                                        "after_avg": round(after_mb, 1),
+                                        "sha256": sha_hex,
+                                        "sha_verified": True,
+                                        "sha_status": "ok",
+                                    }
+                                    if rec_warn:
+                                        log_rec["warning"] = rec_warn
+                                    if trig_short:
+                                        log_rec["trigger"] = trig_short
+                                    write_jsonl_record(log_rec)
+
+                                    v6_csv_status = "refreshed_recovered" if rec_warn else "refreshed"
+                                    eng_label = "v6 Replace (recovery)" if rec_warn else "v6 Replace"
+                                    if cur_pt_id is not None:
+                                        self._patch_graph_point(cur_pt_id, {
+                                            "after_avg": after_mb,
+                                            "status": "refreshed",
+                                            "engine": eng_label,
+                                        })
+                                        write_csv_row(
+                                            cur_pt_id, cum_gib, size_mib,
+                                            avg_mb, p5_mb, after_mb, v6_csv_status, "v6 Replace", clean_path,
+                                        )
+                                    else:
+                                        pid = alloc_pt_id()
+                                        self._add_graph_point({
+                                            "id": pid,
+                                            "path": clean_path,
+                                            "size_mib": size_mib,
+                                            "cum_gib": cum_gib,
+                                            "avg": None,
+                                            "p5": None,
+                                            "after_avg": after_mb,
+                                            "status": "refreshed",
+                                            "engine": eng_label,
+                                        })
+                                        write_csv_row(
+                                            pid, cum_gib, size_mib,
+                                            None, None, after_mb, v6_csv_status, "v6 Replace", clean_path,
+                                        )
+                                    file_csv_written = True
+
+                                    before_str = f"{avg_mb:5.0f}" if avg_mb is not None else " Full"
+                                    if rec_warn:
+                                        emit(
+                                            _tr(
+                                                lang,
+                                                f"[VAROVÁNÍ OBNOVY v6{trig_suffix}] {before_str} -> {after_mb:5.0f} MB/s "
+                                                f"| {size_mib:7.1f} MiB | {rec_warn} | {clean_path}\n",
+                                                f"[REFRESH WARNING v6{trig_suffix}] {before_str} -> {after_mb:5.0f} MB/s "
+                                                f"| {size_mib:7.1f} MiB | {rec_warn} | {clean_path}\n",
+                                            ),
+                                            "warn",
+                                        )
+                                    else:
+                                        emit(
+                                            _tr(
+                                                lang,
+                                                f"[OBNOVENO v6{trig_suffix}] {before_str} -> {after_mb:5.0f} MB/s "
+                                                f"| {size_mib:7.1f} MiB | {clean_path}\n",
+                                                f"[REFRESHED v6{trig_suffix}] {before_str} -> {after_mb:5.0f} MB/s "
+                                                f"| {size_mib:7.1f} MiB | {clean_path}\n",
+                                            ),
+                                            "ok",
+                                        )
+                                except (OSError, RuntimeError) as e:
+                                    can_fallback = (
+                                        method == "hybrid"
+                                        and vol_ctx is not None
+                                        and (
+                                            getattr(e, "winerror", None)
+                                            in (
+                                                ERROR_ACCESS_DENIED,
+                                                ERROR_SHARING_VIOLATION,
+                                                ERROR_LOCK_VIOLATION,
+                                                ERROR_INVALID_NAME,
+                                                ERROR_FILENAME_EXCED_RANGE,
+                                            )
+                                            or isinstance(e, InsufficientSpaceError)
+                                            or "Nedostatek volného místa" in str(e)
+                                            or "Insufficient free space" in str(e)
+                                        )
+                                    )
+                                    if can_fallback:
+                                        did_write = execute_ntfs_move(
+                                            win_path, clean_path, file_size, mtime_ns, avg_mb, p5_mb, cur_pt_id, cum_gib,
+                                            progress_cb=apply_file_cb,
+                                        )
+                                        if use_dry_queue and stats["errors"] == errors_before_apply:
+                                            done_dry_indices.add(item_idx)
+                                    else:
+                                        raise
+
+                            if did_write and bytes_since_cooldown >= COOLDOWN_BYTES:
+                                emit(
+                                    _tr(
+                                        lang,
+                                        f"[PAUZA SLC] Zapsáno/přesunuto {bytes_since_cooldown / (1024**3):.1f} GiB "
+                                        f"- {COOLDOWN_SECONDS}s pauza pro SLC cache a chlazení...\n",
+                                        f"[SLC PAUSE] Written/moved {bytes_since_cooldown / (1024**3):.1f} GiB "
+                                        f"- {COOLDOWN_SECONDS}s pause for SLC cache and cooling...\n",
+                                    ),
+                                    "warn",
+                                )
+                                slc_start = time.perf_counter()
+                                with self._lock:
+                                    slc_prev_paused = self._paused_accum_s
+                                    self._progress["cur_file_pct"] = None
+                                    self._progress["cur_phase"] = _tr(lang, "SLC pauza", "SLC pause")
+                                slc_lbl = _tr(lang, f"SLC / teplotní pauza ({COOLDOWN_SECONDS} s)...", f"SLC / thermal pause ({COOLDOWN_SECONDS} s)...") if thermal_guard else _tr(lang, f"SLC pauza ({COOLDOWN_SECONDS} s)...", f"SLC pause ({COOLDOWN_SECONDS} s)...")
+                                set_status(slc_lbl, clean_path, stats)
+                                try:
+                                    for _ in range(COOLDOWN_SECONDS * 10):
+                                        check_pause_and_stop(self._stop_event, self._pause_event)
+                                        time.sleep(0.1)
+                                finally:
+                                    with self._lock:
+                                        up_slc = max(0.0, self._paused_accum_s - slc_prev_paused)
+                                        self._paused_accum_s += max(0.0, (time.perf_counter() - slc_start) - up_slc)
+                                check_thermal_guard(clean_path, force_now=True)
+                                bytes_since_cooldown = 0
+                            item_accounted = True
+
+                        except StopRequested:
+                            item_accounted = False
+                            raise
+                        except SourceModifiedError as e:
+                            stats["modified_skipped"] += 1
+                            if use_dry_queue:
+                                done_dry_indices.add(item_idx)
+                            if not file_csv_written:
+                                row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
+                                write_csv_row(
+                                    row_id, cum_gib, size_mib,
+                                    avg_mb, p5_mb, None, "skipped_modified", "v6 Replace", clean_path,
+                                )
+                            emit(_tr(lang, f"[ZMĚNĚNO OS - PŘESKOČENO] {clean_path} ({e})\n", f"[MODIFIED BY OS - SKIPPED] {clean_path} ({e})\n"), "warn")
+                        except ImmovableFileError as e:
+                            stats["immovable_skipped"] += 1
+                            if use_dry_queue:
+                                done_dry_indices.add(item_idx)
+                            if not file_csv_written:
+                                row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
+                                write_csv_row(
+                                    row_id, cum_gib, size_mib,
+                                    avg_mb, p5_mb, None, "skipped_immovable", "NTFS Move", clean_path,
+                                )
+                            emit(_tr(lang, f"[NEPŘESUNUTELNÉ] {clean_path} ({e})\n", f"[IMMOVABLE] {clean_path} ({e})\n"), "warn")
+                        except OSError as e:
+                            stats["errors"] += 1
+                            if cur_pt_id is not None:
+                                self._patch_graph_point(cur_pt_id, {"status": "error", "engine": _tr(lang, "Chyba obnovy", "Refresh error")})
+                            if not file_csv_written:
+                                row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
+                                write_csv_row(
+                                    row_id, cum_gib, size_mib,
+                                    avg_mb, p5_mb, None, "error_refresh", "", clean_path,
+                                )
+                            emit(_tr(lang, f"[CHYBA OBNOVY] {clean_path} ({e})\n", f"[REFRESH ERROR] {clean_path} ({e})\n"), "err")
+                        except RuntimeError as e:
+                            stats["errors"] += 1
+                            if cur_pt_id is not None:
+                                self._patch_graph_point(cur_pt_id, {"status": "error", "engine": _tr(lang, "Chyba obnovy", "Refresh error")})
+                            if not file_csv_written:
+                                row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
+                                write_csv_row(
+                                    row_id, cum_gib, size_mib,
+                                    avg_mb, p5_mb, None, "error_refresh", "", clean_path,
+                                )
+                            emit(f"[ZASTAVENO/CHYBA] {clean_path} ({e})\n", "err")
+                        finally:
+                            if not self._stop_event.is_set() or item_accounted:
+                                prog_done_bytes += file_size
+                                prog_files_done += 1
+                            update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+
+                except StopRequested:
+                    stopped_by_user = True
+                    emit(_tr(lang, "\n[ZASTAVENO UŽIVATELEM] Bezpečné ukončení (data jsou konzistentní).\n", "\n[STOPPED BY USER] Safe shutdown (data is consistent).\n"), "warn")
+
+            emit("\n" + "=" * 86 + "\n", "header")
+            if use_dry_queue:
+                rem_preview = len(dry_snapshot) - len(done_dry_indices)
+                emit(_tr(lang, f"Zdroj fronty DRY-RUN:  {len(dry_snapshot)} položek (zbývá ve frontě: {max(0, rem_preview)})\n", f"DRY-RUN queue source:  {len(dry_snapshot)} items (remaining in queue: {max(0, rem_preview)})\n"), "info")
+            else:
+                emit(_tr(lang, f"Proskenováno:          {stats['scanned_files']} souborů ({stats['scanned_bytes'] / (1024**3):.2f} GiB)\n", f"Scanned:               {stats['scanned_files']} files ({stats['scanned_bytes'] / (1024**3):.2f} GiB)\n"), "info")
+            if not full_refresh and not use_dry_queue:
+                emit(
+                    _tr(
+                        lang,
+                        f"Odfiltrovaný jitter:   {stats['jitter_files']} souborů "
+                        f"({stats['jitter_bytes'] / (1024**3):.2f} GiB ušetřeno TBW)\n",
+                        f"Filtered jitter:       {stats['jitter_files']} files "
+                        f"({stats['jitter_bytes'] / (1024**3):.2f} GiB TBW saved)\n",
+                    ),
+                    "info",
+                )
+            emit(_tr(lang, f"Cílové (studené/Full): {stats['cold_files']} souborů ({stats['cold_bytes'] / (1024**3):.2f} GiB)\n", f"Target (cold/Full):    {stats['cold_files']} files ({stats['cold_bytes'] / (1024**3):.2f} GiB)\n"), "cold")
+            if apply_mode:
+                emit(
+                    _tr(
+                        lang,
+                        f"Úspěšně obnoveno:      {stats['refreshed_files']} souborů ({stats['refreshed_bytes'] / (1024**3):.2f} GiB) "
+                        f"[v6 Replace: {stats['replaced_files']}, NTFS Move: {stats['moved_files']}]\n",
+                        f"Refreshed ok:          {stats['refreshed_files']} files ({stats['refreshed_bytes'] / (1024**3):.2f} GiB) "
+                        f"[v6 Replace: {stats['replaced_files']}, NTFS Move: {stats['moved_files']}]\n",
+                    ),
+                    "ok",
+                )
+                if stats["moved_unverified"]:
+                    emit(_tr(lang, f"NTFS Move bez SHA:     {stats['moved_unverified']} souborů\n", f"NTFS Move (no SHA):    {stats['moved_unverified']} files\n"), "warn")
+                if stats["partial_moves"]:
+                    emit(_tr(lang, f"Částečné NTFS Move:    {stats['partial_moves']} přerušených přesunů\n", f"Partial NTFS Moves:    {stats['partial_moves']} interrupted moves\n"), "warn")
+                if stats["recovered_replace_warnings"]:
+                    emit(_tr(lang, f"Recovery ReplaceFileW: {stats['recovered_replace_warnings']} souborů (zkontroluj ACL/ADS/~RF*.tmp)\n", f"ReplaceFileW recovery: {stats['recovered_replace_warnings']} files (check ACL/ADS/~RF*.tmp)\n"), "warn")
+                if stats["modified_skipped"]:
+                    emit(_tr(lang, f"Změněno za běhu:       {stats['modified_skipped']} souborů bezpečně přeskočeno\n", f"Modified mid-run:      {stats['modified_skipped']} files safely skipped\n"), "warn")
+                if stats["skipped_missing"]:
+                    emit(_tr(lang, f"Chybějící soubory:     {stats['skipped_missing']} souborů od DRY-RUN zmizelo\n", f"Missing files:         {stats['skipped_missing']} files gone since DRY-RUN\n"), "warn")
+                if stats["skipped_avg_only"]:
+                    emit(_tr(lang, f"Přeskočeno (avg-only): {stats['skipped_avg_only']} souborů s avg nad prahem\n", f"Skipped (avg-only):    {stats['skipped_avg_only']} files with avg above threshold\n"), "info")
+                if stats["resident_skipped"]:
+                    emit(_tr(lang, f"Residentní v $MFT:     {stats['resident_skipped']} malých souborů\n", f"Resident in $MFT:      {stats['resident_skipped']} tiny files\n"), "info")
+                if stats["immovable_skipped"]:
+                    emit(_tr(lang, f"Nepřesunutelné jádrem: {stats['immovable_skipped']} souborů (zamčeno OS)\n", f"Immovable by kernel:   {stats['immovable_skipped']} files (locked by OS)\n"), "warn")
+                if stats["tbw_skipped"]:
+                    emit(_tr(lang, f"Přeskočeno (zbýv. TBW):{stats['tbw_skipped']} souborů\n", f"Skipped (rem. TBW):    {stats['tbw_skipped']} files\n"), "warn")
+                if stats["tbw_oversized_skipped"]:
+                    emit(_tr(lang, f"Přeskočeno (nad limit):{stats['tbw_oversized_skipped']} souborů > {cfg['max_write_gb']:.1f} GiB\n", f"Skipped (over limit):  {stats['tbw_oversized_skipped']} files > {cfg['max_write_gb']:.1f} GiB\n"), "warn")
+                if stats["log_skipped"]:
+                    emit(_tr(lang, f"Přeskočeno z logu:     {stats['log_skipped']} souborů\n", f"Skipped from log:      {stats['log_skipped']} files\n"), "info")
+                if stats["cloud_apply_skipped"]:
+                    emit(_tr(lang, f"Cloud-sync (bez zp):   {stats['cloud_apply_skipped']} souborů\n", f"Cloud-sync (no write): {stats['cloud_apply_skipped']} files\n"), "warn")
+            elif not full_refresh:
+                if dry_candidates:
+                    q_gib = sum(int(c["size"]) for c in dry_candidates) / (1024 ** 3)
+                    tag_stop = _tr(lang, " (z přerušeného DRY-RUN)", " (from incomplete DRY-RUN)") if stopped_by_user else ""
+                    emit(
+                        _tr(
+                            lang,
+                            f"Fronta pro APPLY:      Uloženo {len(dry_candidates)} studených souborů "
+                            f"({q_gib:.2f} GiB){tag_stop} — při APPLY nebude nutné znovu skenovat disk.\n",
+                            f"Queue for APPLY:       Saved {len(dry_candidates)} cold files "
+                            f"({q_gib:.2f} GiB){tag_stop} — APPLY will not need to re-scan the drive.\n",
+                        ),
+                        "ok",
+                    )
+                else:
+                    emit(_tr(lang, "Fronta pro APPLY:      0 studených souborů (fronta vyčištěna).\n", "Queue for APPLY:       0 cold files (queue cleared).\n"), "info")
+            if stats["hardlink_dedup"]:
+                emit(_tr(lang, f"Deduplikace hardlinků: {stats['hardlink_dedup']} odkazů přeskočeno\n", f"Hardlink dedup:        {stats['hardlink_dedup']} links skipped\n"), "info")
+            if stats["locked_read_skipped"]:
+                emit(_tr(lang, f"Zamčeno pro měření:    {stats['locked_read_skipped']} souborů\n", f"Locked for reading:    {stats['locked_read_skipped']} files\n"), "warn")
+            emit(_tr(lang, f"Cloud-only přeskočeno: {stats['cloud_skipped']} položek (bez stahování)\n", f"Cloud-only skipped:    {stats['cloud_skipped']} items (no download)\n"), "info")
+            emit(_tr(lang, f"Chyby:                 {stats['errors']}\n", f"Errors:                {stats['errors']}\n"), "err" if stats["errors"] else "info")
+            if tbw_limit_reached:
+                emit(_tr(lang, "Poznámka:              Byl dosažen nastavený TBW limit (dalším spuštěním navážeš).\n", "Note:                  TBW limit reached (next run will resume).\n"), "warn")
+            if stats["tbw_oversized_skipped"]:
+                emit(_tr(lang, "Poznámka:              Některé soubory jsou větší než celý nastavený TBW limit.\n", "Note:                  Some files exceed the entire TBW limit.\n"), "warn")
+
+            if slowest_heap:
+                top_slowest = sorted((item[3] for item in slowest_heap), key=lambda r: (r["p5"], r["avg"]))
+                emit(_tr(lang, "\n15 nejpomalejších změřených souborů (dle P5):\n", "\n15 slowest measured files (by P5):\n"), "header")
+                for rec in top_slowest:
+                    emit(
+                        f"  P5 {rec['p5']:6.0f} | avg {rec['avg']:6.0f} MB/s | "
+                        f"{rec['size_mib']:8.1f} MiB | {rec['path']}\n",
+                        "info",
+                    )
+
+            final_msg = _tr(lang, "Běh zastaven uživatelem." if stopped_by_user else "Hotovo.", "Run stopped by user." if stopped_by_user else "Done.")
+            if not stopped_by_user and not tbw_limit_reached and not root_blocked_onedrive:
+                if prog_mode in ("exact", "approx"):
+                    update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase=_tr(lang, "Dokončeno", "Done"), force_pct=100.0)
+                else:
+                    prog_mode = "done"
+                    update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase=_tr(lang, "Dokončeno", "Done"), force_pct=100.0)
+            else:
+                update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
+
+            launch_auto_trim_drive = None
+            if (
+                auto_trim
+                and apply_mode
+                and not stopped_by_user
+                and not self._closing
+                and stats["refreshed_files"] > 0
+            ):
+                if target_drive_letter and self._admin_mode:
+                    launch_auto_trim_drive = target_drive_letter
+                    emit(_tr(lang, f"[AUTO-TRIM] Po dokončení APPLY automaticky spouštím defrag {target_drive_letter} /L...\n", f"[AUTO-TRIM] Automatically running defrag {target_drive_letter} /L after APPLY...\n"), "header")
+                elif not self._admin_mode:
+                    emit(_tr(lang, "[AUTO-TRIM] Vyžaduje spuštění jako Správce — přeskočeno.\n", "[AUTO-TRIM] Requires Administrator privileges — skipped.\n"), "warn")
+                else:
+                    emit(_tr(lang, "[AUTO-TRIM] Cíl není lokální oddíl — přeskočeno.\n", "[AUTO-TRIM] Target is not a local volume — skipped.\n"), "warn")
+
+        except Exception as e:
+            emit(_tr(lang, f"\n[NEOČEKÁVANÁ CHYBA] {e}\n", f"\n[UNEXPECTED ERROR] {e}\n"), "err")
+            final_msg = _tr(lang, f"Chyba: {e}", f"Error: {e}")
+            launch_auto_trim_drive = None
+        finally:
+            if log_file is not None:
+                try:
+                    log_file.flush()
+                    log_file.close()
+                except OSError:
+                    pass
+            with self._csv_lock:
+                self._active_csv_file = None
+                if csv_file is not None:
+                    try:
+                        csv_file.flush()
+                        csv_file.close()
+                    except OSError:
+                        pass
+            if vol_ctx is not None:
+                vol_ctx.close()
+            if self._closing:
+                self._cleanup_temp()
+            with self._lock:
+                if use_dry_queue and dry_queue_started:
+                    remaining = [
+                        cand for idx, cand in enumerate(dry_all_snapshot)
+                        if idx not in done_dry_indices
+                    ]
+                    if remaining and dry_meta_in is not None:
+                        updated_meta = dict(dry_meta_in)
+                        updated_meta["count"] = len(remaining)
+                        updated_meta["total_bytes"] = sum(int(c.get("size", 0)) for c in remaining)
+                        updated_meta["stopped"] = bool(stopped_by_user or tbw_limit_reached or dry_meta_in.get("stopped"))
+                        self._last_dry_candidates = remaining
+                        self._last_dry_meta = updated_meta
+                    else:
+                        self._last_dry_candidates = []
+                        self._last_dry_meta = None
+                    self._save_dry_queue_locked()
+                    self._dry_queue_ver += 1
+                elif not apply_mode and not full_refresh:
+                    if dry_candidates:
+                        self._last_dry_candidates = dry_candidates
+                        self._last_dry_meta = {
+                            "target": target_path,
+                            "threshold": threshold,
+                            "min_size_mb": cfg["min_size_mb"],
+                            "method": method,
+                            "include_system": include_system,
+                            "skip_onedrive": skip_onedrive,
+                            "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+                            "stopped": bool(stopped_by_user),
+                            "count": len(dry_candidates),
+                            "total_bytes": sum(int(c.get("size", 0)) for c in dry_candidates),
+                        }
+                    else:
+                        self._last_dry_candidates = []
+                        self._last_dry_meta = None
+                    self._save_dry_queue_locked()
+                    self._dry_queue_ver += 1
+
+            if launch_auto_trim_drive and not self._closing:
+                with self._lock:
+                    self._stats = dict(stats)
+                    self._running = True
+                    self._job_kind = "trim"
+                    self._status = _tr(lang, f"Auto-TRIM na {launch_auto_trim_drive}...", f"Auto-TRIM on {launch_auto_trim_drive}...")
+                    self._current_file = f"defrag {launch_auto_trim_drive} /L /U /V"
+                    prev_tbw_used = self._progress.get("tbw_used_bytes", 0)
+                    prev_tbw_lim = self._progress.get("tbw_limit_bytes", 0)
+                    prev_done = self._progress.get("done_bytes", 0)
+                    self._progress = self._empty_progress()
+                    self._progress["mode"] = "indeterminate"
+                    self._progress["apply_mode"] = True
+                    self._progress["done_bytes"] = prev_done
+                    self._progress["tbw_used_bytes"] = prev_tbw_used
+                    self._progress["tbw_limit_bytes"] = prev_tbw_lim
+                    self._progress["cur_phase"] = "Auto-TRIM"
+                self._pause_event.clear()
+                t_trim = threading.Thread(target=self._worker_trim, args=(launch_auto_trim_drive,), daemon=True)
+                self._worker_thread = t_trim
+                t_trim.start()
+            else:
+                set_prevent_sleep(False)
+                self._release_active_disk_mutex()
+                with self._lock:
+                    self._running = False
+                    self._job_kind = ""
+                    self._status = final_msg
+                    self._current_file = ""
+                    self._stats = dict(stats)
+                    self._pause_started_at = None
+                    self._paused_accum_s = 0.0
+                    if self._progress.get("mode") == "indeterminate":
+                        self._progress["mode"] = "done"
+                    self._progress["cur_file_pct"] = None
+                    self._progress["eta_s"] = None
+                self._pause_event.clear()
+
+
+# ======================================================================================
+# Moderní Windows 11 Fluent WebView2 rozhraní (Dark / Light režim, 100 % offline)
+# ======================================================================================
+
+HTML_UI = r"""<!DOCTYPE html>
+<html lang="cs" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SSD Gentle Refresh v9.13</title>
+<style>
+  :root {
+    --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --accent: #38bdf8;
+    --accent-strong: #0ea5e9;
+    --accent-soft: rgba(56, 189, 248, 0.14);
+    --green: #34d399;
+    --green-soft: rgba(52, 211, 153, 0.14);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.15);
+    --red: #f87171;
+    --red-strong: #ef4444;
+    --red-soft: rgba(248, 113, 113, 0.16);
+    --purple: #c084fc;
+    --transition: 160ms cubic-bezier(.2,.8,.2,1);
+  }
+
+  html[data-theme="dark"] {
+    --bg: #0c111b;
+    --bg-grad: radial-gradient(circle at 12% 0%, rgba(56,189,248,0.10), transparent 42%),
+               radial-gradient(circle at 92% 100%, rgba(52,211,153,0.07), transparent 40%),
+               #0c111b;
+    --surface: #131a27;
+    --surface-2: #182132;
+    --surface-hover: #1f2a40;
+    --border: rgba(148, 163, 184, 0.14);
+    --border-strong: rgba(148, 163, 184, 0.25);
+    --text: #e6ecf5;
+    --text-muted: #93a2b8;
+    --text-dim: #66758c;
+    --console-bg: #090d14;
+    --plot-bg: #0e1420;
+    --grid: #1e293b;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+    --modal-bg: rgba(4, 7, 13, 0.72);
+    --input-bg: #0f1623;
+  }
+
+  html[data-theme="light"] {
+    --bg: #f3f6fb;
+    --bg-grad: radial-gradient(circle at 10% 0%, rgba(14,165,233,0.09), transparent 45%),
+               radial-gradient(circle at 90% 100%, rgba(16,185,129,0.07), transparent 42%),
+               #f3f6fb;
+    --surface: #ffffff;
+    --surface-2: #f4f7fc;
+    --surface-hover: #e9eff8;
+    --border: rgba(15, 23, 42, 0.10);
+    --border-strong: rgba(15, 23, 42, 0.18);
+    --text: #141923;
+    --text-muted: #526074;
+    --text-dim: #7b889c;
+    --console-bg: #f8fafd;
+    --plot-bg: #fafcff;
+    --grid: #e3e9f2;
+    --shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+    --modal-bg: rgba(15, 23, 42, 0.35);
+    --input-bg: #ffffff;
+    --accent: #0284c7;
+    --accent-strong: #0369a1;
+    --accent-soft: rgba(2, 132, 199, 0.10);
+    --green: #059669;
+    --green-soft: rgba(5, 150, 105, 0.11);
+    --amber: #d97706;
+    --amber-soft: rgba(217, 119, 6, 0.12);
+    --red: #dc2626;
+    --red-strong: #dc2626;
+    --red-soft: rgba(220, 38, 38, 0.10);
+    --purple: #7c3aed;
+  }
+
+  * { box-sizing: border-box; }
+  html.theme-switching *, html.theme-switching *::before, html.theme-switching *::after { transition: none !important; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    font-family: var(--font-ui); font-size: 13px; color: var(--text);
+    background: var(--bg-grad);
+    user-select: none;
+  }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
+
+  .app {
+    display: flex; flex-direction: column; height: 100vh; padding: 7px 11px; gap: 6px;
+  }
+
+  /* Header */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 5px 12px; border-radius: var(--radius-md);
+    background: var(--surface); border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+  }
+  .brand { display: flex; align-items: center; gap: 11px; }
+  .brand-mark {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, #0ea5e9, #10b981);
+    display: grid; place-items: center; color: #fff; font-weight: 700;
+    box-shadow: 0 4px 14px rgba(14, 165, 233, 0.35);
+    flex-shrink: 0;
+  }
+  .brand-title { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.15; }
+  .brand-sub { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-muted);
+  }
+  .badge.ok { color: var(--green); background: var(--green-soft); border-color: rgba(52,211,153,0.28); }
+  .badge.warn { color: var(--amber); background: var(--amber-soft); border-color: rgba(251,191,36,0.32); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 7px 13px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong); background: var(--surface-2);
+    color: var(--text); font-family: inherit; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; transition: all var(--transition); white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--accent); }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-sm { padding: 5px 10px; font-size: 11.5px; }
+  .btn-primary {
+    background: linear-gradient(135deg, #0284c7, #0ea5e9);
+    color: #fff; border-color: transparent;
+    box-shadow: 0 4px 14px rgba(14, 165, 233, 0.28);
+  }
+  .btn-primary:hover:not(:disabled) { filter: brightness(1.08); background: linear-gradient(135deg, #0284c7, #38bdf8); border-color: transparent; }
+  .btn-danger { color: var(--red); border-color: rgba(248,113,113,0.32); background: var(--red-soft); }
+  .btn-danger:hover:not(:disabled) { background: rgba(248,113,113,0.25); border-color: var(--red); }
+  .btn-accent { color: var(--accent); border-color: rgba(56,189,248,0.32); background: var(--accent-soft); }
+  .btn-icon { width: 34px; height: 32px; padding: 0; }
+  .lang-switch {
+    display: inline-flex; align-items: center; padding: 2px; gap: 2px;
+    border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+    background: var(--surface-2); height: 32px;
+  }
+  .lang-btn {
+    border: none; background: transparent; color: var(--text-muted);
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    padding: 0 7px; height: 26px; border-radius: 5px; cursor: pointer;
+    line-height: 1; transition: background var(--transition), color var(--transition);
+  }
+  .lang-btn:hover { color: var(--text); }
+  .lang-btn.active { background: var(--accent-soft); color: var(--accent); }
+  body.ui-ez .adv-only { display: none !important; }
+  .ez-only { display: none; }
+  body.ui-ez .ez-only { display: block; }
+  body.ui-ez .num-grid { grid-template-columns: 1fr; }
+  .ez-summary-box {
+    padding: 8px 10px; border-radius: var(--radius-sm);
+    background: var(--surface-2); border: 1px solid var(--border);
+    font-size: 10.5px; line-height: 1.42; color: var(--text-muted);
+  }
+  .ez-summary-title {
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+    color: var(--green); margin-bottom: 4px;
+  }
+  .ez-summary-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .ez-pill {
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 600;
+    padding: 1.5px 6px; border-radius: 99px;
+    background: var(--green-soft); color: var(--green); border: 1px solid rgba(52,211,153,0.25);
+  }
+  .drive-tip {
+    position: fixed; z-index: 9999; pointer-events: none; display: none;
+    min-width: 260px; max-width: 360px; padding: 10px 12px;
+    border-radius: var(--radius-md); background: var(--surface);
+    border: 1px solid var(--border-strong); box-shadow: 0 14px 36px rgba(0,0,0,0.42);
+    font-size: 11px; color: var(--text); line-height: 1.38;
+  }
+  .drive-tip.open { display: block; }
+  .dt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .dt-title { font-weight: 700; font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dt-grid { display: grid; grid-template-columns: auto 1fr; gap: 2.5px 12px; font-size: 10.5px; }
+  .dt-k { color: var(--text-dim); white-space: nowrap; }
+  .dt-v { color: var(--text); font-family: var(--font-mono); text-align: right; white-space: nowrap; }
+  .dt-v.good { color: var(--green); font-weight: 700; }
+  .dt-v.warn { color: var(--amber); font-weight: 700; }
+  .dt-v.bad { color: var(--red); font-weight: 700; }
+  .dt-sep { height: 1px; background: var(--border); margin: 6px 0; }
+  .dt-sec { font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); margin-bottom: 3px; }
+  .dt-warn { margin-top: 5px; padding: 3px 6px; border-radius: 6px; background: var(--red-soft); color: var(--red); font-size: 10px; font-weight: 700; }
+
+  /* Drive strip */
+  .drives-strip {
+    display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; flex-shrink: 0;
+  }
+  .drive-card {
+    flex: 1 0 235px; max-width: 380px;
+    padding: 5px 10px; border-radius: var(--radius-md);
+    background: var(--surface); border: 1px solid var(--border);
+    cursor: pointer; transition: all var(--transition);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .drive-card:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+  .drive-card.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent) inset, 0 6px 18px rgba(14,165,233,0.14);
+  }
+  .drive-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .drive-letter { font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; min-width: 0; }
+  .drive-tag {
+    font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 99px;
+    background: var(--accent-soft); color: var(--accent); letter-spacing: 0.02em; white-space: nowrap;
+  }
+  .drive-tag.bus { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
+  .drive-tag.fmt4kn { background: rgba(167,139,250,0.16); color: var(--purple); }
+  .drive-tag.fmt512 { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
+  .drive-tag.gen5 { background: var(--accent-soft); color: var(--accent); }
+  .drive-tag.gen4 { background: var(--green-soft); color: var(--green); }
+  .drive-tag.gen3 { background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
+  .drive-tag.hdd { background: var(--amber-soft); color: var(--amber); border: 1px solid rgba(251,191,36,0.35); }
+  .drive-tag.warn { background: var(--amber-soft); color: var(--amber); }
+  .drive-temp-wrap { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .drive-temp-sub { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-dim); }
+  .drive-temp {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    padding: 2px 7px; border-radius: 99px; background: var(--surface-2); color: var(--text-muted); white-space: nowrap;
+  }
+  .drive-temp.cool { color: var(--green); background: var(--green-soft); }
+  .drive-temp.warm { color: var(--amber); background: var(--amber-soft); }
+  .drive-temp.hot { color: var(--red); background: var(--red-soft); }
+  .drive-model { font-size: 10.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .drive-model-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .drive-model-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .drive-health {
+    display: inline-flex; align-items: center; gap: 3px;
+    font-family: var(--font-mono); font-size: 9.6px; font-weight: 700;
+    padding: 0.5px 5px; border-radius: 99px; line-height: 1.35;
+    background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border);
+  }
+  .drive-health svg { width: 9px; height: 9px; flex-shrink: 0; }
+  .drive-health.good { color: var(--green); background: var(--green-soft); border-color: rgba(52,211,153,0.28); }
+  .drive-health.warn { color: var(--amber); background: var(--amber-soft); border-color: rgba(251,191,36,0.34); }
+  .drive-health.bad { color: var(--red); background: var(--red-soft); border-color: rgba(248,113,113,0.38); }
+  .drive-phys { color: var(--text-dim); font-family: var(--font-mono); font-size: 9.8px; flex-shrink: 0; }
+  .bar { height: 5px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+  .bar > span { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--green)); transition: width 300ms ease; }
+  .drive-cap { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-dim); font-family: var(--font-mono); }
+
+  /* Main layout */
+  .workspace {
+    flex: 1; min-height: 0; display: grid; grid-template-columns: 348px 1fr; gap: 10px;
+  }
+  .panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-md); box-shadow: var(--shadow);
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  }
+
+  /* Left Config Sidebar */
+  .sidebar-scroll {
+    flex: 1; overflow-y: auto; padding: 5px 10px; display: flex; flex-direction: column; gap: 3.5px;
+  }
+  .mini-link {
+    background: none; border: none; padding: 0; color: var(--accent); font: inherit;
+    font-size: 9.5px; font-weight: 700; cursor: pointer; text-decoration: underline;
+  }
+  .mini-link:hover:not(:disabled) { filter: brightness(1.18); }
+  .mini-link:disabled { opacity: 0.45; cursor: not-allowed; }
+  .inline-temp {
+    width: 44px; padding: 1px 4px; border-radius: 5px;
+    border: 1px solid var(--border-strong); background: var(--input-bg);
+    color: var(--text); font-family: var(--font-mono); font-size: 10.5px; text-align: center;
+  }
+  .toggle-row.thermal-off .inline-temp { opacity: 0.45; }
+  .prof-bar { display: flex; gap: 4px; align-items: center; margin-top: 3px; }
+  .prof-bar .select { padding: 2px 6px; font-size: 11px; }
+  .prof-mini-btn {
+    padding: 2px 6px; border-radius: 5px; border: 1px solid var(--border-strong);
+    background: var(--surface-2); color: var(--text-muted); font-size: 10.5px; font-weight: 700;
+    cursor: pointer; white-space: nowrap;
+  }
+  .prof-mini-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
+  .prof-mini-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .compare-line {
+    display: none; padding: 4px 12px; background: rgba(167,139,250,0.12);
+    border-bottom: 1px solid var(--border); font-family: var(--font-mono); font-size: 10.5px;
+    color: var(--purple); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0;
+  }
+  .compare-line.visible { display: block; }
+  .queue-link { color: var(--text); cursor: pointer; }
+  .queue-link:hover { color: var(--accent); text-decoration: underline; }
+  .sec-title {
+    font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--text-dim); margin-bottom: 2px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .row-inline { display: flex; gap: 6px; align-items: center; }
+  .input, .select {
+    width: 100%; padding: 4px 8px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong); background: var(--input-bg);
+    color: var(--text); font-family: inherit; font-size: 12px;
+    outline: none; transition: border-color var(--transition);
+  }
+  .input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .input:disabled, .select:disabled { opacity: 0.5; }
+  .input-mono { font-family: var(--font-mono); }
+
+  /* Segmented control */
+  .segmented {
+    display: grid; grid-template-columns: 1fr 1fr; padding: 2px;
+    border-radius: var(--radius-sm); background: var(--input-bg);
+    border: 1px solid var(--border);
+  }
+  .seg-btn {
+    border: none; background: transparent; color: var(--text-muted);
+    padding: 4px 7px; border-radius: 6px; font-family: inherit; font-size: 11.5px; font-weight: 600;
+    cursor: pointer; transition: none;
+  }
+  .seg-btn.active { background: var(--accent-soft); color: var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+  .seg-btn.apply.active { background: var(--amber-soft); color: var(--amber); }
+  .seg-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* DRY-RUN queue card */
+  .queue-card {
+    display: none; align-items: center; justify-content: space-between; gap: 5px;
+    margin-top: 4px; padding: 3px 6px; border-radius: var(--radius-sm);
+    background: var(--amber-soft); border: 1px solid rgba(251,191,36,0.34);
+  }
+  .queue-card.visible { display: flex; }
+  .queue-card.armed { border-color: var(--amber); box-shadow: 0 0 0 1px rgba(251,191,36,0.25) inset; }
+  .queue-main { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; cursor: pointer; }
+  .queue-main input { accent-color: var(--amber); cursor: pointer; flex-shrink: 0; margin: 0; }
+  .queue-info { min-width: 0; flex: 1; line-height: 1.18; }
+  .queue-title { font-size: 10.5px; font-weight: 700; color: var(--amber); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .queue-sub { font-size: 9.5px; color: var(--text-muted); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .queue-clear {
+    width: 20px; height: 20px; border-radius: 5px; border: 1px solid transparent;
+    background: transparent; color: var(--text-muted); font-size: 13px; line-height: 1;
+    cursor: pointer; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .queue-clear:hover:not(:disabled) { background: var(--red-soft); color: var(--red); border-color: rgba(248,113,113,0.35); }
+  .queue-clear:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Presets */
+  .preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .preset-chip {
+    padding: 4px 4px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text-muted);
+    font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
+    transition: all var(--transition); text-align: center;
+  }
+  .preset-chip:hover:not(:disabled) { border-color: var(--accent); color: var(--text); background: var(--surface-hover); }
+  .preset-chip:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* Numeric grid */
+  .num-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 7px; }
+  .field label { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-muted); margin-bottom: 2px; font-weight: 600; }
+  .p5-hint { color: var(--accent); font-family: var(--font-mono); font-size: 10px; }
+
+  /* Toggle switches */
+  .toggles { display: flex; flex-direction: column; gap: 2px; }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 2px 7px; border-radius: var(--radius-sm);
+    background: var(--surface-2); border: 1px solid transparent;
+    cursor: pointer; transition: all var(--transition);
+  }
+  .toggle-row:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+  .toggle-text { font-size: 11px; font-weight: 500; line-height: 1.15; }
+  .toggle-sub { font-size: 10px; color: var(--text-dim); margin-top: 1px; }
+  .switch { position: relative; width: 32px; height: 17px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; border-radius: 99px;
+    background: var(--border-strong); transition: all var(--transition);
+  }
+  .slider::before {
+    content: ""; position: absolute; width: 11px; height: 11px; left: 3px; top: 3px;
+    border-radius: 50%; background: #fff; transition: transform var(--transition);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  }
+  .switch input:checked + .slider { background: var(--accent-strong); }
+  .switch input:checked + .slider::before { transform: translateX(15px); }
+  .switch input:disabled + .slider { opacity: 0.45; }
+
+  /* Info hint bar */
+  .hint-box {
+    padding: 3px 7px; border-radius: var(--radius-sm);
+    background: var(--accent-soft); border: 1px solid rgba(56,189,248,0.22);
+    color: var(--text); font-size: 9.5px; line-height: 1.22; min-height: 24px;
+  }
+
+  /* Sidebar footer actions */
+  .sidebar-footer {
+    padding: 6px 10px; border-top: 1px solid var(--border);
+    background: var(--surface-2); display: flex; flex-direction: column; gap: 4px;
+  }
+  .action-main { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; }
+  .action-sec { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+
+  /* Right Main Area */
+  .right-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+
+  /* KPI Strip + Progress */
+  .kpi-panel { padding: 9px 12px; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+  .kpi {
+    padding: 7px 10px; border-radius: var(--radius-sm);
+    background: var(--surface-2); border: 1px solid var(--border);
+    min-width: 0;
+  }
+  .kpi-lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); font-weight: 700; }
+  .kpi-val { font-size: 15px; font-weight: 700; font-family: var(--font-mono); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi-sub { font-size: 10.5px; color: var(--text-muted); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi.ok .kpi-val { color: var(--green); }
+  .kpi.cold .kpi-val { color: var(--amber); }
+  .kpi.err .kpi-val { color: var(--red); }
+  .kpi.acc .kpi-val { color: var(--accent); }
+
+  .status-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11.5px; }
+  .status-msg { font-weight: 600; white-space: nowrap; }
+  .status-file { color: var(--text-dim); font-family: var(--font-mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; text-align: right; }
+  .prog-meta {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted);
+    min-height: 14px;
+  }
+  .prog-meta strong { color: var(--text); }
+  .prog-pct { color: var(--accent); font-weight: 700; }
+  .prog-tbw.warn { color: var(--amber); font-weight: 700; }
+  .prog-tbw.hot { color: var(--red); font-weight: 700; }
+  .prog-track { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; position: relative; border: 1px solid var(--border); }
+  .prog-bar { height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--green)); transition: width 180ms ease; }
+  .prog-track.indeterminate .prog-bar {
+    position: absolute; width: 32%;
+    animation: slideInd 1.35s infinite ease-in-out;
+  }
+  .tbw-track { height: 3px; border-radius: 99px; background: var(--surface-2); overflow: hidden; display: none; }
+  .tbw-track.visible { display: block; }
+  .tbw-bar { height: 100%; width: 0%; border-radius: 99px; background: var(--amber); transition: width 220ms ease; }
+  .tbw-bar.hot { background: var(--red); }
+  @keyframes slideInd {
+    0% { left: -34%; }
+    100% { left: 102%; }
+  }
+
+  /* Tabs */
+  .tab-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 10px; border-bottom: 1px solid var(--border);
+    background: var(--surface-2); gap: 8px; flex-shrink: 0;
+  }
+  .tabs { display: flex; gap: 4px; }
+  .tab-btn {
+    border: none; background: transparent; color: var(--text-muted);
+    padding: 6px 12px; border-radius: 7px; font-family: inherit; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all var(--transition);
+  }
+  .tab-btn:hover { background: var(--surface-hover); color: var(--text); }
+  .tab-btn.active { background: var(--surface); color: var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,0.16); border: 1px solid var(--border); }
+
+  .tab-body { flex: 1; min-height: 0; display: none; flex-direction: column; overflow: hidden; }
+  .tab-body.active { display: flex; }
+
+  /* Graph Tab */
+  .graph-toolbar {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+    padding: 7px 10px; border-bottom: 1px solid var(--border); font-size: 11.5px;
+  }
+  .graph-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .chk-pill { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--text-muted); font-weight: 500; }
+  .chk-pill input { accent-color: var(--accent-strong); cursor: pointer; }
+  .summary-line {
+    padding: 5px 12px; background: var(--input-bg); border-bottom: 1px solid var(--border);
+    font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0;
+  }
+  .canvas-wrap { flex: 1; min-height: 0; position: relative; padding: 6px; background: var(--plot-bg); }
+  #speedCanvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+
+  .chart-tip {
+    position: absolute; pointer-events: none; display: none; z-index: 20;
+    background: var(--surface); border: 1px solid var(--accent);
+    border-radius: 9px; padding: 8px 10px; box-shadow: var(--shadow);
+    font-size: 11px; font-family: var(--font-mono); max-width: 440px; line-height: 1.45;
+  }
+  .chart-tip-path { font-weight: 700; color: var(--text); word-break: break-all; margin-bottom: 2px; }
+
+  /* Console Tab */
+  .console-toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 10px; border-bottom: 1px solid var(--border);
+  }
+  .filter-pills { display: flex; gap: 4px; }
+  .pill {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-muted);
+    padding: 4px 9px; border-radius: 99px; font-size: 11px; font-weight: 600; cursor: pointer;
+    font-family: inherit;
+  }
+  .pill.active { background: var(--accent-soft); color: var(--accent); border-color: rgba(56,189,248,0.35); }
+  .console-box {
+    flex: 1; overflow: auto; padding: 8px 12px;
+    background: var(--console-bg); font-family: var(--font-mono); font-size: 11.5px;
+    line-height: 1.48; user-select: text;
+  }
+  .log-line { white-space: pre-wrap; word-break: break-word; }
+  .log-header { color: var(--accent); font-weight: 600; }
+  .log-ok { color: var(--green); }
+  .log-move { color: var(--purple); }
+  .log-cold { color: var(--amber); }
+  .log-jitter { color: #38bdf8; }
+  .log-warn { color: #f59e0b; }
+  .log-err { color: var(--red); font-weight: 600; }
+  .log-info { color: var(--text); opacity: 0.88; }
+
+  /* History Tab */
+  .hist-toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 10px; border-bottom: 1px solid var(--border);
+  }
+  .table-wrap { flex: 1; overflow: auto; user-select: text; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  th {
+    position: sticky; top: 0; background: var(--surface-2); z-index: 2;
+    text-align: left; padding: 7px 10px; font-size: 10.5px; text-transform: uppercase;
+    letter-spacing: 0.04em; color: var(--text-dim); border-bottom: 1px solid var(--border);
+  }
+  td { padding: 6px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tr:hover td { background: var(--surface-hover); }
+  .mono { font-family: var(--font-mono); }
+  .st-pill {
+    display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 10px; font-weight: 700;
+  }
+  .st-ok { background: var(--green-soft); color: var(--green); }
+  .st-warn { background: var(--amber-soft); color: var(--amber); }
+  .st-err { background: var(--red-soft); color: var(--red); }
+
+  /* Help Tab */
+  .help-scroll { flex: 1; overflow-y: auto; padding: 14px 18px; line-height: 1.55; user-select: text; }
+  .help-card {
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: var(--radius-md); padding: 12px 14px; margin-bottom: 10px;
+  }
+  .help-card h3 { margin: 0 0 6px 0; font-size: 13.5px; color: var(--accent); }
+  .help-card p, .help-card li { margin: 4px 0; color: var(--text); font-size: 12.5px; }
+  .help-card ul { margin: 4px 0 0 18px; padding: 0; }
+  .help-note {
+    background: var(--amber-soft); border: 1px solid rgba(251,191,36,0.35);
+    border-radius: var(--radius-md); padding: 11px 14px; margin-bottom: 10px; font-size: 12px;
+  }
+
+  /* Modal & Toast */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: var(--modal-bg); backdrop-filter: blur(4px);
+    display: none; align-items: center; justify-content: center; z-index: 50;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 470px; max-width: calc(100vw - 32px);
+    background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg); padding: 18px 20px; box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+  }
+  .modal h2 { margin: 0 0 8px 0; font-size: 16px; }
+  .modal-body { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; white-space: pre-wrap; margin-bottom: 16px; max-height: 55vh; overflow: auto; }
+  .modal-body.mono { font-family: var(--font-mono); font-size: 11px; background: var(--console-bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  .toast {
+    position: fixed; right: 18px; bottom: 18px; z-index: 60;
+    padding: 10px 14px; border-radius: var(--radius-sm);
+    background: var(--surface); border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow); font-size: 12px; font-weight: 600;
+    opacity: 0; transform: translateY(8px); pointer-events: none; transition: all 180ms ease;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.ok { border-color: var(--green); color: var(--green); }
+  .toast.err { border-color: var(--red); color: var(--red); }
+
+  @media (max-width: 1120px) {
+    .workspace { grid-template-columns: 315px 1fr; }
+    .kpi-grid { grid-template-columns: repeat(3, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 15h4"/><circle cx="16.5" cy="12" r="2"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.13</span></div>
+        <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditovaný Win32 engine v8.6 · ReplaceFileW &amp; NTFS Defrag API · 4Kn / 512e</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="adminBadge" class="badge"><span class="dot"></span><span id="adminBadgeText" data-i18n="checkingRights">Kontroluji práva...</span></span>
+      <span id="privBadge" class="badge" style="display:none;"></span>
+      <div class="lang-switch ui-mode-switch" role="group" aria-label="Mode">
+        <button id="modeEz" class="lang-btn" onclick="setUiMode('ez')" data-i18n="modeEz" data-i18n-title="modeEzTitle" title="Jednoduchý režim">EZ</button>
+        <button id="modeAdv" class="lang-btn active" onclick="setUiMode('advanced')" data-i18n="modeAdv" data-i18n-title="modeAdvTitle" title="Pokročilý režim">Pro</button>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button id="langCs" class="lang-btn active" onclick="setLanguage('cs')" title="Čeština">CS</button>
+        <button id="langEn" class="lang-btn" onclick="setLanguage('en')" title="English">EN</button>
+      </div>
+      <button id="btnTheme" class="btn btn-icon" data-i18n-title="themeTitle" title="Přepnout světlý / tmavý motiv" onclick="toggleTheme()"></button>
+      <button id="btnDiag" class="btn btn-sm" data-i18n="btnDiag" data-i18n-title="btnDiagTitle" title="Diagnostika disků" onclick="openDiagnostics()">Diag</button>
+      <button id="btnRefreshDrives" class="btn btn-sm" data-i18n="btnDrives" data-i18n-title="btnDrivesTitle" title="Obnovit teplotu a kapacitu disků" onclick="refreshDrives()">↻ Disky</button>
+    </div>
+  </header>
+
+  <!-- Live NVMe Drive Cards -->
+  <section id="drivesStrip" class="drives-strip"></section>
+
+  <!-- Main Workspace -->
+  <div class="workspace">
+    <!-- Left Sidebar: Controls -->
+    <aside class="panel">
+      <div class="sidebar-scroll">
+        <div>
+          <div class="sec-title"><span data-i18n="secTarget">Cílový disk / složka</span></div>
+          <div class="row-inline">
+            <input id="targetInput" class="input input-mono" value="C:\" data-i18n-placeholder="targetPlaceholder" placeholder="C:\ nebo cesta ke složce"
+              data-i18n-hint="hintTarget" data-hint="">
+            <button id="btnBrowse" class="btn btn-sm" onclick="browseFolder()" data-i18n="btnBrowse" data-i18n-hint="hintBrowse" data-hint="">Vybrat</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title"><span data-i18n="secMode">Režim běhu</span></div>
+          <div class="segmented">
+            <button id="segDry" class="seg-btn active" onclick="setMode(false)" data-i18n="segDry" data-i18n-hint="hintSegDry" data-hint="">DRY-RUN (čtení)</button>
+            <button id="segApply" class="seg-btn apply" onclick="setMode(true)" data-i18n="segApply" data-i18n-hint="hintSegApply" data-hint="">APPLY (obnova)</button>
+          </div>
+          <div id="queueCard" class="queue-card" data-i18n-hint="hintQueueCard" data-hint="">
+            <label class="queue-main">
+              <input id="chkUseDryQueue" type="checkbox" onchange="onQueueToggle()">
+              <div class="queue-info">
+                <div id="queueTitle" class="queue-title">Jen z DRY-RUN: 0 soub.</div>
+                <div id="queueSub" class="queue-sub"></div>
+              </div>
+            </label>
+            <button id="btnClearQueue" class="queue-clear" data-i18n-title="btnClearQueueTitle" title="Vyčistit frontu DRY-RUN" onclick="clearDryQueue()">×</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title"><span data-i18n="secPresets">Rychlé profily</span><button id="btnSaveProfile" class="mini-link adv-only" onclick="saveCurrentProfile()" data-i18n="btnSaveProf" data-i18n-hint="hintSaveProf" data-hint="">+ Uložit</button></div>
+          <div class="preset-grid">
+            <button class="preset-chip" id="preG5" onclick="applyPreset(3500,8,'replace',false,false,null,null)" data-i18n-hint="hintPreG5" data-hint="">Gen5</button>
+            <button class="preset-chip" id="preG4" onclick="applyPreset(2500,8,'replace',false,false,null,null)" data-i18n-hint="hintPreG4" data-hint="">Gen4</button>
+            <button class="preset-chip" id="preG3" onclick="applyPreset(1500,8,'replace',false,false,null,null)" data-i18n-hint="hintPreG3" data-hint="">Gen3</button>
+            <button class="preset-chip" id="preSata" onclick="applyPreset(250,4,'replace',false,false,null,null)" data-i18n-hint="hintPreSata" data-hint="">SATA</button>
+            <button class="preset-chip" id="preOS" onclick="applyPreset(1000,4,'hybrid',true,false,'C:\\',true)" data-i18n-hint="hintPreOS" data-hint="">OS C:</button>
+            <button class="preset-chip" id="preFull" onclick="applyPreset(1000,0,'move',true,true,'C:\\',false)" data-i18n-hint="hintPreFull" data-hint="">Full C:</button>
+          </div>
+          <div id="customProfBar" class="prof-bar adv-only" style="display:none;">
+            <select id="customProfSelect" class="select" onchange="loadSelectedCustomProfile()"></select>
+            <button id="btnDelProfile" class="prof-mini-btn" data-i18n-title="btnDelProfTitle" title="Smazat vybraný vlastní profil" onclick="deleteSelectedCustomProfile()">×</button>
+          </div>
+        </div>
+
+        <div class="adv-only">
+          <div class="sec-title"><span data-i18n="secMethod">Metoda obnovy</span></div>
+          <select id="methodSelect" class="select" data-i18n-hint="hintMethod" data-hint="">
+            <option value="hybrid" data-i18n="optHybrid">v7 Systémový hybrid (doporučeno pro C:\)</option>
+            <option value="replace" data-i18n="optReplace">v6 Bezpečný přepis (kopie + SHA-256 — hry/data)</option>
+            <option value="move" data-i18n="optMove">v7 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše)</option>
+          </select>
+        </div>
+
+        <div class="num-grid">
+          <div class="field">
+            <label><span data-i18n="lblThresh">Práh avg (MB/s)</span> <span style="display:inline-flex;gap:5px;align-items:center;"><span id="p5Preview" class="p5-hint">P5: 600</span><button id="btnProbeThresh" class="mini-link" onclick="probeThreshold()" data-i18n-hint="hintProbe" data-hint="">Auto</button></span></label>
+            <input id="thresholdInput" class="input input-mono" value="1000" oninput="updateP5();scheduleSaveConfig()" data-i18n-hint="hintThresh" data-hint="">
+          </div>
+          <div class="field adv-only">
+            <label data-i18n="lblMinSize">Min. velikost (MiB)</label>
+            <input id="minSizeInput" class="input input-mono" value="4" data-i18n-hint="hintMinSize" data-hint="">
+          </div>
+          <div class="field adv-only">
+            <label data-i18n="lblTbw">TBW limit (GiB)</label>
+            <input id="maxWriteInput" class="input input-mono" value="120" data-i18n-hint="hintTbw" data-hint="">
+          </div>
+          <div class="field adv-only">
+            <label data-i18n="lblBlock">Blok (1–256 MiB)</label>
+            <input id="blockMbInput" class="input input-mono" value="16" data-i18n-hint="hintBlock" data-hint="">
+          </div>
+        </div>
+
+        <div class="ez-only ez-summary-box">
+          <div class="ez-summary-title" data-i18n="ezSafeTitle">Bezpečné automatické nastavení</div>
+          <div id="ezSafeDesc" data-i18n="ezSafeDesc">Klikni na kartu disku nahoře — EZ režim sám zvolí vhodný profil. Nastavení v Pro režimu zůstává beze změny.</div>
+          <div class="ez-summary-list">
+            <span class="ez-pill">SHA-256</span>
+            <span class="ez-pill">Anti-jitter</span>
+            <span class="ez-pill">OneDrive</span>
+            <span class="ez-pill" data-i18n="ezPillTherm">70 °C pojistka</span>
+            <span class="ez-pill">TBW 120 GiB</span>
+            <span class="ez-pill" data-i18n="ezPillBlk">Blok 16 MiB</span>
+          </div>
+        </div>
+
+        <div class="adv-only">
+          <div class="sec-title"><span data-i18n="secWhat">Co a jak obnovovat</span></div>
+          <div class="toggles">
+            <label class="toggle-row" data-i18n-hint="hintSystem" data-hint="">
+              <div><div class="toggle-text" data-i18n="togSystem">Systémové složky (Windows, WinSxS)</div></div>
+              <span class="switch"><input id="chkSystem" type="checkbox" checked><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintFull" data-hint="">
+              <div><div class="toggle-text" data-i18n="togFull">Full Refresh (bez měření rychlosti)</div></div>
+              <span class="switch"><input id="chkFull" type="checkbox"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintVerifySha" data-hint="">
+              <div><div class="toggle-text" data-i18n="togVerifySha">Ověřovat SHA-256 i u NTFS Move</div></div>
+              <span class="switch"><input id="chkVerifySha" type="checkbox" checked><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintAvgOnly" data-hint="">
+              <div><div class="toggle-text" data-i18n="togAvgOnly">Jen průměr (avg), ignorovat P5</div></div>
+              <span class="switch"><input id="chkAvgOnly" type="checkbox" onchange="updateP5();scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintAutoTrim" data-hint="">
+              <div><div class="toggle-text" data-i18n="togAutoTrim">Auto-TRIM po dokončení APPLY</div></div>
+              <span class="switch"><input id="chkAutoTrim" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="adv-only">
+          <div class="sec-title"><span data-i18n="secFilters">Filtry a ochrana TBW</span></div>
+          <div class="toggles">
+            <label class="toggle-row" data-i18n-hint="hintJitter" data-hint="">
+              <div><div class="toggle-text" data-i18n="togJitter">Filtr falešných propadů (Anti-jitter)</div></div>
+              <span class="switch"><input id="chkJitter" type="checkbox" checked onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <div class="toggle-row" data-i18n-hint="hintThermal" data-hint="">
+              <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;"><label class="toggle-text" for="chkThermal" data-i18n="togThermal" style="cursor:pointer;">Tepelná pojistka</label><input id="thermalMaxInput" class="inline-temp" value="70" data-i18n-title="thermalInputTitle" title="Strop teploty °C (45–95)" onchange="scheduleSaveConfig()"><label for="chkThermal" style="flex:1;font-size:10px;color:var(--text-dim);cursor:pointer;">°C</label></div>
+              <label class="switch" for="chkThermal" style="cursor:pointer;"><input id="chkThermal" type="checkbox" checked onchange="scheduleSaveConfig()"><span class="slider"></span></label>
+            </div>
+            <label class="toggle-row" data-i18n-hint="hintOneDrive" data-hint="">
+              <div><div class="toggle-text" data-i18n="togOneDrive">Přeskočit celé OneDrive</div></div>
+              <span class="switch"><input id="chkOneDrive" type="checkbox" checked onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintIgnoreLog" data-hint="">
+              <div><div class="toggle-text" data-i18n="togIgnoreLog">Ignorovat historii (.jsonl)</div></div>
+              <span class="switch"><input id="chkIgnoreLog" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+          </div>
+        </div>
+
+        <div id="hintBox" class="hint-box"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="action-main">
+          <button id="btnStart" class="btn btn-primary" onclick="onStartClick()">▶ Spustit</button>
+          <button id="btnPause" class="btn" disabled onclick="togglePause()">⏸ Pauza</button>
+          <button id="btnStop" class="btn btn-danger" disabled onclick="stopJob()" data-i18n="btnStop">■ Stop</button>
+        </div>
+        <div class="action-sec">
+          <button id="btnTrim" class="btn btn-accent btn-sm" onclick="runTrim()">TRIM (defrag /L)</button>
+          <button id="btnOpenFolder" class="btn btn-sm" onclick="openAppFolder()" data-i18n="btnFolder" data-i18n-title="btnFolderTitle" title="Otevřít složku aplikace a logu">📂 Složka</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Right Content -->
+    <main class="right-col">
+      <!-- KPI + Progress -->
+      <section class="panel kpi-panel">
+        <div class="kpi-grid">
+          <div class="kpi acc">
+            <div class="kpi-lbl" data-i18n="kpiScanned">Proskenováno</div>
+            <div id="kpiScanned" class="kpi-val">0</div>
+            <div id="kpiScannedBytes" class="kpi-sub">0.00 GiB</div>
+          </div>
+          <div class="kpi cold">
+            <div class="kpi-lbl" data-i18n="kpiCold">Cílové / studené</div>
+            <div id="kpiCold" class="kpi-val">0</div>
+            <div id="kpiColdBytes" class="kpi-sub">0.00 GiB</div>
+          </div>
+          <div class="kpi ok">
+            <div class="kpi-lbl" data-i18n="kpiRefreshed">Obnoveno</div>
+            <div id="kpiRefreshed" class="kpi-val">0</div>
+            <div id="kpiRefreshedSub" class="kpi-sub">0.00 GiB · Move 0</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-lbl" data-i18n="kpiJitter">Jitter ušetřeno</div>
+            <div id="kpiJitter" class="kpi-val">0</div>
+            <div id="kpiJitterBytes" class="kpi-sub">0.00 GiB</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-lbl" data-i18n="kpiSkipped">Nepřesun. / přeskoč.</div>
+            <div id="kpiSkipped" class="kpi-val">0</div>
+            <div id="kpiSkippedSub" class="kpi-sub">TBW 0 · Cloud 0</div>
+          </div>
+          <div id="kpiErrCard" class="kpi">
+            <div class="kpi-lbl" data-i18n="kpiErrors">Chyby</div>
+            <div id="kpiErrors" class="kpi-val">0</div>
+            <div id="kpiErrSub" class="kpi-sub">SHA ok</div>
+          </div>
+        </div>
+
+        <div class="status-bar">
+          <span id="statusMsg" class="status-msg">Připraveno.</span>
+          <span id="statusFile" class="status-file"></span>
+        </div>
+        <div id="progMeta" class="prog-meta">
+          <span id="progLeft">Připraveno ke spuštění</span>
+          <span id="progRight"></span>
+        </div>
+        <div id="progTrack" class="prog-track"><div id="progBar" class="prog-bar"></div></div>
+        <div id="tbwTrack" class="tbw-track"><div id="tbwBar" class="tbw-bar"></div></div>
+      </section>
+
+      <!-- Tabs Panel -->
+      <section class="panel" style="flex:1;">
+        <div class="tab-header">
+          <div class="tabs">
+            <button class="tab-btn active" data-tab="graph" onclick="switchTab('graph')" data-i18n="tabGraph">📈 Graf měření</button>
+            <button id="tabBtnQueue" class="tab-btn" data-tab="queue" onclick="switchTab('queue')">🗂 Fronta (0)</button>
+            <button class="tab-btn" data-tab="console" onclick="switchTab('console')" data-i18n="tabConsole">📋 Výstup operací</button>
+            <button class="tab-btn" data-tab="history" onclick="switchTab('history')" data-i18n="tabHistory">🕒 Historie (.jsonl)</button>
+            <button class="tab-btn" data-tab="help" onclick="switchTab('help')" data-i18n="tabHelp">? Nápověda</button>
+          </div>
+          <div id="tabRightInfo" style="font-size:11px;color:var(--text-dim);font-family:var(--font-mono);"></div>
+        </div>
+
+        <!-- TAB: GRAPH -->
+        <div id="tab-graph" class="tab-body active">
+          <div class="graph-toolbar">
+            <div class="graph-controls">
+              <label class="chk-pill"><input type="radio" name="xAxis" value="gib" checked onchange="drawGraph()"> <span data-i18n="gAxisGib">Osa X: GiB</span></label>
+              <label class="chk-pill"><input type="radio" name="xAxis" value="idx" onchange="drawGraph()"> <span data-i18n="gAxisIdx">Pořadí (#)</span></label>
+              <span style="width:1px;height:14px;background:var(--border-strong);"></span>
+              <label class="chk-pill"><input id="gAvg" type="checkbox" checked onchange="drawGraph()"> Avg</label>
+              <label class="chk-pill"><input id="gP5" type="checkbox" checked onchange="drawGraph()"> P5</label>
+              <label class="chk-pill"><input id="gAfter" type="checkbox" checked onchange="drawGraph()"> <span data-i18n="gAfter">Po obnově</span></label>
+              <label class="chk-pill"><input id="gThresh" type="checkbox" checked onchange="drawGraph()"> <span data-i18n="gThresh">Prahy</span></label>
+              <label class="chk-pill"><input id="gOnlyCold" type="checkbox" onchange="drawGraph()"> <span data-i18n="gOnlyCold">Jen studené/obnovené/chyby</span></label>
+            </div>
+            <div class="row-inline">
+              <button id="btnResetZoom" class="btn btn-sm" style="display:none;" onclick="resetGraphZoom()" data-i18n="btnResetZoom">Reset zoom</button>
+              <button id="btnCompareCsv" class="btn btn-sm" onclick="loadCompareCsv()" data-i18n="btnCompareCsv" data-i18n-title="btnCompareCsvTitle" title="Načte CSV z předchozího DRY-RUN a vykreslí ho jako baseline">Porovnat CSV</button>
+              <button id="btnClearCompare" class="btn btn-sm" style="display:none;" data-i18n-title="btnClearCompareTitle" title="Skrýt porovnání CSV" onclick="clearCompareCsv()">×</button>
+              <button class="btn btn-sm" onclick="exportCsv()" data-i18n="btnExportCsv">Export CSV</button>
+              <button class="btn btn-sm" onclick="exportPng()" data-i18n="btnSavePng">Uložit PNG</button>
+            </div>
+          </div>
+          <div id="graphSummary" class="summary-line"></div>
+          <div id="compareSummary" class="compare-line"></div>
+          <div class="canvas-wrap">
+            <canvas id="speedCanvas"></canvas>
+            <div id="chartTip" class="chart-tip"></div>
+          </div>
+        </div>
+
+        <!-- TAB: QUEUE -->
+        <div id="tab-queue" class="tab-body">
+          <div class="hist-toolbar" style="flex-wrap:wrap;">
+            <div class="row-inline" style="flex:1;min-width:200px;max-width:340px;">
+              <input id="queueSearch" class="input" data-i18n-placeholder="queueSearchPh" placeholder="Filtrovat frontu podle cesty..." oninput="renderQueueTable()">
+            </div>
+            <div class="row-inline" style="flex-wrap:wrap;">
+              <select id="queueSortSelect" class="select" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="onQueueSortChange()">
+                <option value="avg_asc" data-i18n="qSortAvg">Řadit: Nejpomalejší avg</option>
+                <option value="p5_asc" data-i18n="qSortP5">Řadit: Nejpomalejší P5</option>
+                <option value="size_desc" data-i18n="qSortSizeDesc">Řadit: Největší</option>
+                <option value="size_asc" data-i18n="qSortSizeAsc">Řadit: Nejmenší</option>
+                <option value="path_asc" data-i18n="qSortPath">Řadit: Cesta A–Z</option>
+              </select>
+              <button id="btnQAll" class="btn btn-sm" onclick="queueSelectAll(true)" data-i18n="qBtnAll">Vše</button>
+              <button id="btnQNone" class="btn btn-sm" onclick="queueSelectAll(false)" data-i18n="qBtnNone">Nic</button>
+              <button id="btnQInv" class="btn btn-sm" onclick="queueInvertSelection()" data-i18n="qBtnInvert">Invertovat</button>
+              <button id="btnQRem" class="btn btn-sm btn-danger" onclick="queueRemoveUnchecked()" data-i18n="qBtnRemoveUnchecked">Odstranit nezaškrtl.</button>
+            </div>
+          </div>
+          <div id="queueMetaLine" class="summary-line"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:34px;">✓</th>
+                  <th>Avg</th>
+                  <th>P5</th>
+                  <th data-i18n="qColTrigger">Spouštěč</th>
+                  <th data-i18n="qColSize">Velikost</th>
+                  <th data-i18n="qColPath">Cesta (klik = Průzkumník)</th>
+                </tr>
+              </thead>
+              <tbody id="queueBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB: CONSOLE -->
+        <div id="tab-console" class="tab-body">
+          <div class="console-toolbar">
+            <div class="filter-pills">
+              <button class="pill active" data-filter="all" onclick="setLogFilter('all')" data-i18n="logAll">Vše</button>
+              <button class="pill" data-filter="ok" onclick="setLogFilter('ok')" data-i18n="logOk">Obnoveno</button>
+              <button class="pill" data-filter="warn" onclick="setLogFilter('warn')" data-i18n="logWarn">Varování</button>
+              <button class="pill" data-filter="err" onclick="setLogFilter('err')" data-i18n="logErr">Chyby</button>
+            </div>
+            <div class="row-inline">
+              <label class="chk-pill" style="font-size:11px;"><input id="chkAutoScroll" type="checkbox" checked> Auto-scroll</label>
+              <button class="btn btn-sm" onclick="copyConsole()" data-i18n="btnCopy">Kopírovat</button>
+              <button class="btn btn-sm" onclick="clearConsole()" data-i18n="btnClear">Vyčistit</button>
+            </div>
+          </div>
+          <div id="consoleBox" class="console-box"></div>
+        </div>
+
+        <!-- TAB: HISTORY -->
+        <div id="tab-history" class="tab-body">
+          <div class="hist-toolbar">
+            <div class="row-inline" style="flex:1;max-width:440px;">
+              <input id="histSearch" class="input" data-i18n-placeholder="histSearchPh" placeholder="Filtrovat podle cesty nebo stavu..." oninput="renderHistory()">
+            </div>
+            <div class="row-inline">
+              <span id="histCount" style="font-size:11px;color:var(--text-dim);font-family:var(--font-mono);"></span>
+              <button class="btn btn-sm" onclick="loadHistory()" data-i18n="btnHistRefresh">↻ Obnovit</button>
+              <button id="btnDelHistory" class="btn btn-sm btn-danger" onclick="confirmDeleteHistory()" data-i18n="btnHistDelete">Smazat .jsonl</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th data-i18n="hColTime">Čas</th>
+                  <th data-i18n="hColStatus">Stav</th>
+                  <th>Engine</th>
+                  <th data-i18n="hColSize">Velikost</th>
+                  <th data-i18n="hColSpeed">Před → Po</th>
+                  <th>SHA-256</th>
+                  <th data-i18n="hColPath">Cesta</th>
+                </tr>
+              </thead>
+              <tbody id="histBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB: HELP -->
+        <div id="tab-help" class="tab-body">
+          <div id="helpContent" class="help-scroll"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Confirm Modal -->
+<div id="modalBg" class="modal-backdrop">
+  <div class="modal">
+    <h2 id="modalTitle">Potvrzení</h2>
+    <div id="modalBody" class="modal-body"></div>
+    <input id="modalInput" class="input" style="display:none;margin-bottom:14px;" placeholder="">
+    <div class="modal-actions">
+      <button id="modalCancelBtn" class="btn" onclick="closeModal(false)" data-i18n="modalCancel">Zrušit</button>
+      <button id="modalConfirmBtn" class="btn btn-primary" onclick="closeModal(true)">Pokračovat</button>
+    </div>
+  </div>
+</div>
+
+<div id="driveTip" class="drive-tip" aria-hidden="true"></div>
+<div id="toast" class="toast"></div>
+
+<script>
+const I18N = {
+  cs: {
+    brandSub: "Auditovaný Win32 engine v8.6 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
+    checkingRights: "Kontroluji práva...",
+    admin: "Správce",
+    stdUser: "Standardní uživatel",
+    noShort: "NE",
+    themeTitle: "Přepnout světlý / tmavý motiv",
+    btnDiag: "Diag",
+    btnDiagTitle: "Read-only diagnostika všech disků a SMART sond (kopírovatelný report)",
+    diagTitle: "Diagnostika disků (read-only)",
+    diagCopy: "Kopírovat report",
+    diagLoading: "Spouštím čtecí diagnostiku...",
+    diagErr: "Diagnostika selhala.",
+    btnDrives: "↻ Disky",
+    btnDrivesTitle: "Obnovit teplotu a kapacitu disků",
+    secTarget: "Cílový disk / složka",
+    targetPlaceholder: "C:\\ nebo cesta ke složce",
+    hintTarget: "Vyber celý lokální oddíl (např. C:\\) nebo konkrétní složku. Kliknutím na kartu disku nahoře se cesta vyplní automaticky.",
+    btnBrowse: "Vybrat",
+    hintBrowse: "Otevře výběr konkrétní složky pro cílený sken nebo obnovu.",
+    secMode: "Režim běhu",
+    segDry: "DRY-RUN (čtení)",
+    hintSegDry: "DRY-RUN: Bezpečná analýza bez jediného zápisu. Změří čtení mimo RAM cache Windows, vykreslí graf a uloží studené soubory do fronty pro APPLY.",
+    segApply: "APPLY (obnova)",
+    hintSegApply: "APPLY: Reálná obnova zpomalených souborů do čerstvých buněk NAND (vyžaduje potvrzení). Při aktivní frontě přeskočí druhý sken.",
+    hintQueueCard: "Použije jen studené soubory uložené z posledního chytrého DRY-RUN bez opakovaného skenu disku. Nedokončené nebo TBW limitem zastavené položky zůstanou ve frontě.",
+    btnClearQueueTitle: "Vyčistit frontu DRY-RUN",
+    secPresets: "Rychlé profily",
+    btnSaveProf: "+ Uložit",
+    hintSaveProf: "Uloží aktuální nastavení jako vlastní pojmenovaný profil do ssd_gentle_refresh_config.json.",
+    hintPreG5: "Gen5 datové/herní SSD (např. Crucial T700): práh 3500 MB/s, min. 8 MiB, bezpečný v6 přepis.",
+    hintPreG4: "Gen4 / HMB datové SSD (např. Lexar NM790, KC3000): práh 2500 MB/s, min. 8 MiB, bezpečný v6 přepis.",
+    hintPreG3: "Gen3 NVMe SSD: práh 1500 MB/s, min. 8 MiB, bezpečný v6 přepis.",
+    hintPreSata: "SATA SSD (2.5\" / M.2 SATA): práh 250 MB/s, min. 4 MiB, bezpečný v6 přepis.",
+    hintPreOS: "Chytrá obnova systémového C:\\ vč. Windows/WinSxS (práh 1000 MB/s, hybridní engine, šetří TBW).",
+    hintPreFull: "Full C: (styl DiskFresh): přesune vše přes NTFS Move bez měření a SHA-256, ale nepřepisuje volné místo.",
+    btnDelProfTitle: "Smazat vybraný vlastní profil",
+    customProfOpt: "Vlastní profily...",
+    secMethod: "Metoda obnovy",
+    hintMethod: "v6 = kopie .tmp + SHA-256 + atomické ReplaceFileW. Hybrid = v6 pro data + NTFS Move pro Windows/WinSxS/zamčené. Čistý NTFS Move = přesun clusterů přes jádro bez .tmp.",
+    optHybrid: "v7 Systémový hybrid (doporučeno pro C:\\)",
+    optReplace: "v6 Bezpečný přepis (kopie + SHA-256 — hry/data)",
+    optMove: "v7 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše)",
+    lblThresh: "Práh avg (MB/s)",
+    hintProbe: "Provede krátký bezpečný test čtení (NO_BUFFERING, max. 3 soubory) a navrhne práh ~45 % typické rychlosti SSD.",
+    hintThresh: "Soubory pomalejší než tento průměr (nebo s P5 pod 60 %) se označí jako studené. Doporučeno 40–50 % běžné rychlosti SSD.",
+    lblMinSize: "Min. velikost (MiB)",
+    hintMinSize: "Pro chytrý sken nech 4–8 MiB (malé soubory zkresluje režie NTFS). Pro Full Refresh zadej 0.",
+    lblTbw: "TBW limit (GiB)",
+    hintTbw: "Bezpečnostní strop zápisu na jeden běh. Příště program plynule naváže přes .jsonl log.",
+    lblBlock: "Blok (1–256 MiB)",
+    hintBlock: "Velikost zarovnaného přenosového bloku (NO_BUFFERING) i přesunu v NTFS Move. 16 MiB je ideál pro NVMe.",
+    secWhat: "Co a jak obnovovat",
+    togSystem: "Systémové složky (Windows, WinSxS)",
+    hintSystem: "Pustí sken i do C:\\Windows, Program Files a WinSxS. Hardlinky jsou deduplikovány a v čistém v6 striktně chráněny.",
+    togFull: "Full Refresh (bez měření rychlosti)",
+    hintFull: "Přeskočí měření rychlosti a obnoví všechny nalezené soubory. Nepřepisuje volné místo ani neničí TRIM.",
+    togVerifySha: "Ověřovat SHA-256 i u NTFS Move",
+    hintVerifySha: "Ověří SHA-256 před a po NTFS Move a změří rychlost po přesunu pro zelené body v grafu. Profil Full C: ji vypíná kvůli rychlosti.",
+    togAvgOnly: "Jen průměr (avg), ignorovat P5",
+    hintAvgOnly: "Hlídat jen průměrnou rychlost (avg < práh) a ignorovat propady jednotlivých P5 bloků. Vhodné, když nechceš přepisovat rychlé soubory kvůli jednomu pomalému bloku.",
+    togAutoTrim: "Auto-TRIM po dokončení APPLY",
+    hintAutoTrim: "Po úspěšném dokončení APPLY (při právech Správce a lokálním disku) automaticky spustí TRIM (defrag /L).",
+    secFilters: "Filtry a ochrana TBW",
+    togJitter: "Filtr falešných propadů (Anti-jitter)",
+    hintJitter: "Při propadu P5 nebo Avg si program pomalá místa přeměří znovu (u velkých souborů i více zón), aby šetřil TBW.",
+    togThermal: "Tepelná pojistka",
+    thermalInputTitle: "Strop teploty °C (45–95)",
+    hintThermal: "Při překročení nastavené teploty NVMe pozastaví zápisy a počká, až SSD vychladne o 10 °C níže (přerušitelné tlačítkem Stop). Pravidelná 10s SLC pauza běží nezávisle vždy.",
+    togOneDrive: "Přeskočit celé OneDrive",
+    hintOneDrive: "Online-only a offline soubory se nestahují nikdy. Tato volba vynechá i lokální složky OneDrive vč. 'OneDrive - ...' a kořenového výběru.",
+    togIgnoreLog: "Ignorovat historii (.jsonl)",
+    hintIgnoreLog: "Vypne přeskakování dříve obnovených souborů ze souboru ssd_gentle_refresh_log.jsonl.",
+    defaultHint: "Najeď myší na libovolné nastavení nebo volbu pro srozumitelné vysvětlení.",
+    btnStartDry: "▶ Spustit DRY-RUN",
+    btnStartQueue: "▶ Obnovit z DRY-RUN",
+    btnStartApply: "▶ Spustit APPLY",
+    btnPause: "⏸ Pauza",
+    btnResume: "▶ Pokračovat",
+    btnStop: "■ Stop",
+    btnFolder: "📂 Složka",
+    btnFolderTitle: "Otevřít složku aplikace a logu",
+    kpiScanned: "Proskenováno",
+    kpiCold: "Cílové / studené",
+    kpiRefreshed: "Obnoveno",
+    kpiJitter: "Jitter ušetřeno",
+    kpiSkipped: "Nepřesun. / přeskoč.",
+    kpiErrors: "Chyby",
+    kpiErrNoSha: "Bez SHA: {n}",
+    kpiErrSeeLog: "Viz výstup / graf",
+    readyDot: "Připraveno.",
+    readyToRun: "Připraveno ke spuštění",
+    processing: "Zpracovávám...",
+    processedGib: "Zpracováno {g} GiB",
+    doneGib: "Hotovo · {g} GiB",
+    filesShort: "soub.",
+    etaPaused: "ETA: pauza",
+    tabGraph: "📈 Graf měření",
+    tabQueueFmt: "🗂 Fronta ({n})",
+    tabConsole: "📋 Výstup operací",
+    tabHistory: "🕒 Historie (.jsonl)",
+    tabHelp: "? Nápověda",
+    gAxisGib: "Osa X: GiB",
+    gAxisIdx: "Pořadí (#)",
+    gAfter: "Po obnově",
+    gThresh: "Prahy",
+    gOnlyCold: "Jen studené/obnovené/chyby",
+    btnResetZoom: "Reset zoom",
+    btnCompareCsv: "Porovnat CSV",
+    btnCompareCsvTitle: "Načte CSV z předchozího DRY-RUN a vykreslí ho jako baseline",
+    btnClearCompareTitle: "Skrýt porovnání CSV",
+    btnExportCsv: "Export CSV",
+    btnSavePng: "Uložit PNG",
+    graphSummaryFmt: "Min avg: {minA}  |  Průměr avg: {meanA}  |  Max avg: {maxA}  |  Min P5: {minP5}  |  Po obnově: {after}  |  Bodů: {pts}",
+    ptsInGraph: "{tot} (v grafu {inG})",
+    chartEmpty: "Zatím žádná naměřená data. Spusť DRY-RUN nebo APPLY — graf se vykreslí živě.",
+    chartFilterEmpty: "Filtr 'Jen studené/obnovené/chyby' neobsahuje žádné body (nebo běží Full Refresh bez měření).",
+    axisXGib: "Objem proskenovaných dat (GiB)",
+    axisXIdx: "Pořadí změřených souborů (#)",
+    threshAvgLbl: "Práh avg {v} MB/s",
+    threshP5Lbl: "Práh P5 {v} MB/s",
+    legAvg: "Avg rychlost",
+    legP5: "P5 bloky",
+    legCold: "Studený",
+    legAfter: "Po obnově",
+    legBaseline: "Baseline CSV",
+    legErr: "Chyba",
+    targetLbl: "Cíl: {p}",
+    tipOk: "OK (rychlý)",
+    tipCold: "STUDENÝ",
+    tipJitter: "JITTER (přeskočeno)",
+    tipRefreshed: "OBNOVENO ({e})",
+    tipErr: "CHYBA ({e})",
+    tipAfter: "Po obnově: {v} MB/s{g}",
+    tipFooter: "Klik = Průzkumník · Kolečko/tažení = zoom",
+    queueCardTitle: "Jen z DRY-RUN: {cnt} soub. ({gib} GiB)",
+    queueStopTag: " · neúplný",
+    queueDiskTag: " · uloženo",
+    queueSearchPh: "Filtrovat frontu podle cesty...",
+    qSortAvg: "Řadit: Nejpomalejší avg",
+    qSortP5: "Řadit: Nejpomalejší P5",
+    qSortSizeDesc: "Řadit: Největší",
+    qSortSizeAsc: "Řadit: Nejmenší",
+    qSortPath: "Řadit: Cesta A–Z",
+    qBtnAll: "Vše",
+    qBtnNone: "Nic",
+    qBtnInvert: "Invertovat",
+    qBtnRemoveUnchecked: "Odstranit nezaškrtl.",
+    qEmpty: "Fronta je prázdná. Spusť chytrý DRY-RUN — uloží se do ssd_gentle_refresh_queue.json.",
+    qMetaFmt: "Vybráno: {sel} / {tot} soub. ({selG} / {totG} GiB)  |  Cíl: {tgt}  |  Práh: {thr} MB/s  |  Uloženo na disku",
+    qColTrigger: "Spouštěč",
+    qColSize: "Velikost",
+    qColPath: "Cesta (klik = Průzkumník)",
+    qRevealTitle: "Kliknutím zobrazíš soubor v Průzkumníku",
+    logAll: "Vše",
+    logOk: "Obnoveno",
+    logWarn: "Varování",
+    logErr: "Chyby",
+    btnCopy: "Kopírovat",
+    btnClear: "Vyčistit",
+    histSearchPh: "Filtrovat podle cesty nebo stavu...",
+    btnHistRefresh: "↻ Obnovit",
+    btnHistDelete: "Smazat .jsonl",
+    histCountFmt: "Zobrazeno {shown} / {tot}",
+    hColTime: "Čas",
+    hColStatus: "Stav",
+    hColSize: "Velikost",
+    hColSpeed: "Před → Po",
+    hColPath: "Cesta",
+    modalCancel: "Zrušit",
+    modalContinue: "Pokračovat",
+    modalSave: "Uložit",
+    saveProfTitle: "Uložit vlastní profil",
+    saveProfBody: "Aktuální nastavení (metoda, práh, TBW, pojistky) se uloží do ssd_gentle_refresh_config.json.",
+    saveProfPh: "Např. Hry D: ticho",
+    delHistTitle: "Smazat historii (.jsonl)?",
+    delHistBody: "Trvale smaže soubor ssd_gentle_refresh_log.jsonl. Příští běh začne úplně načisto.",
+    delHistBtn: "Smazat log",
+    applyTitle: "Potvrzení reálné obnovy (APPLY)",
+    applyQueueTitle: "Potvrzení obnovy z fronty DRY-RUN",
+    applyBtn: "Spustit APPLY",
+    applyQueueBtn: "Obnovit z DRY-RUN",
+    spaceWarn: "Upozornění na místo: Na {d} zbývá jen {f} GiB volného místa (v6 Replace potřebuje místo pro dočasnou .tmp kopii).",
+    yes: "ANO",
+    no: "NE",
+    extraLineFmt: "Tepelná pojistka: {th} | Auto-TRIM: {at}",
+    qWarnStopped: "Upozornění: Předchozí běh/DRY-RUN nebyl dokončen — fronta obsahuje jen zachycené/zbývající položky.",
+    qWarnMethod: 'Upozornění: DRY-RUN běžel s metodou "{a}", nyní je zvolena "{b}".',
+    qWarnTarget: "Upozornění: Zpracuje se cíl z fronty ({a}), nikoli aktuální pole ({b}).",
+    qWarnAvgOnly: "Režim JEN PRŮMĚR: soubory z fronty s avg >= původního prahu budou přeskočeny (zůstanou ve frontě).",
+    qApplyBody: "Zdroj: Fronta z DRY-RUN ({sel} / {tot} vybraných souborů, {gib} GiB — bez opakovaného skenu)\nCíl: {tgt}\nMetoda: {method} | Řazení: {order}\nTBW limit: {tbw} GiB | Blok: {blk} MiB\n{extra}\n\nKaždý soubor se před zápisem znovu ověří (existence, velikost, mtime, cloud, hardlinky).{warns}\n\nPřed spuštěním ulož rozdělanou práci a zavři aplikace intenzivně zapisující na disk.",
+    applyModeFull: "FULL REFRESH (obnoví všechny nalezené soubory)",
+    applyModeAvg: "CHYTRÝ — jen průměr (avg < {t} MB/s, P5 ignorováno)",
+    applyModeSmart: "CHYTRÝ (avg < {t} MB/s nebo P5 < 60 %)",
+    applyBody: "Cíl: {tgt}\nMetoda: {method}\nVýběr: {mode}\nSystémové složky: {sys}\nMin. velikost: {min} MiB | TBW limit: {tbw} GiB\n{extra}{space}\n\nPřed spuštěním ulož rozdělanou práci a zavři aplikace intenzivně zapisující na disk.",
+    p5Off: "P5: vyp.",
+    p5Invalid: "neplatné",
+    csvRowsFmt: "CSV: {n} řádků",
+    cmpMatchedFmt: "Porovnání ({name}): shoda {m} soub.  |  Baseline Ø {ba} → Aktuální Ø {ca} MB/s ({s}{dm} MB/s, {s}{dp} %)  |  Zlepšeno: {imp} · Zhoršeno: {reg}",
+    cmpNoMatchFmt: "Porovnání ({name}): {tot} bodů baseline (žádné shodné cesty s aktuálním grafem).",
+    drvLocal: "Lokální disk",
+    drvDisk: "Disk {n}",
+    drvAlignWarn: "⚠ Zarovn.",
+    drvAlignWarnTitle: "Oddíl není zarovnán na fyzický sektor",
+    drvTipBus: "Rozhraní: {b}",
+    drvTipPcie: "PCIe: {cur} (max. {max} · {gts})",
+    drvTipPcieSimple: "PCIe: {cur} ({gts})",
+    drvTipUnaligned: "NEZAROVNÁNO (offset {o} B)",
+    drvTipAligned: "zarovnáno (offset {o} B)",
+    drvTipSectors: "Sektory: {l} B log. / {p} B fyz. ({f}) · {a}",
+    drvTipSensors: " · Senzory: {s}",
+    drvTipWarn: "varování {v}°C",
+    drvTipCrit: "kritická {v}°C",
+    drvTipTemp: "Teplota: {t}°C{lim}{sens}",
+    drvTipTempNA: "Teplota: nedostupná (řadič neposkytl senzor; klikni na Diag nebo zkus Správce)",
+    drvTipType: "Typ média: {m}",
+    drvTipHealth: "S.M.A.R.T. zdraví: {h}%{extra}",
+    drvTipHealthNvmeMeta: " (opotřebení {u}% · rezerva {s}%{thr})",
+    drvTipSpareThr: ", limit {t}%",
+    drvTipRead: "Celkem přečteno: {tb} TB",
+    drvTipWrite: "Celkem zapsáno: {tb} TB",
+    drvTipPoh: "Provoz: {h} h",
+    drvTipCycles: "Zapnutí: {c}×",
+    drvTipUnsafe: "Nečekaná vypnutí: {u}×",
+    drvTipErr: "Chyby médií: {e}",
+    drvTipErrLog: "Záznamy chyb: {n}",
+    drvTipCritWarn: "⚠ Kritické varování NVMe: {w}",
+    drvTipSmartNA: "S.M.A.R.T.: nedostupné (zkus Diag nebo Správce)",
+    drvHealthTitle: "S.M.A.R.T. zdraví: {h}%",
+    modeEz: "EZ",
+    modeAdv: "Pro",
+    modeEzTitle: "Jednoduchý režim (bezpečné výchozí volby)",
+    modeAdvTitle: "Pokročilý režim (všechna nastavení)",
+    ezSafeTitle: "Bezpečné automatické nastavení",
+    ezSafeDesc: "Klikni na kartu disku nahoře — EZ režim sám zvolí vhodný profil. Nastavení v Pro režimu zůstává beze změny.",
+    ezPillTherm: "70 °C pojistka",
+    ezPillBlk: "Blok 16 MiB",
+    toastEzAutoProf: "EZ: disk {d} → profil {p} ({s} MB/s).",
+    toastEzHdd: "EZ: {d} je HDD — profil nebyl automaticky změněn.",
+    dtSecDev: "Zařízení",
+    dtSecSmart: "S.M.A.R.T. údaje",
+    dtLblType: "Typ média",
+    dtLblBus: "Rozhraní",
+    dtLblPcie: "PCIe linka",
+    dtLblSec: "Sektory",
+    dtLblAlign: "Zarovnání",
+    dtLblTemp: "Teplota",
+    dtLblSens: "Senzory",
+    dtLblLim: "Limity",
+    dtLblHealth: "Zdraví",
+    dtLblWear: "Opotřebení",
+    dtLblSpare: "Rezerva",
+    dtLblRead: "Celkem přečteno",
+    dtLblWrite: "Celkem zapsáno",
+    dtLblPoh: "Provozní doba",
+    dtLblCycles: "Počet zapnutí",
+    dtLblUnsafe: "Nečekaná vypnutí",
+    dtLblErr: "Chyby médií",
+    dtLblErrLog: "Záznamy chyb",
+    smartWarnCrit: "S.M.A.R.T. VAROVÁNÍ: Kritický příznak NVMe {w} na disku {d} — před APPLY zálohuj data!",
+    smartWarnErr: "S.M.A.R.T. VAROVÁNÍ: Disk {d} hlásí chyby médií / realokované sektory ({e}) — před APPLY zálohuj data!",
+    smartWarnSpare: "S.M.A.R.T. VAROVÁNÍ: Disk {d} má nízkou rezervu náhradních bloků ({s}%, limit {t}%).",
+    smartWarnHealth: "S.M.A.R.T. VAROVÁNÍ: Disk {d} má snížené zdraví ({h}%) — zvaž zálohu před intenzivním zápisem!",
+    hddWarn: "VAROVÁNÍ HDD: Disk {d} hlásí rotační zpoždění (plotnový HDD) — tento nástroj je určen pro flash SSD!",
+    usbWarn: "Poznámka USB: Externí USB SSD {d} — doporučeno v6 Replace; TRIM přes některé USB můstky nemusí fungovat.",
+    drvUsed: "Obsazeno {u} GiB ({p}%)",
+    drvFree: "Volno {f} GiB",
+    toastPreset: "Profil byl aplikován.",
+    toastProfSaved: 'Profil "{n}" uložen.',
+    toastProfLoaded: 'Profil "{n}" načten.',
+    toastProfPick: "Vyber profil ke smazání.",
+    toastProfDeleted: 'Profil "{n}" smazán.',
+    toastProbeEst: "Odhad dle {b}: práh {s} MB/s (nenalezen vhodný vzorek).",
+    toastProbeOk: "Změřeno Ø {m} MB/s ({n} soub.) → navržen práh {s} MB/s.",
+    toastProbeErr: "Test prahu selhal.",
+    toastOpenFolderErr: "Nepodařilo se otevřít složku: {e}",
+    toastRevealErr: "Soubor nelze otevřít v Průzkumníku.",
+    toastNoUnchecked: "Nejsou žádné nezaškrtnuté položky.",
+    toastRemovedQ: "Odstraněno {n} položek z fronty.",
+    toastClearedQ: "Fronta z DRY-RUN byla vyčištěna.",
+    toastStartErr: "Nelze spustit operaci.",
+    toastStartedQueue: "Spuštěna obnova z fronty DRY-RUN (bez skenu).",
+    toastStartedApply: "Spuštěna obnova (APPLY).",
+    toastStartedDry: "Spuštěn test (DRY-RUN).",
+    toastTrimErr: "TRIM nelze spustit.",
+    toastTrimStarted: "Spuštěn TRIM na {d}",
+    toastCopied: "Výpis zkopírován do schránky.",
+    toastCopyErr: "Kopírování selhalo.",
+    toastCopyEmpty: "Není co zkopírovat.",
+    qTruncFmt: "  |  (zobrazeno prvních {shown} / {tot})",
+    toastCsvLoadErr: "Načtení CSV selhalo.",
+    toastCsvLoaded: "Baseline CSV načten: {n}",
+    toastCsvSaved: "CSV uloženo: {p}",
+    toastCsvErr: "Export CSV selhal.",
+    toastPngNoData: "V grafu nejsou žádná data.",
+    toastPngSaved: "PNG uloženo: {p}",
+    toastPngErr: "Uložení PNG selhalo.",
+    toastHistErr: "Nelze načíst historii: {e}",
+    toastHistDelErr: "Chyba mazání logu.",
+    toastLang: "Jazyk přepnut na češtinu.",
+    helpHtml: `
+      <div class="help-note">
+        <strong>Poznámka k rychlosti po obnově (SLC / DRAM cache):</strong>
+        Číslo zobrazené bezprostředně po přepisu/přesunu často těží z toho, že čerstvá data ještě leží v rychlé SLC nebo DRAM cache řadiče SSD. Data jsou přesto reálně přepsána do čerstvých NAND buněk a TRIM uvolní staré stránky. Skutečný ustálený stav ověříš dalším DRY-RUN měřením s odstupem (po TRIMu a restartu PC) a porovnáním přes <strong>Porovnat CSV</strong>.
+      </div>
+      <div class="help-card">
+        <h3>Doporučený postup</h3>
+        <ul>
+          <li>Pro systémový disk <code>C:\\</code> a <code>TRIM</code> spusť program jako Správce (vpravo nahoře zelený štítek <strong>Správce</strong> a <code>Backup/Volume OK</code>).</li>
+          <li>Nejprve vždy spusť <strong>DRY-RUN</strong> a podívej se na <strong>Graf měření</strong>. Studené soubory se uloží trvale do <code>ssd_gentle_refresh_queue.json</code> a zobrazí v záložce <strong>Fronta</strong>.</li>
+          <li>V záložce <strong>Fronta</strong> můžeš položky filtrovat, řadit (např. nejpomalejší první) a odškrtnout to, co teď nechceš obnovovat.</li>
+          <li>Přepni na <strong>APPLY</strong> a nech zapnutou volbu <strong>Jen z DRY-RUN</strong> — program obnoví jen vybrané soubory bez opakovaného skenu disku.</li>
+          <li>Před <strong>APPLY</strong> zavři herní launchery, prohlížeče a aplikace zapisující na disk. Zámek fyzického disku navíc hlídá, aby neběžely dvě instance nad stejným SSD (např. <code>C:\\</code> a <code>D:\\</code> na <code>Disk 0</code>).</li>
+          <li>Pro herní/datové disky nech <strong>v6 Bezpečný přepis</strong>, pro systémový <code>C:\\</code> zvol <strong>v7 Systémový hybrid</strong> a po dokončení použij <strong>TRIM (defrag /L)</strong> nebo přepínač <strong>Auto-TRIM</strong>.</li>
+        </ul>
+      </div>
+      <div class="help-card">
+        <h3>Novinky v9.6–v9.13 WebView</h3>
+        <ul>
+          <li><strong>EZ / Pro režim + vylepšení (v9.13):</strong> přepínač <code>EZ | Pro</code> v horní liště (uložen v <code>config.json</code>), automatický návrh profilu po kliknutí na kartu disku v režimu <code>EZ</code>, instantní stylovaný S.M.A.R.T. tooltip místo pomalého Windows <code>title</code>, skutečný jádrový mutex <code>Global\\SSDGentleRefresh_Disk_&lt;N&gt;</code> (<code>CreateMutexW</code> s fallbackem <code>Local\\</code>) a varování při S.M.A.R.T. problémech před <code>APPLY</code>.</li>
+          <li><strong>Oprava vypnutí tepelné pojistky (v9.12):</strong> opraven HTML5 bug v řádku <em>Tepelná pojistka</em> (dva <code>&lt;input&gt;</code> elementy uvnitř jednoho <code>&lt;label&gt;</code> způsobovaly, že kliknutí na přepínač i text vždy přesměrovalo fokus do políčka teploty <code>70</code> místo přepnutí pojistky). Při vypnuté pojistce teď log a status ukazují čistě <code>SLC pauza</code>.</li>
+          <li><strong>S.M.A.R.T. zdraví a statistiky (v9.11):</strong> na každé kartě disku je zobrazen barevný štítek zdraví (<code>♥ %</code>) a po najetí myši přehled celkového čtení/zápisu (<code>TB</code>), provozních hodin, zapnutí, nečekaných vypnutí, rezervy a chyb médií (NVMe Log <code>0x02</code> + vybrané SATA/USB atributy).</li>
+          <li><strong>Opravy v9.10:</strong> nativní Win32 kopírování do schránky (funguje i v WebView2), progress bar na <code>100 %</code> u <code>approx</code>/<code>indeterminate</code>/<code>TRIM</code>, ukládání světlého/tmavého motivu do <code>config.json</code>, oprava OneDrive podsložek, validace PNG/CSV/<code>.jsonl</code> a uzamčení tlačítek fronty/historie za běhu.</li>
+          <li><strong>Balíček podpory pro všechna SSD (v9.9):</strong> NVMe Gen3/4/5, SATA/AHCI (<code>SMART_RCV_DRIVE_DATA</code> + <code>ATA_PASS_THROUGH</code>), USB/externí SSD (<code>SAT-16</code>), detekce <code>SSD</code> vs <code>HDD</code>, zdraví NVMe (opotřebení %, rezerva %, TBW, chyby), profily <code>Gen3</code>/<code>SATA</code> a tlačítko <strong>Diag</strong> pro kopírovatelný report.</li>
+          <li><strong>CS / EN přepínač jazyků</strong> v horní liště — přeloží rozhraní, nápovědu, graf, dialogy i výstup operací (volba se ukládá do <code>ssd_gentle_refresh_config.json</code>).</li>
+          <li><strong>Tepelná pojistka NVMe</strong> (výchozí 70 °C, hystereze 10 °C) — běží navíc k pravidelné 10s SLC pauze po každých 32 GiB (ta zůstává aktivní vždy).</li>
+          <li><strong>Perzistentní fronta, vlastní profily, Porovnat CSV, zoom grafu (kolečko/tažení) &amp; klik na bod → Průzkumník, návrh prahu Auto, Auto-TRIM</strong>.</li>
+          <li><strong>Auditovaný engine v8.6:</strong> zachování rozšířených atributů NTFS, záchrana <code>ReplaceFileW 1175/1176/1177</code>, striktní ochrana hardlinků ve <code>v6</code>, cesty &gt; 260 znaků, okamžité přerušení <code>defrag /L</code>.</li>
+        </ul>
+      </div>
+      <div class="help-card">
+        <h3>Co na živém C:\\ nepřesune ani v9.13</h3>
+        <ul>
+          <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
+          <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
+          <li>Skrytý oddíl EFI (FAT32 mimo C:\\).</li>
+        </ul>
+      </div>`,
+  },
+  en: {
+    brandSub: "Audited Win32 engine v8.6 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
+    checkingRights: "Checking rights...",
+    admin: "Administrator",
+    stdUser: "Standard user",
+    noShort: "NO",
+    themeTitle: "Switch light / dark theme",
+    btnDiag: "Diag",
+    btnDiagTitle: "Read-only diagnostics for all drives and SMART probes (copyable report)",
+    diagTitle: "Drive Diagnostics (read-only)",
+    diagCopy: "Copy report",
+    diagLoading: "Running read-only diagnostics...",
+    diagErr: "Diagnostics failed.",
+    btnDrives: "↻ Drives",
+    btnDrivesTitle: "Refresh drive temperatures and capacity",
+    secTarget: "Target drive / folder",
+    targetPlaceholder: "C:\\ or folder path",
+    hintTarget: "Choose an entire local volume (e.g. C:\\) or a specific folder. Clicking a drive card above fills the path automatically.",
+    btnBrowse: "Browse",
+    hintBrowse: "Opens a folder picker for a targeted scan or refresh.",
+    secMode: "Run mode",
+    segDry: "DRY-RUN (read)",
+    hintSegDry: "DRY-RUN: Safe read-only benchmark with zero writes. Bypasses Windows RAM cache, plots the graph, and saves cold files to the queue for APPLY.",
+    segApply: "APPLY (refresh)",
+    hintSegApply: "APPLY: Actually refreshes slow files into fresh NAND cells (requires confirmation). Skips re-scanning when the queue is active.",
+    hintQueueCard: "Uses only cold files captured by the last smart DRY-RUN without re-scanning the drive. Unfinished or TBW-capped items stay in the queue.",
+    btnClearQueueTitle: "Clear DRY-RUN queue",
+    secPresets: "Quick profiles",
+    btnSaveProf: "+ Save",
+    hintSaveProf: "Saves current settings as a custom named profile in ssd_gentle_refresh_config.json.",
+    hintPreG5: "Gen5 data/game SSD (e.g. Crucial T700): 3500 MB/s threshold, min 8 MiB, safe v6 replace.",
+    hintPreG4: "Gen4 / HMB data SSD (e.g. Lexar NM790, KC3000): 2500 MB/s threshold, min 8 MiB, safe v6 replace.",
+    hintPreG3: "Gen3 NVMe SSD: 1500 MB/s threshold, min 8 MiB, safe v6 replace.",
+    hintPreSata: "SATA SSD (2.5\" / M.2 SATA): 250 MB/s threshold, min 4 MiB, safe v6 replace.",
+    hintPreOS: "Smart refresh for system C:\\ incl. Windows/WinSxS (1000 MB/s threshold, hybrid engine, saves TBW).",
+    hintPreFull: "Full C: (DiskFresh style): moves everything via NTFS Move without benchmark or SHA-256, without touching free space.",
+    btnDelProfTitle: "Delete selected custom profile",
+    customProfOpt: "Custom profiles...",
+    secMethod: "Refresh method",
+    hintMethod: "v6 = .tmp copy + SHA-256 + atomic ReplaceFileW. Hybrid = v6 for data + NTFS Move for Windows/WinSxS/locked. Pure NTFS Move = kernel cluster move with no .tmp.",
+    optHybrid: "v7 System Hybrid (recommended for C:\\)",
+    optReplace: "v6 Safe Replace (.tmp copy + SHA-256 — games/data)",
+    optMove: "v7 Pure NTFS Move (FSCTL_MOVE_FILE for all)",
+    lblThresh: "Avg (MB/s)",
+    hintProbe: "Runs a quick read-only probe (NO_BUFFERING, max 3 files) and suggests ~45% of typical SSD speed.",
+    hintThresh: "Files slower than this average (or with P5 below 60%) are marked cold. Recommended: 40–50% of typical SSD speed.",
+    lblMinSize: "Min size (MiB)",
+    hintMinSize: "Keep 4–8 MiB for smart scans (small files are skewed by NTFS overhead). Set 0 for Full Refresh.",
+    lblTbw: "TBW limit (GiB)",
+    hintTbw: "Safety write cap per run. Next run resumes seamlessly via the .jsonl log.",
+    lblBlock: "Block (1–256 MiB)",
+    hintBlock: "Aligned transfer block size (NO_BUFFERING) and NTFS Move chunk. 16 MiB is ideal for NVMe.",
+    secWhat: "What & how to refresh",
+    togSystem: "System folders (Windows, WinSxS)",
+    hintSystem: "Includes C:\\Windows, Program Files, and WinSxS. Hardlinks are deduplicated and strictly blocked in pure v6.",
+    togFull: "Full Refresh (skip speed test)",
+    hintFull: "Skips benchmarking and refreshes all matching files without rewriting free space or breaking TRIM.",
+    togVerifySha: "Verify SHA-256 on NTFS Move",
+    hintVerifySha: "Checks SHA-256 before and after NTFS Move and measures post-move speed for green dots. Full C: disables this for speed.",
+    togAvgOnly: "Average only (avg), ignore P5",
+    hintAvgOnly: "Checks only avg < threshold and ignores single P5 block dips. Useful to avoid rewriting fast files for one slow block.",
+    togAutoTrim: "Auto-TRIM after APPLY completes",
+    hintAutoTrim: "Automatically runs TRIM (defrag /L) after APPLY completes successfully (requires Admin and local volume).",
+    secFilters: "Filters & TBW protection",
+    togJitter: "False-dip filter (Anti-jitter)",
+    hintJitter: "Re-tests slow zones (multiple zones for large files) on P5 or Avg dips to avoid wasting TBW on background spikes.",
+    togThermal: "Thermal guard",
+    thermalInputTitle: "Max temp °C (45–95)",
+    hintThermal: "Pauses writes when NVMe exceeds the limit and waits until it cools 10 °C lower (Stop works immediately). The regular 10s SLC pause always runs independently.",
+    togOneDrive: "Skip entire OneDrive",
+    hintOneDrive: "Online-only and offline files are never downloaded. This also skips local OneDrive folders incl. 'OneDrive - ...' and root selection.",
+    togIgnoreLog: "Ignore history (.jsonl)",
+    hintIgnoreLog: "Disables skipping previously refreshed files recorded in ssd_gentle_refresh_log.jsonl.",
+    defaultHint: "Hover over any setting or toggle for a clear explanation.",
+    btnStartDry: "▶ Start DRY-RUN",
+    btnStartQueue: "▶ Refresh from DRY-RUN",
+    btnStartApply: "▶ Start APPLY",
+    btnPause: "⏸ Pause",
+    btnResume: "▶ Resume",
+    btnStop: "■ Stop",
+    btnFolder: "📂 Folder",
+    btnFolderTitle: "Open application and log folder",
+    kpiScanned: "Scanned",
+    kpiCold: "Target / cold",
+    kpiRefreshed: "Refreshed",
+    kpiJitter: "Jitter saved",
+    kpiSkipped: "Unmoved / skipped",
+    kpiErrors: "Errors",
+    kpiErrNoSha: "No SHA: {n}",
+    kpiErrSeeLog: "See log / graph",
+    readyDot: "Ready.",
+    readyToRun: "Ready to run",
+    processing: "Processing...",
+    processedGib: "Processed {g} GiB",
+    doneGib: "Done · {g} GiB",
+    filesShort: "files",
+    etaPaused: "ETA: paused",
+    tabGraph: "📈 Measurement Graph",
+    tabQueueFmt: "🗂 Queue ({n})",
+    tabConsole: "📋 Operation Log",
+    tabHistory: "🕒 History (.jsonl)",
+    tabHelp: "? Help",
+    gAxisGib: "X-axis: GiB",
+    gAxisIdx: "Order (#)",
+    gAfter: "After refresh",
+    gThresh: "Thresholds",
+    gOnlyCold: "Only cold/refreshed/errors",
+    btnResetZoom: "Reset zoom",
+    btnCompareCsv: "Compare CSV",
+    btnCompareCsvTitle: "Loads a previous DRY-RUN CSV and draws it as baseline",
+    btnClearCompareTitle: "Hide CSV comparison",
+    btnExportCsv: "Export CSV",
+    btnSavePng: "Save PNG",
+    graphSummaryFmt: "Min avg: {minA}  |  Mean avg: {meanA}  |  Max avg: {maxA}  |  Min P5: {minP5}  |  After refresh: {after}  |  Points: {pts}",
+    ptsInGraph: "{tot} ({inG} plotted)",
+    chartEmpty: "No measurement data yet. Start DRY-RUN or APPLY — the graph plots live.",
+    chartFilterEmpty: "Filter 'Only cold/refreshed/errors' matched no points (or Full Refresh is running without measurements).",
+    axisXGib: "Scanned data volume (GiB)",
+    axisXIdx: "Measured file order (#)",
+    threshAvgLbl: "Avg threshold {v} MB/s",
+    threshP5Lbl: "P5 threshold {v} MB/s",
+    legAvg: "Avg speed",
+    legP5: "P5 blocks",
+    legCold: "Cold",
+    legAfter: "After refresh",
+    legBaseline: "Baseline CSV",
+    legErr: "Error",
+    targetLbl: "Target: {p}",
+    tipOk: "OK (fast)",
+    tipCold: "COLD",
+    tipJitter: "JITTER (skipped)",
+    tipRefreshed: "REFRESHED ({e})",
+    tipErr: "ERROR ({e})",
+    tipAfter: "After refresh: {v} MB/s{g}",
+    tipFooter: "Click = Explorer · Wheel/drag = zoom",
+    queueCardTitle: "DRY-RUN only: {cnt} files ({gib} GiB)",
+    queueStopTag: " · incomplete",
+    queueDiskTag: " · saved",
+    queueSearchPh: "Filter queue by path...",
+    qSortAvg: "Sort: Slowest avg",
+    qSortP5: "Sort: Slowest P5",
+    qSortSizeDesc: "Sort: Largest",
+    qSortSizeAsc: "Sort: Smallest",
+    qSortPath: "Sort: Path A–Z",
+    qBtnAll: "All",
+    qBtnNone: "None",
+    qBtnInvert: "Invert",
+    qBtnRemoveUnchecked: "Remove unchecked",
+    qEmpty: "Queue is empty. Run a smart DRY-RUN — it saves to ssd_gentle_refresh_queue.json.",
+    qMetaFmt: "Selected: {sel} / {tot} files ({selG} / {totG} GiB)  |  Target: {tgt}  |  Threshold: {thr} MB/s  |  Saved on disk",
+    qColTrigger: "Trigger",
+    qColSize: "Size",
+    qColPath: "Path (click = Explorer)",
+    qRevealTitle: "Click to reveal file in Explorer",
+    logAll: "All",
+    logOk: "Refreshed",
+    logWarn: "Warnings",
+    logErr: "Errors",
+    btnCopy: "Copy",
+    btnClear: "Clear",
+    histSearchPh: "Filter by path or status...",
+    btnHistRefresh: "↻ Refresh",
+    btnHistDelete: "Delete .jsonl",
+    histCountFmt: "Shown {shown} / {tot}",
+    hColTime: "Time",
+    hColStatus: "Status",
+    hColSize: "Size",
+    hColSpeed: "Before → After",
+    hColPath: "Path",
+    modalCancel: "Cancel",
+    modalContinue: "Continue",
+    modalSave: "Save",
+    saveProfTitle: "Save custom profile",
+    saveProfBody: "Current settings (method, threshold, TBW, guards) will be saved to ssd_gentle_refresh_config.json.",
+    saveProfPh: "e.g. Games D: quiet",
+    delHistTitle: "Delete history (.jsonl)?",
+    delHistBody: "Permanently deletes ssd_gentle_refresh_log.jsonl. The next run starts fresh.",
+    delHistBtn: "Delete log",
+    applyTitle: "Confirm live refresh (APPLY)",
+    applyQueueTitle: "Confirm refresh from DRY-RUN queue",
+    applyBtn: "Start APPLY",
+    applyQueueBtn: "Refresh from DRY-RUN",
+    spaceWarn: "Free-space warning: Only {f} GiB free on {d} (v6 Replace needs space for a temporary .tmp copy).",
+    yes: "YES",
+    no: "NO",
+    extraLineFmt: "Thermal guard: {th} | Auto-TRIM: {at}",
+    qWarnStopped: "Note: Previous run/DRY-RUN did not finish — queue contains only captured/remaining items.",
+    qWarnMethod: 'Note: DRY-RUN used method "{a}", APPLY is now set to "{b}".',
+    qWarnTarget: "Note: The queue target ({a}) will be processed, not the current input ({b}).",
+    qWarnAvgOnly: "AVG-ONLY mode: queued files with avg >= original threshold will be skipped (kept in queue).",
+    qApplyBody: "Source: DRY-RUN queue ({sel} / {tot} selected files, {gib} GiB — no re-scan)\nTarget: {tgt}\nMethod: {method} | Order: {order}\nTBW limit: {tbw} GiB | Block: {blk} MiB\n{extra}\n\nEach file is re-verified before writing (existence, size, mtime, cloud, hardlinks).{warns}\n\nSave your work and close disk-heavy apps before starting.",
+    applyModeFull: "FULL REFRESH (refreshes all matching files)",
+    applyModeAvg: "SMART — average only (avg < {t} MB/s, P5 ignored)",
+    applyModeSmart: "SMART (avg < {t} MB/s or P5 < 60%)",
+    applyBody: "Target: {tgt}\nMethod: {method}\nSelection: {mode}\nSystem folders: {sys}\nMin size: {min} MiB | TBW limit: {tbw} GiB\n{extra}{space}\n\nSave your work and close disk-heavy apps before starting.",
+    p5Off: "P5: off",
+    p5Invalid: "invalid",
+    csvRowsFmt: "CSV: {n} rows",
+    cmpMatchedFmt: "Compare ({name}): matched {m} files  |  Baseline avg {ba} → Current avg {ca} MB/s ({s}{dm} MB/s, {s}{dp}%)  |  Improved: {imp} · Regressed: {reg}",
+    cmpNoMatchFmt: "Compare ({name}): {tot} baseline points (no matching paths in current graph).",
+    drvLocal: "Local drive",
+    drvDisk: "Disk {n}",
+    drvAlignWarn: "⚠ Align.",
+    drvAlignWarnTitle: "Partition is not aligned to the physical sector boundary",
+    drvTipBus: "Interface: {b}",
+    drvTipPcie: "PCIe: {cur} (max {max} · {gts})",
+    drvTipPcieSimple: "PCIe: {cur} ({gts})",
+    drvTipUnaligned: "MISALIGNED (offset {o} B)",
+    drvTipAligned: "aligned (offset {o} B)",
+    drvTipSectors: "Sectors: {l} B log. / {p} B phys. ({f}) · {a}",
+    drvTipSensors: " · Sensors: {s}",
+    drvTipWarn: "warn {v}°C",
+    drvTipCrit: "crit {v}°C",
+    drvTipTemp: "Temp: {t}°C{lim}{sens}",
+    drvTipTempNA: "Temp: unavailable (controller did not report a sensor; click Diag or try Admin)",
+    drvTipType: "Media type: {m}",
+    drvTipHealth: "S.M.A.R.T. health: {h}%{extra}",
+    drvTipHealthNvmeMeta: " (wear {u}% · spare {s}%{thr})",
+    drvTipSpareThr: ", threshold {t}%",
+    drvTipRead: "Total read: {tb} TB",
+    drvTipWrite: "Total written: {tb} TB",
+    drvTipPoh: "Power-on: {h} h",
+    drvTipCycles: "Power cycles: {c}",
+    drvTipUnsafe: "Unsafe shutdowns: {u}",
+    drvTipErr: "Media errors: {e}",
+    drvTipErrLog: "Error log entries: {n}",
+    drvTipCritWarn: "⚠ NVMe Critical Warning: {w}",
+    drvTipSmartNA: "S.M.A.R.T.: unavailable (try Diag or Admin)",
+    drvHealthTitle: "S.M.A.R.T. health: {h}%",
+    modeEz: "EZ",
+    modeAdv: "Pro",
+    modeEzTitle: "Simple mode (safe defaults)",
+    modeAdvTitle: "Advanced mode (all controls)",
+    ezSafeTitle: "Safe automatic defaults",
+    ezSafeDesc: "Click a drive card above — EZ mode picks a matching profile automatically. Your Pro settings stay untouched.",
+    ezPillTherm: "70 °C guard",
+    ezPillBlk: "16 MiB block",
+    toastEzAutoProf: "EZ: drive {d} → {p} profile ({s} MB/s).",
+    toastEzHdd: "EZ: {d} is an HDD — profile was not auto-changed.",
+    dtSecDev: "Device",
+    dtSecSmart: "S.M.A.R.T. data",
+    dtLblType: "Media type",
+    dtLblBus: "Interface",
+    dtLblPcie: "PCIe link",
+    dtLblSec: "Sectors",
+    dtLblAlign: "Alignment",
+    dtLblTemp: "Temperature",
+    dtLblSens: "Sensors",
+    dtLblLim: "Limits",
+    dtLblHealth: "Health",
+    dtLblWear: "Wear used",
+    dtLblSpare: "Spare",
+    dtLblRead: "Total read",
+    dtLblWrite: "Total written",
+    dtLblPoh: "Power-on time",
+    dtLblCycles: "Power cycles",
+    dtLblUnsafe: "Unsafe shutdowns",
+    dtLblErr: "Media errors",
+    dtLblErrLog: "Error log entries",
+    smartWarnCrit: "S.M.A.R.T. WARNING: NVMe Critical Warning {w} on {d} — back up data before APPLY!",
+    smartWarnErr: "S.M.A.R.T. WARNING: Drive {d} reports media errors / reallocated sectors ({e}) — back up before APPLY!",
+    smartWarnSpare: "S.M.A.R.T. WARNING: Drive {d} has low spare blocks ({s}%, threshold {t}%).",
+    smartWarnHealth: "S.M.A.R.T. WARNING: Drive {d} has reduced health ({h}%) — consider backing up before heavy writes!",
+    hddWarn: "HDD WARNING: Drive {d} reports rotational seek penalty (mechanical HDD) — this tool is designed for flash SSDs!",
+    usbWarn: "USB note: External USB SSD {d} — v6 Replace is recommended; TRIM may not pass through some USB bridges.",
+    drvUsed: "Used {u} GiB ({p}%)",
+    drvFree: "Free {f} GiB",
+    toastPreset: "Profile applied.",
+    toastProfSaved: 'Profile "{n}" saved.',
+    toastProfLoaded: 'Profile "{n}" loaded.',
+    toastProfPick: "Select a profile to delete.",
+    toastProfDeleted: 'Profile "{n}" deleted.',
+    toastProbeEst: "Estimate for {b}: threshold {s} MB/s (no suitable sample file found).",
+    toastProbeOk: "Measured avg {m} MB/s ({n} files) → suggested threshold {s} MB/s.",
+    toastProbeErr: "Threshold probe failed.",
+    toastOpenFolderErr: "Could not open folder: {e}",
+    toastRevealErr: "Cannot open file in Explorer.",
+    toastNoUnchecked: "There are no unchecked items.",
+    toastRemovedQ: "Removed {n} items from queue.",
+    toastClearedQ: "DRY-RUN queue cleared.",
+    toastStartErr: "Cannot start operation.",
+    toastStartedQueue: "Started refresh from DRY-RUN queue (no re-scan).",
+    toastStartedApply: "Started refresh (APPLY).",
+    toastStartedDry: "Started benchmark (DRY-RUN).",
+    toastTrimErr: "Cannot start TRIM.",
+    toastTrimStarted: "Started TRIM on {d}",
+    toastCopied: "Log copied to clipboard.",
+    toastCopyErr: "Copy failed.",
+    toastCopyEmpty: "Nothing to copy.",
+    qTruncFmt: "  |  (showing first {shown} / {tot})",
+    toastCsvLoadErr: "Failed to load CSV.",
+    toastCsvLoaded: "Baseline CSV loaded: {n}",
+    toastCsvSaved: "CSV saved: {p}",
+    toastCsvErr: "CSV export failed.",
+    toastPngNoData: "No data in graph.",
+    toastPngSaved: "PNG saved: {p}",
+    toastPngErr: "PNG save failed.",
+    toastHistErr: "Cannot load history: {e}",
+    toastHistDelErr: "Failed to delete log.",
+    toastLang: "Language switched to English.",
+    helpHtml: `
+      <div class="help-note">
+        <strong>Note on post-refresh speeds (SLC / DRAM cache):</strong>
+        Numbers shown immediately after rewriting/moving often benefit from freshly written data still sitting in the SSD's fast SLC or DRAM cache. The data is still genuinely rewritten into fresh NAND cells and TRIM frees old pages. Verify steady-state speed with a later DRY-RUN (after TRIM and a reboot) using <strong>Compare CSV</strong>.
+      </div>
+      <div class="help-card">
+        <h3>Recommended workflow</h3>
+        <ul>
+          <li>For system drive <code>C:\\</code> and <code>TRIM</code>, run the app as Administrator (green <strong>Administrator</strong> badge and <code>Backup/Volume OK</code> in the top bar).</li>
+          <li>Always run <strong>DRY-RUN</strong> first and review the <strong>Measurement Graph</strong>. Cold files are saved persistently to <code>ssd_gentle_refresh_queue.json</code> and shown in the <strong>Queue</strong> tab.</li>
+          <li>In the <strong>Queue</strong> tab, filter, sort (e.g. slowest first), and uncheck any files you do not want to refresh right now.</li>
+          <li>Switch to <strong>APPLY</strong> and keep <strong>DRY-RUN only</strong> enabled — only selected cold files will be refreshed without re-scanning the drive.</li>
+          <li>Close game launchers, browsers, and disk-heavy apps before <strong>APPLY</strong>. The physical-disk lock also blocks running two instances on the same SSD (e.g. <code>C:\\</code> and <code>D:\\</code> on <code>Disk 0</code>).</li>
+          <li>Use <strong>v6 Safe Replace</strong> for game/data drives, <strong>v7 System Hybrid</strong> for <code>C:\\</code>, and run <strong>TRIM (defrag /L)</strong> (or enable <strong>Auto-TRIM</strong>) afterwards.</li>
+        </ul>
+      </div>
+      <div class="help-card">
+        <h3>New in v9.6–v9.13 WebView</h3>
+        <ul>
+          <li><strong>EZ / Pro mode &amp; upgrades (v9.13):</strong> top-bar <code>EZ | Pro</code> switcher (persisted in <code>config.json</code>), auto-profile on drive-card click in <code>EZ</code> mode, instant styled S.M.A.R.T. hover popover replacing slow native Windows <code>title</code>, true kernel <code>Global\\SSDGentleRefresh_Disk_&lt;N&gt;</code> mutex (<code>CreateMutexW</code> with <code>Local\\</code> fallback), and S.M.A.R.T. health warnings before <code>APPLY</code>.</li>
+          <li><strong>Thermal guard toggle fix (v9.12):</strong> fixed an HTML5 bug on the <em>Thermal guard</em> row (two <code>&lt;input&gt;</code> elements inside one implicit <code>&lt;label&gt;</code> routed clicks on the switch and text to the <code>70</code> °C box instead of toggling the switch). When turned off, status now reads purely <code>SLC pause</code>.</li>
+          <li><strong>S.M.A.R.T. health &amp; stats (v9.11):</strong> each drive card shows a color-coded health pill (<code>♥ %</code>) and hovering displays total read/written (<code>TB</code>), power-on hours, power cycles, unsafe shutdowns, spare %, and media errors (NVMe Log <code>0x02</code> + selected SATA/USB attributes).</li>
+          <li><strong>v9.10 fixes:</strong> native Win32 clipboard copy (works in WebView2), <code>100%</code> progress bar completion for <code>approx</code>/<code>indeterminate</code>/<code>TRIM</code>, theme persistence in <code>config.json</code>, OneDrive subfolder check, PNG/CSV/<code>.jsonl</code> validation, and disabling queue/history actions while running.</li>
+          <li><strong>Universal SSD Support Pack (v9.9):</strong> NVMe Gen3/4/5, SATA/AHCI (<code>SMART_RCV_DRIVE_DATA</code> + <code>ATA_PASS_THROUGH</code>), USB/external SSDs (<code>SAT-16</code>), <code>SSD</code> vs <code>HDD</code> detection, NVMe health (wear %, spare %, TBW, media errors), <code>Gen3</code>/<code>SATA</code> presets, and the <strong>Diag</strong> copyable report button.</li>
+          <li><strong>CS / EN language switcher</strong> in the top bar — translates the UI, help, graph, dialogs, and operation log (persisted in <code>ssd_gentle_refresh_config.json</code>).</li>
+          <li><strong>NVMe Thermal guard</strong> (default 70 °C, 10 °C hysteresis) — runs in addition to the regular 10s SLC pause every 32 GiB (which always remains active).</li>
+          <li><strong>Persistent queue, custom profiles, Compare CSV, graph X-zoom (wheel/drag) &amp; click point → Explorer, Auto threshold probe, Auto-TRIM</strong>.</li>
+          <li><strong>Audited v8.6 engine:</strong> preserves extended NTFS attributes, safe <code>ReplaceFileW 1175/1176/1177</code> recovery, strict hardlink blocking in pure <code>v6</code>, long paths &gt; 260 chars, and cancellable <code>defrag /L</code>.</li>
+        </ul>
+      </div>
+      <div class="help-card">
+        <h3>What even v9.13 cannot move on live C:\\</h3>
+        <ul>
+          <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
+          <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
+          <li>The hidden EFI boot partition (FAT32 outside C:\\).</li>
+        </ul>
+      </div>`,
+  },
+};
+
+const state = {
+  ready: false,
+  lang: "cs",
+  applyMode: false,
+  useDryQueue: false,
+  dryQueue: { count: 0, selected_count: 0, total_bytes: 0, selected_bytes: 0, target: "", threshold: 0, method: "", ts: "", stopped: false, persisted: false },
+  dryQueueVer: -1,
+  queueItems: [],
+  customProfiles: {},
+  compareData: null,
+  lastDrives: [],
+  lastInitInfo: null,
+  lastStats: null,
+  lastProgress: null,
+  lastCsvRows: 0,
+  zoom: null,
+  dragZoom: null,
+  saveCfgTimer: null,
+  running: false,
+  paused: false,
+  theme: "dark",
+  uiMode: "advanced",
+  graphVer: -1,
+  points: [],
+  threshold: 1000,
+  avgOnly: false,
+  targetLabel: "",
+  summary: {},
+  renderedPts: [],
+  plotBox: { x0: 70, y0: 26, x1: 600, y1: 300 },
+  logFilter: "all",
+  logs: [],
+  historyRows: [],
+  historyTotal: 0,
+  historyLoaded: false,
+  prevJobKind: "",
+  modalResolve: null,
+  pollTimer: null,
+  telemetryTimer: null,
+};
+
+function t(key, vars = null) {
+  const dict = I18N[state.lang] || I18N.cs;
+  let s = (dict[key] !== undefined ? dict[key] : I18N.cs[key]) ?? key;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) {
+      s = s.replaceAll(`{${k}}`, String(v));
+    }
+  }
+  return s;
+}
+
+function numLoc() { return state.lang === "en" ? "en-US" : "cs-CZ"; }
+function $(id) { return document.getElementById(id); }
+
+function escapeHtml(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function shortenPath(p, maxLen = 56) {
+  if (!p || p.length <= maxLen) return p || "";
+  return p.slice(0, 22) + "..." + p.slice(-(maxLen - 25));
+}
+
+function niceStep(maxVal, targetTicks = 6) {
+  if (maxVal <= 0) return 100;
+  const raw = maxVal / Math.max(1, targetTicks);
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  let nice = 10;
+  if (norm <= 1) nice = 1;
+  else if (norm <= 2) nice = 2;
+  else if (norm <= 2.5) nice = 2.5;
+  else if (norm <= 5) nice = 5;
+  return nice * mag;
+}
+
+function renderAdminBadge() {
+  const info = state.lastInitInfo;
+  if (!info) return;
+  const adm = $("adminBadge");
+  if (info.admin) {
+    adm.className = "badge ok";
+    adm.innerHTML = `<span class="dot"></span>${escapeHtml(t("admin"))}`;
+    const bkp = info.privileges.SeBackupPrivilege ? "OK" : t("noShort");
+    const vol = info.privileges.SeManageVolumePrivilege ? "OK" : t("noShort");
+    const pb = $("privBadge");
+    pb.style.display = "inline-flex";
+    pb.className = (bkp === "OK" && vol === "OK") ? "badge ok" : "badge warn";
+    pb.textContent = `Backup:${bkp} · Volume:${vol}`;
+  } else {
+    adm.className = "badge warn";
+    adm.innerHTML = `<span class="dot"></span>${escapeHtml(t("stdUser"))}`;
+  }
+}
+
+function renderHelp() {
+  const el = $("helpContent");
+  if (el) el.innerHTML = t("helpHtml");
+}
+
+function applyUiMode(mode, notifyBackend = false) {
+  const m = mode === "ez" ? "ez" : "advanced";
+  state.uiMode = m;
+  document.body.classList.toggle("ui-ez", m === "ez");
+  if ($("modeEz")) $("modeEz").classList.toggle("active", m === "ez");
+  if ($("modeAdv")) $("modeAdv").classList.toggle("active", m === "advanced");
+  if (notifyBackend && window.pywebview?.api?.set_ui_mode) {
+    window.pywebview.api.set_ui_mode(m);
+  }
+}
+
+function setUiMode(mode) {
+  applyUiMode(mode, true);
+}
+
+function applyStaticI18n() {
+  document.documentElement.lang = state.lang;
+  $("langCs").classList.toggle("active", state.lang === "cs");
+  $("langEn").classList.toggle("active", state.lang === "en");
+  if ($("modeEz")) $("modeEz").classList.toggle("active", state.uiMode === "ez");
+  if ($("modeAdv")) $("modeAdv").classList.toggle("active", state.uiMode === "advanced");
+
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const k = el.getAttribute("data-i18n");
+    if (k) el.textContent = t(k);
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach(el => {
+    const k = el.getAttribute("data-i18n-placeholder");
+    if (k) el.placeholder = t(k);
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach(el => {
+    const k = el.getAttribute("data-i18n-title");
+    if (k) el.title = t(k);
+  });
+  document.querySelectorAll("[data-i18n-hint]").forEach(el => {
+    const k = el.getAttribute("data-i18n-hint");
+    if (k) el.setAttribute("data-hint", t(k));
+  });
+
+  if ($("hintBox")) $("hintBox").textContent = t("defaultHint");
+  renderAdminBadge();
+  renderHelp();
+  renderDrives(state.lastDrives);
+  renderCustomProfiles(state.customProfiles);
+  renderDryQueue(state.dryQueue);
+  renderQueueTable();
+  updateStartButton();
+  updateP5();
+  if (state.paused) $("btnPause").textContent = t("btnResume");
+  else $("btnPause").textContent = t("btnPause");
+  const sm = $("statusMsg").textContent;
+  if (sm === "Připraveno." || sm === "Ready.") $("statusMsg").textContent = t("readyDot");
+  else if (sm === "Hotovo." || sm === "Done.") $("statusMsg").textContent = state.lang === "en" ? "Done." : "Hotovo.";
+  else if (sm === "Běh zastaven uživatelem." || sm === "Run stopped by user.") $("statusMsg").textContent = state.lang === "en" ? "Run stopped by user." : "Běh zastaven uživatelem.";
+  else if (sm === "Zastaveno." || sm === "Stopped.") $("statusMsg").textContent = state.lang === "en" ? "Stopped." : "Zastaveno.";
+  else if (sm === "Pozastaveno uživatelem..." || sm === "Paused by user...") $("statusMsg").textContent = state.lang === "en" ? "Paused by user..." : "Pozastaveno uživatelem...";
+  updateStatsUI(state.lastStats);
+  updateProgressUI(state.lastProgress, state.running, state.paused);
+  updateGraphSummary(state.summary || {});
+  renderCompareSummary();
+  $("tabRightInfo").textContent = state.lastCsvRows ? t("csvRowsFmt", { n: state.lastCsvRows.toLocaleString(numLoc()) }) : "";
+  if (state.historyLoaded) $("histCount").textContent = t("histCountFmt", { shown: state.historyRows.length, tot: state.historyTotal || 0 });
+  drawGraph();
+}
+
+async function setLanguage(lang, notifyBackend = true) {
+  state.lang = lang === "en" ? "en" : "cs";
+  try { localStorage.setItem("ssd_gr_lang", state.lang); } catch (_) {}
+  applyStaticI18n();
+  if (notifyBackend && state.ready && window.pywebview?.api?.set_language) {
+    const res = await window.pywebview.api.set_language(state.lang);
+    if (res && res.title) document.title = res.title;
+    showToast(t("toastLang"), "ok");
+  }
+}
+
+function showToast(msg, kind = "ok") {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "toast show " + kind;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.className = "toast"; }, 3200);
+}
+
+function openModal(title, body, confirmText = null, danger = false) {
+  if (state.modalResolve) { const prev = state.modalResolve; state.modalResolve = null; prev(false); }
+  return new Promise(resolve => {
+    state.modalResolve = resolve;
+    $("modalTitle").textContent = title;
+    $("modalBody").textContent = body;
+    $("modalInput").style.display = "none";
+    const btn = $("modalConfirmBtn");
+    btn.textContent = confirmText || t("modalContinue");
+    btn.className = danger ? "btn btn-danger" : "btn btn-primary";
+    $("modalBg").classList.add("open");
+  });
+}
+
+function openInputModal(title, body, placeholder = "") {
+  if (state.modalResolve) { const prev = state.modalResolve; state.modalResolve = null; prev(null); }
+  return new Promise(resolve => {
+    state.modalResolve = ok => resolve(ok ? $("modalInput").value.trim() : null);
+    $("modalTitle").textContent = title;
+    $("modalBody").textContent = body;
+    const inp = $("modalInput");
+    inp.value = "";
+    inp.placeholder = placeholder;
+    inp.style.display = "block";
+    const btn = $("modalConfirmBtn");
+    btn.textContent = t("modalSave");
+    btn.className = "btn btn-primary";
+    $("modalBg").classList.add("open");
+    setTimeout(() => inp.focus(), 30);
+  });
+}
+
+function closeModal(result) {
+  $("modalBg").classList.remove("open");
+  $("modalBody").classList.remove("mono");
+  if (state.modalResolve) {
+    const r = state.modalResolve;
+    state.modalResolve = null;
+    r(result);
+  }
+}
+
+const ICON_SUN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
+const ICON_MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+
+function applyTheme(theme, notifyBackend = true) {
+  state.theme = theme === "light" ? "light" : "dark";
+  const rootEl = document.documentElement;
+  rootEl.classList.add("theme-switching");
+  rootEl.setAttribute("data-theme", state.theme);
+  $("btnTheme").innerHTML = state.theme === "dark" ? ICON_SUN : ICON_MOON;
+  void rootEl.offsetHeight;
+  requestAnimationFrame(() => rootEl.classList.remove("theme-switching"));
+  try { localStorage.setItem("ssd_gr_theme", state.theme); } catch (_) {}
+  if (notifyBackend && state.ready && window.pywebview?.api?.set_theme) {
+    window.pywebview.api.set_theme(state.theme);
+  }
+  drawGraph();
+}
+
+function toggleTheme() {
+  applyTheme(state.theme === "dark" ? "light" : "dark", true);
+}
+
+function updateStartButton() {
+  if (!state.applyMode) {
+    $("btnStart").textContent = t("btnStartDry");
+  } else if (state.useDryQueue && (state.dryQueue?.count || 0) > 0) {
+    $("btnStart").textContent = t("btnStartQueue");
+  } else {
+    $("btnStart").textContent = t("btnStartApply");
+  }
+}
+
+function renderDryQueue(q) {
+  const card = $("queueCard");
+  const tabBtn = $("tabBtnQueue");
+  const count = (q && q.count) || 0;
+  const selCount = (q && q.selected_count !== undefined) ? q.selected_count : count;
+  const selBytes = (q && q.selected_bytes !== undefined) ? q.selected_bytes : ((q && q.total_bytes) || 0);
+  if (tabBtn) tabBtn.textContent = t("tabQueueFmt", { n: selCount !== count ? `${selCount}/${count}` : count });
+  if (!card) return;
+  if (count <= 0) {
+    card.classList.remove("visible", "armed");
+    $("chkUseDryQueue").checked = false;
+    return;
+  }
+  const gib = (selBytes / (1024 ** 3)).toFixed(2);
+  const stopTag = q.stopped ? t("queueStopTag") : "";
+  const diskTag = q.persisted ? t("queueDiskTag") : "";
+  const cntTxt = selCount !== count ? `${selCount}/${count}` : count.toLocaleString(numLoc());
+  $("queueTitle").textContent = t("queueCardTitle", { cnt: cntTxt, gib });
+  $("queueSub").textContent = `${shortenPath(q.target || "", 26)}${stopTag}${diskTag}`;
+  $("chkUseDryQueue").checked = !!state.useDryQueue;
+  card.classList.add("visible");
+  card.classList.toggle("armed", state.applyMode && state.useDryQueue);
+}
+
+function syncDryQueue(q, ver) {
+  const nextQ = q || { count: 0, selected_count: 0, total_bytes: 0, selected_bytes: 0, target: "", threshold: 0, method: "", ts: "", stopped: false, persisted: false };
+  const changed = ver !== undefined && ver !== null && ver !== state.dryQueueVer;
+  const hadVer = state.dryQueueVer >= 0;
+  const prevCount = (state.dryQueue && state.dryQueue.count) || 0;
+  state.dryQueue = nextQ;
+  if (nextQ.count <= 0) {
+    state.useDryQueue = false;
+    state.queueItems = [];
+  } else if (changed && (!hadVer || nextQ.count > 0) && (prevCount === 0 || ver > state.dryQueueVer)) {
+    state.useDryQueue = true;
+  }
+  if (ver !== undefined && ver !== null) state.dryQueueVer = ver;
+  renderDryQueue(nextQ);
+  updateStartButton();
+  if (changed && $("tab-queue")?.classList.contains("active")) loadQueueTab();
+}
+
+async function loadQueueTab() {
+  if (!state.ready || !window.pywebview?.api?.get_dry_queue_items) return;
+  const res = await window.pywebview.api.get_dry_queue_items();
+  if (!res || !res.ok) return;
+  state.queueItems = res.items || [];
+  renderQueueTable();
+}
+
+function renderQueueTable() {
+  const body = $("queueBody");
+  const metaEl = $("queueMetaLine");
+  if (!body || !metaEl) return;
+  const items = state.queueItems || [];
+  if (!items.length) {
+    metaEl.textContent = t("qEmpty");
+    body.innerHTML = "";
+    return;
+  }
+  const sortMode = $("queueSortSelect")?.value || "avg_asc";
+  const q = ($("queueSearch")?.value || "").trim().toLowerCase();
+  const filtered = items.filter(it => !q || String(it.path || "").toLowerCase().includes(q));
+  filtered.sort((a, b) => {
+    if (sortMode === "avg_asc") return (a.avg ?? 1e12) - (b.avg ?? 1e12);
+    if (sortMode === "p5_asc") return (a.p5 ?? 1e12) - (b.p5 ?? 1e12);
+    if (sortMode === "size_desc") return (b.size || 0) - (a.size || 0);
+    if (sortMode === "size_asc") return (a.size || 0) - (b.size || 0);
+    return String(a.path || "").localeCompare(String(b.path || ""));
+  });
+  const selItems = items.filter(it => it.enabled);
+  const totB = items.reduce((s, it) => s + (it.size || 0), 0);
+  const selB = selItems.reduce((s, it) => s + (it.size || 0), 0);
+  const truncNote = filtered.length > 1500 ? t("qTruncFmt", { shown: 1500, tot: filtered.length }) : "";
+  metaEl.textContent = t("qMetaFmt", {
+    sel: selItems.length, tot: items.length,
+    selG: (selB / (1024 ** 3)).toFixed(2), totG: (totB / (1024 ** 3)).toFixed(2),
+    tgt: state.dryQueue?.target || "", thr: Math.round(state.dryQueue?.threshold || 0),
+  }) + truncNote;
+  const revTitle = escapeHtml(t("qRevealTitle"));
+  body.innerHTML = filtered.slice(0, 1500).map(it => {
+    const sz = ((it.size || 0) / (1024 * 1024)).toFixed(1) + " MiB";
+    const avgT = it.avg !== null && it.avg !== undefined ? `${Math.round(it.avg)}` : "—";
+    const p5T = it.p5 !== null && it.p5 !== undefined ? `${Math.round(it.p5)}` : "—";
+    const trigCls = it.trigger === "P5" ? "st-warn" : "st-err";
+    return `
+      <tr>
+        <td><input type="checkbox" data-qpath="${escapeHtml(it.path)}" ${it.enabled ? "checked" : ""} onchange="onQueueItemCheck(this.dataset.qpath, this.checked)" ${state.running ? "disabled" : ""}></td>
+        <td class="mono" style="white-space:nowrap;">${avgT}</td>
+        <td class="mono" style="white-space:nowrap;">${p5T}</td>
+        <td><span class="st-pill ${trigCls}">${escapeHtml(it.trigger || "—")}</span></td>
+        <td class="mono" style="white-space:nowrap;">${sz}</td>
+        <td class="mono queue-link" style="word-break:break-all;" data-qpath="${escapeHtml(it.path)}" onclick="revealFile(this.dataset.qpath)" title="${revTitle}">${escapeHtml(it.path)}</td>
+      </tr>`;
+  }).join("");
+}
+
+async function persistQueueSelection(sortMode = "keep") {
+  const disabled = state.queueItems.filter(it => !it.enabled).map(it => it.path);
+  const res = await window.pywebview.api.update_dry_queue_selection(disabled, sortMode);
+  if (res && res.ok) {
+    state.dryQueueVer = res.dry_queue_ver;
+    state.dryQueue = res.dry_queue;
+    renderDryQueue(res.dry_queue);
+    updateStartButton();
+  } else if (res && res.error) {
+    showToast(res.error, "err");
+  }
+}
+
+async function onQueueItemCheck(path, checked) {
+  const it = state.queueItems.find(x => x.path === path);
+  if (it) it.enabled = !!checked;
+  renderQueueTable();
+  await persistQueueSelection("keep");
+}
+
+async function queueSelectAll(val) {
+  if (state.running) return;
+  const q = ($("queueSearch")?.value || "").trim().toLowerCase();
+  state.queueItems.forEach(it => {
+    if (!q || String(it.path || "").toLowerCase().includes(q)) it.enabled = !!val;
+  });
+  renderQueueTable();
+  await persistQueueSelection("keep");
+}
+
+async function queueInvertSelection() {
+  if (state.running) return;
+  const q = ($("queueSearch")?.value || "").trim().toLowerCase();
+  state.queueItems.forEach(it => {
+    if (!q || String(it.path || "").toLowerCase().includes(q)) it.enabled = !it.enabled;
+  });
+  renderQueueTable();
+  await persistQueueSelection("keep");
+}
+
+async function queueRemoveUnchecked() {
+  if (state.running) return;
+  const rem = state.queueItems.filter(it => !it.enabled).map(it => it.path);
+  if (!rem.length) { showToast(t("toastNoUnchecked"), "ok"); return; }
+  const res = await window.pywebview.api.remove_dry_queue_items(rem);
+  if (res && res.ok) {
+    state.queueItems = state.queueItems.filter(it => it.enabled);
+    syncDryQueue(res.dry_queue, res.dry_queue_ver);
+    renderQueueTable();
+    showToast(t("toastRemovedQ", { n: rem.length }), "ok");
+  } else if (res && res.error) showToast(res.error, "err");
+}
+
+async function onQueueSortChange() {
+  if (state.running) return;
+  renderQueueTable();
+  scheduleSaveConfig();
+  if (!state.running && state.queueItems.length) {
+    await persistQueueSelection($("queueSortSelect").value);
+  }
+}
+
+async function revealFile(path) {
+  const res = await window.pywebview.api.reveal_in_explorer(path);
+  if (!res.ok) showToast(res.error || t("toastRevealErr"), "err");
+}
+
+function onQueueToggle() {
+  state.useDryQueue = $("chkUseDryQueue").checked && (state.dryQueue?.count || 0) > 0;
+  renderDryQueue(state.dryQueue);
+  updateStartButton();
+}
+
+async function clearDryQueue() {
+  if (state.running) return;
+  const res = await window.pywebview.api.clear_dry_queue();
+  if (res && res.ok) {
+    state.useDryQueue = false;
+    syncDryQueue(res.dry_queue, res.dry_queue_ver);
+    showToast(t("toastClearedQ"), "ok");
+  } else if (res && res.error) {
+    showToast(res.error, "err");
+  }
+}
+
+function setMode(apply) {
+  if (state.running) return;
+  state.applyMode = !!apply;
+  $("segDry").classList.toggle("active", !state.applyMode);
+  $("segApply").classList.toggle("active", state.applyMode);
+  renderDryQueue(state.dryQueue);
+  updateStartButton();
+}
+
+function updateP5() {
+  if ($("chkAvgOnly")?.checked) {
+    $("p5Preview").textContent = t("p5Off");
+    return;
+  }
+  const raw = $("thresholdInput").value.trim().replace(",", ".");
+  const v = Number(raw);
+  $("p5Preview").textContent = Number.isFinite(v) && v > 0 ? `P5: ${Math.round(v * 0.6)}` : t("p5Invalid");
+}
+
+function formatEta(sec) {
+  if (sec === null || sec === undefined || !Number.isFinite(sec) || sec < 0) return "";
+  const s = Math.round(sec);
+  if (s < 60) return `~${s} s`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  if (m < 60) return `~${m} min ${r} s`;
+  const h = Math.floor(m / 60);
+  const rm = m % 60;
+  return `~${h} h ${rm} min`;
+}
+
+function updateProgressUI(prog, running, paused) {
+  state.lastProgress = prog;
+  const track = $("progTrack");
+  const bar = $("progBar");
+  const tbwTrack = $("tbwTrack");
+  const tbwBar = $("tbwBar");
+  const leftEl = $("progLeft");
+  const rightEl = $("progRight");
+  if (!track || !bar || !leftEl || !rightEl) return;
+
+  if (!prog || prog.mode === "none") {
+    track.classList.remove("indeterminate");
+    bar.style.width = "0%";
+    tbwTrack.classList.remove("visible");
+    leftEl.textContent = running ? t("processing") : t("readyToRun");
+    rightEl.textContent = "";
+    return;
+  }
+
+  const gib = b => ((b || 0) / (1024 ** 3)).toFixed(2);
+  const leftParts = [];
+  if (prog.mode === "exact") {
+    const pctVal = (prog.pct !== null && prog.pct !== undefined) ? prog.pct : 0;
+    track.classList.remove("indeterminate");
+    bar.style.width = `${Math.max(0, Math.min(100, pctVal)).toFixed(1)}%`;
+    leftParts.push(`<span class="prog-pct">${pctVal.toFixed(1)} %</span>`);
+    leftParts.push(`${gib(prog.done_bytes)} / ${gib(prog.total_bytes)} GiB`);
+    if (prog.files_total > 0) leftParts.push(`${prog.files_done} / ${prog.files_total} ${t("filesShort")}`);
+  } else if (prog.mode === "approx" && prog.pct !== null && prog.pct !== undefined) {
+    track.classList.remove("indeterminate");
+    bar.style.width = `${Math.max(0, Math.min(100, prog.pct)).toFixed(1)}%`;
+    const prefix = running || prog.pct < 100 ? "~" : "";
+    leftParts.push(`<span class="prog-pct">${prefix}${prog.pct.toFixed(1)} %</span>`);
+    leftParts.push(`${gib(prog.done_bytes)} / ~${gib(prog.total_bytes)} GiB`);
+  } else if (prog.mode === "done") {
+    track.classList.remove("indeterminate");
+    const pctVal = (prog.pct !== null && prog.pct !== undefined) ? prog.pct : 100;
+    bar.style.width = `${Math.max(0, Math.min(100, pctVal)).toFixed(1)}%`;
+    if (pctVal >= 100) leftParts.push(`<span class="prog-pct">100.0 %</span>`);
+    leftParts.push(t("doneGib", { g: gib(prog.done_bytes) }));
+  } else if (running) {
+    track.classList.add("indeterminate");
+    leftParts.push(t("processedGib", { g: gib(prog.done_bytes) }));
+  } else {
+    track.classList.remove("indeterminate");
+    bar.style.width = "0%";
+    leftParts.push(t("readyToRun"));
+  }
+
+  if (running && prog.cur_file_pct !== null && prog.cur_file_pct !== undefined) {
+    const ph = prog.cur_phase ? `${prog.cur_phase} ` : "";
+    leftParts.push(`${escapeHtml(ph)}${Math.round(prog.cur_file_pct)} %`);
+  } else if (prog.cur_phase && (prog.mode === "done" || prog.pct >= 100 || running)) {
+    leftParts.push(escapeHtml(prog.cur_phase));
+  }
+  leftEl.innerHTML = leftParts.join("  ·  ");
+
+  const rightParts = [];
+  if (running && paused) {
+    rightParts.push(t("etaPaused"));
+  } else if (running && prog.eta_s !== null && prog.eta_s !== undefined) {
+    rightParts.push(`ETA: ${formatEta(prog.eta_s)}`);
+  }
+  if (prog.speed_mb_s !== null && prog.speed_mb_s !== undefined && prog.speed_mb_s > 0) {
+    rightParts.push(`${Math.round(prog.speed_mb_s)} MB/s`);
+  }
+  if (prog.apply_mode && prog.tbw_limit_bytes > 0) {
+    const tbwPct = Math.min(100, (prog.tbw_used_bytes / prog.tbw_limit_bytes) * 100);
+    const cls = tbwPct >= 95 ? "hot" : (tbwPct >= 80 ? "warn" : "");
+    rightParts.push(`<span class="prog-tbw ${cls}">TBW ${gib(prog.tbw_used_bytes)} / ${gib(prog.tbw_limit_bytes)} GiB (${Math.round(tbwPct)} %)</span>`);
+    tbwTrack.classList.add("visible");
+    tbwBar.style.width = `${tbwPct.toFixed(1)}%`;
+    tbwBar.classList.toggle("hot", tbwPct >= 95);
+  } else {
+    tbwTrack.classList.remove("visible");
+  }
+  rightEl.innerHTML = rightParts.join("  |  ");
+}
+
+function applyPreset(thresh, minMb, method, incSys, full, target, verifySha) {
+  if (state.running) return;
+  if (target) $("targetInput").value = target;
+  $("thresholdInput").value = String(thresh);
+  $("minSizeInput").value = String(minMb);
+  $("methodSelect").value = method;
+  $("chkSystem").checked = incSys;
+  $("chkFull").checked = full;
+  if (verifySha !== null && verifySha !== undefined) {
+    $("chkVerifySha").checked = verifySha;
+  }
+  updateP5();
+  highlightActiveDrive();
+  scheduleSaveConfig();
+  showToast(t("toastPreset"), "ok");
+}
+
+function setControlsDisabled(disabled) {
+  const ids = [
+    "targetInput", "btnBrowse", "segDry", "segApply",
+    "preG5", "preG4", "preG3", "preSata", "preOS", "preFull", "methodSelect",
+    "thresholdInput", "minSizeInput", "maxWriteInput", "blockMbInput",
+    "chkSystem", "chkFull", "chkVerifySha", "chkAvgOnly", "chkAutoTrim", "chkJitter", "chkThermal", "thermalMaxInput", "chkOneDrive", "chkIgnoreLog",
+    "chkUseDryQueue", "btnClearQueue", "btnProbeThresh", "btnSaveProfile", "customProfSelect", "btnDelProfile",
+    "queueSortSelect", "btnQAll", "btnQNone", "btnQInv", "btnQRem", "btnDelHistory",
+    "btnStart", "btnTrim"
+  ];
+  ids.forEach(id => { const el = $(id); if (el) el.disabled = disabled; });
+  $("btnStop").disabled = !disabled;
+  $("btnPause").disabled = !disabled;
+}
+
+function renderDrives(drives) {
+  state.lastDrives = drives || [];
+  const strip = $("drivesStrip");
+  if (!drives || !drives.length) {
+    strip.innerHTML = "";
+    return;
+  }
+  const activeVal = $("targetInput").value.trim().toUpperCase();
+  strip.innerHTML = drives.map(d => {
+    const isAct = normDriveVal(activeVal).startsWith(d.drive.toUpperCase());
+    let tempCls = "";
+    let tempTxt = "— °C";
+    if (d.temp_c !== null && d.temp_c !== undefined) {
+      tempTxt = `${d.temp_c} °C`;
+      if (d.temp_c >= 65) tempCls = "hot";
+      else if (d.temp_c >= 52) tempCls = "warm";
+      else tempCls = "cool";
+    }
+    const sensors = Array.isArray(d.sensors_c) ? d.sensors_c : [];
+    const extraSensors = sensors.length > 1 ? sensors.slice(1).join("/") + "°" : "";
+    const model = d.model || t("drvLocal");
+    const physTxt = (d.phys_num !== null && d.phys_num !== undefined) ? t("drvDisk", { n: d.phys_num }) : "";
+    const busTag = d.bus_type ? `<span class="drive-tag bus">${escapeHtml(d.bus_type)}</span>` : "";
+    const curGen = d.pcie_cur_gen || null;
+    const maxGen = d.pcie_max_gen || null;
+    const dispGen = curGen || maxGen;
+    const gtsMap = { 1: "2.5 GT/s", 2: "5 GT/s", 3: "8 GT/s", 4: "16 GT/s", 5: "32 GT/s", 6: "64 GT/s" };
+    let genTag = "";
+    if (dispGen) {
+      const lowered = curGen && maxGen && curGen < maxGen;
+      const gCls = lowered ? "warn" : (dispGen >= 5 ? "gen5" : (dispGen === 4 ? "gen4" : "gen3"));
+      const gTxt = lowered ? `Gen${curGen}/${maxGen}` : `Gen${dispGen}`;
+      genTag = `<span class="drive-tag ${gCls}">${escapeHtml(gTxt)}</span>`;
+    }
+    const fmtTag = d.sector_fmt
+      ? `<span class="drive-tag ${d.sector_fmt === "4Kn" ? "fmt4kn" : "fmt512"}">${escapeHtml(d.sector_fmt)}</span>`
+      : "";
+    const hddTag = d.media_type === "HDD" ? '<span class="drive-tag hdd">HDD</span>' : "";
+    const healthPct = (d.health_pct !== null && d.health_pct !== undefined)
+      ? Math.max(0, Math.min(100, Math.round(Number(d.health_pct))))
+      : ((d.pct_used !== null && d.pct_used !== undefined) ? Math.max(0, Math.min(100, 100 - Math.round(Number(d.pct_used)))) : null);
+    const hasCrit = !!(d.crit_warning && d.crit_warning !== 0);
+    const hasNvmeErr = !!(d.media_errors && d.media_errors > 0 && d.bus_type === "NVMe");
+    const healthWarn = ((healthPct !== null && healthPct <= 10) || hasNvmeErr || hasCrit) ? '<span class="drive-tag warn">⚠</span>' : "";
+    let healthPill = "";
+    if (healthPct !== null) {
+      const hCls = (healthPct < 50 || hasCrit) ? "bad" : ((healthPct < 80 || hasNvmeErr) ? "warn" : "good");
+      const heartSvg = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 14.2s-5.7-3.5-6.9-7.1C.3 4.7 1.8 2.5 4.2 2.5c1.5 0 2.9.8 3.8 2.1.9-1.3 2.3-2.1 3.8-2.1 2.4 0 3.9 2.2 3.1 4.6-1.2 3.6-6.9 7.1-6.9 7.1z"/></svg>';
+      healthPill = `<span class="drive-health ${hCls}" title="${escapeHtml(t("drvHealthTitle", { h: healthPct }))}">${heartSvg}${healthPct}%</span>`;
+    }
+    const alignWarn = d.aligned === false ? `<span class="drive-tag warn" title="${escapeHtml(t("drvAlignWarnTitle"))}">${escapeHtml(t("drvAlignWarn"))}</span>` : "";
+
+    return `
+      <div class="drive-card ${isAct ? "active" : ""}" data-drive="${escapeHtml(d.drive)}" data-didx="${drives.indexOf(d)}" onmouseenter="showDriveTip(event,Number(this.dataset.didx))" onmousemove="moveDriveTip(event)" onmouseleave="hideDriveTip()" onclick="selectDrive(this.dataset.drive)">
+        <div class="drive-top">
+          <div class="drive-letter">${escapeHtml(d.drive)}${d.is_system ? '<span class="drive-tag">OS</span>' : ""}${hddTag}${busTag}${genTag}${fmtTag}${healthWarn}${alignWarn}</div>
+          <div class="drive-temp-wrap">
+            ${extraSensors ? `<span class="drive-temp-sub">${escapeHtml(extraSensors)}</span>` : ""}
+            <span class="drive-temp ${tempCls}">${tempTxt}</span>
+          </div>
+        </div>
+        <div class="drive-model"><span class="drive-model-name">${escapeHtml(model)}</span><span class="drive-model-right">${healthPill}${physTxt ? `<span class="drive-phys">${escapeHtml(physTxt)}</span>` : ""}</span></div>
+        <div class="bar"><span style="width:${Math.min(100, Math.max(0, d.used_pct || 0))}%"></span></div>
+        <div class="drive-cap"><span>${escapeHtml(t("drvUsed", { u: d.used_gb, p: d.used_pct }))}</span><span>${escapeHtml(t("drvFree", { f: d.free_gb }))}</span></div>
+      </div>`;
+  }).join("");
+  hideDriveTip();
+}
+
+function buildDriveTipHtml(d) {
+  const loc = numLoc();
+  const fmtNum = v => Number(v).toLocaleString(loc);
+  const fmtTb = v => Number(v).toLocaleString(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const row = (k, v, cls = "") => `<span class="dt-k">${escapeHtml(k)}</span><span class="dt-v ${cls}">${escapeHtml(v)}</span>`;
+  const model = d.model || t("drvLocal");
+  const physTxt = (d.phys_num !== null && d.phys_num !== undefined) ? t("drvDisk", { n: d.phys_num }) : "";
+  const sensors = Array.isArray(d.sensors_c) ? d.sensors_c : [];
+  const curGen = d.pcie_cur_gen || null;
+  const maxGen = d.pcie_max_gen || null;
+  const dispGen = curGen || maxGen;
+  const gtsMap = { 1: "2.5 GT/s", 2: "5 GT/s", 3: "8 GT/s", 4: "16 GT/s", 5: "32 GT/s", 6: "64 GT/s" };
+  const healthPct = (d.health_pct !== null && d.health_pct !== undefined)
+    ? Math.max(0, Math.min(100, Math.round(Number(d.health_pct))))
+    : ((d.pct_used !== null && d.pct_used !== undefined) ? Math.max(0, Math.min(100, 100 - Math.round(Number(d.pct_used)))) : null);
+  const hasCrit = !!(d.crit_warning && d.crit_warning !== 0);
+  const hasErr = !!(d.media_errors && d.media_errors > 0);
+  const hCls = (healthPct !== null && (healthPct < 50 || hasCrit)) ? "bad" : ((healthPct !== null && (healthPct < 80 || (hasErr && d.bus_type === "NVMe"))) ? "warn" : "good");
+  const hBadge = healthPct !== null ? `<span class="drive-health ${hCls}">${healthPct}%</span>` : "";
+
+  const devRows = [];
+  if (d.media_type) devRows.push(row(t("dtLblType"), d.media_type, d.media_type === "HDD" ? "warn" : ""));
+  if (d.bus_type) devRows.push(row(t("dtLblBus"), d.bus_type));
+  if (dispGen) {
+    const curStr = `Gen${curGen || maxGen}${d.pcie_cur_width ? " x" + d.pcie_cur_width : ""}`;
+    const maxStr = maxGen ? `Gen${maxGen}${d.pcie_max_width ? " x" + d.pcie_max_width : ""}` : "";
+    const gts = gtsMap[curGen || maxGen] || "";
+    const linkVal = (maxStr && maxStr !== curStr) ? `${curStr} (max ${maxStr})` : `${curStr}${gts ? " · " + gts : ""}`;
+    devRows.push(row(t("dtLblPcie"), linkVal, (curGen && maxGen && curGen < maxGen) ? "warn" : ""));
+  }
+  if (d.logical_sector_b && d.physical_sector_b) {
+    devRows.push(row(t("dtLblSec"), `${d.logical_sector_b}/${d.physical_sector_b} B (${d.sector_fmt})`));
+    devRows.push(row(t("dtLblAlign"), d.aligned === false ? t("drvTipUnaligned", { o: d.sector_offset_b }) : t("drvTipAligned", { o: d.sector_offset_b || 0 }), d.aligned === false ? "warn" : "good"));
+  }
+  if (d.temp_c !== null && d.temp_c !== undefined) {
+    const tCls = d.temp_c >= 65 ? "bad" : (d.temp_c >= 52 ? "warn" : "good");
+    devRows.push(row(t("dtLblTemp"), `${d.temp_c} °C`, tCls));
+    if (sensors.length > 1) devRows.push(row(t("dtLblSens"), sensors.map((v, i) => `S${i}:${v}°`).join(" ")));
+    const lims = [];
+    if (d.warn_temp_c) lims.push(`${d.warn_temp_c}°`);
+    if (d.crit_temp_c) lims.push(`${d.crit_temp_c}°`);
+    if (lims.length) devRows.push(row(t("dtLblLim"), lims.join(" / ")));
+  } else {
+    devRows.push(row(t("dtLblTemp"), "—"));
+  }
+
+  const smRows = [];
+  if (healthPct !== null) smRows.push(row(t("dtLblHealth"), `${healthPct} %`, hCls));
+  if (d.pct_used !== null && d.pct_used !== undefined) smRows.push(row(t("dtLblWear"), `${d.pct_used} %`, d.pct_used >= 80 ? "warn" : ""));
+  if (d.avail_spare !== null && d.avail_spare !== undefined) {
+    const thrS = (d.avail_spare_thresh !== null && d.avail_spare_thresh !== undefined) ? ` (min ${d.avail_spare_thresh}%)` : "";
+    const spBad = (d.avail_spare_thresh !== null && d.avail_spare_thresh !== undefined && d.avail_spare <= d.avail_spare_thresh);
+    smRows.push(row(t("dtLblSpare"), `${d.avail_spare} %${thrS}`, spBad ? "bad" : ""));
+  }
+  if (d.tb_read !== null && d.tb_read !== undefined) smRows.push(row(t("dtLblRead"), `${fmtTb(d.tb_read)} TB`));
+  if (d.tb_written !== null && d.tb_written !== undefined) smRows.push(row(t("dtLblWrite"), `${fmtTb(d.tb_written)} TB`));
+  if (d.power_on_hours !== null && d.power_on_hours !== undefined) smRows.push(row(t("dtLblPoh"), `${fmtNum(d.power_on_hours)} h`));
+  if (d.power_cycles !== null && d.power_cycles !== undefined) smRows.push(row(t("dtLblCycles"), `${fmtNum(d.power_cycles)}×`));
+  if (d.unsafe_shutdowns !== null && d.unsafe_shutdowns !== undefined) smRows.push(row(t("dtLblUnsafe"), `${fmtNum(d.unsafe_shutdowns)}×`));
+  if (d.media_errors !== null && d.media_errors !== undefined) smRows.push(row(t("dtLblErr"), fmtNum(d.media_errors), hasErr ? "bad" : "good"));
+  if (d.error_log_entries !== null && d.error_log_entries !== undefined) smRows.push(row(t("dtLblErrLog"), fmtNum(d.error_log_entries)));
+
+  const warnHtml = hasCrit
+    ? `<div class="dt-warn">${escapeHtml(t("drvTipCritWarn", { w: "0x" + Number(d.crit_warning).toString(16).toUpperCase().padStart(2, "0") }))}</div>`
+    : "";
+  const smartBlock = smRows.length
+    ? `<div class="dt-sep"></div><div class="dt-sec">${escapeHtml(t("dtSecSmart"))}</div><div class="dt-grid">${smRows.join("")}</div>${warnHtml}`
+    : `<div class="dt-sep"></div><div class="dt-k">${escapeHtml(t("drvTipSmartNA"))}</div>`;
+
+  return `<div class="dt-head"><span class="dt-title">${escapeHtml(d.drive)} ${escapeHtml(model)}${physTxt ? " · " + escapeHtml(physTxt) : ""}</span>${hBadge}</div><div class="dt-sec">${escapeHtml(t("dtSecDev"))}</div><div class="dt-grid">${devRows.join("")}</div>${smartBlock}`;
+}
+
+function positionDriveTip(ev) {
+  const tip = $("driveTip");
+  if (!tip || !tip.classList.contains("open")) return;
+  const pad = 10;
+  const tw = tip.offsetWidth || 300;
+  const th = tip.offsetHeight || 220;
+  let x = ev.clientX + 14;
+  let y = ev.clientY + 16;
+  if (x + tw + pad > window.innerWidth) x = Math.max(pad, window.innerWidth - tw - pad);
+  if (y + th + pad > window.innerHeight) y = Math.max(pad, ev.clientY - th - 12);
+  tip.style.left = x + "px";
+  tip.style.top = y + "px";
+}
+
+function showDriveTip(ev, idx) {
+  const d = (state.lastDrives || [])[idx];
+  const tip = $("driveTip");
+  if (!d || !tip) return;
+  tip.innerHTML = buildDriveTipHtml(d);
+  tip.classList.add("open");
+  tip.setAttribute("aria-hidden", "false");
+  positionDriveTip(ev);
+}
+
+function moveDriveTip(ev) {
+  positionDriveTip(ev);
+}
+
+function hideDriveTip() {
+  const tip = $("driveTip");
+  if (!tip) return;
+  tip.classList.remove("open");
+  tip.setAttribute("aria-hidden", "true");
+}
+
+function normDriveVal(v) {
+  const s = String(v || "").trim().toUpperCase();
+  return /^[A-Z]:$/.test(s) ? (s + "\\") : s;
+}
+
+function highlightActiveDrive() {
+  const activeVal = normDriveVal($("targetInput").value);
+  document.querySelectorAll(".drive-card").forEach(card => {
+    const d = (card.getAttribute("data-drive") || "").toUpperCase();
+    card.classList.toggle("active", activeVal.startsWith(d));
+  });
+}
+
+function selectDrive(drive) {
+  if (state.running) return;
+  $("targetInput").value = drive;
+  highlightActiveDrive();
+  if (state.uiMode === "ez") {
+    const d = (state.lastDrives || []).find(x => String(x.drive || "").toUpperCase() === String(drive || "").toUpperCase());
+    if (d) {
+      if (d.media_type === "HDD") {
+        showToast(t("toastEzHdd", { d: d.drive }), "err");
+      } else {
+        let prof = "Gen3";
+        let thr = 1500;
+        if (d.is_system) {
+          prof = "OS C:"; thr = 1000;
+        } else if (d.bus_type === "NVMe") {
+          const gen = d.pcie_cur_gen || d.pcie_max_gen || 0;
+          if (gen >= 5) { prof = "Gen5"; thr = 3500; }
+          else if (gen === 4) { prof = "Gen4"; thr = 2500; }
+          else { prof = "Gen3"; thr = 1500; }
+        } else {
+          prof = "SATA"; thr = 250;
+        }
+        $("thresholdInput").value = String(thr);
+        updateP5();
+        showToast(t("toastEzAutoProf", { d: d.drive, p: prof, s: thr }), "ok");
+      }
+    }
+  }
+  scheduleSaveConfig();
+}
+
+async function copyTextSafe(txt) {
+  if (window.pywebview?.api?.copy_to_clipboard) {
+    try {
+      const r = await window.pywebview.api.copy_to_clipboard(txt);
+      if (r && r.ok) return true;
+    } catch (_) {}
+  }
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(txt);
+      return true;
+    }
+  } catch (_) {}
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = txt;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return !!ok;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function openDiagnostics() {
+  if (!window.pywebview?.api?.get_drive_diagnostics) return;
+  showToast(t("diagLoading"), "ok");
+  let res;
+  try { res = await window.pywebview.api.get_drive_diagnostics(); }
+  catch (_) { showToast(t("diagErr"), "err"); return; }
+  if (!res || !res.ok) { showToast(t("diagErr"), "err"); return; }
+  let copyIt = false;
+  $("modalBody").classList.add("mono");
+  try {
+    copyIt = await openModal(t("diagTitle"), res.report || "", t("diagCopy"), false);
+  } finally {
+    $("modalBody").classList.remove("mono");
+  }
+  if (copyIt && res.report) {
+    const ok = await copyTextSafe(res.report);
+    showToast(ok ? t("toastCopied") : t("toastCopyErr"), ok ? "ok" : "err");
+  }
+}
+
+async function refreshDrives() {
+  if (!state.ready) return;
+  const res = await window.pywebview.api.refresh_telemetry($("targetInput").value);
+  if (res && res.drives) renderDrives(res.drives);
+}
+
+async function browseFolder() {
+  const chosen = await window.pywebview.api.browse_folder($("targetInput").value);
+  if (chosen) {
+    $("targetInput").value = chosen;
+    highlightActiveDrive();
+    scheduleSaveConfig();
+  }
+}
+
+async function openAppFolder() {
+  const res = await window.pywebview.api.open_app_folder();
+  if (!res.ok) showToast(t("toastOpenFolderErr", { e: res.error }), "err");
+}
+
+function syncThermalRowState() {
+  const chk = $("chkThermal");
+  const row = chk ? chk.closest(".toggle-row") : null;
+  if (row) row.classList.toggle("thermal-off", !chk.checked);
+}
+
+function scheduleSaveConfig() {
+  syncThermalRowState();
+  if (!state.ready || !window.pywebview?.api?.save_config) return;
+  clearTimeout(state.saveCfgTimer);
+  state.saveCfgTimer = setTimeout(() => {
+    window.pywebview.api.save_config(collectConfig(true));
+  }, 400);
+}
+
+function applySavedConfig(cfg) {
+  if (!cfg || typeof cfg !== "object") return;
+  if (cfg.target) $("targetInput").value = cfg.target;
+  if (cfg.method) $("methodSelect").value = cfg.method;
+  if (cfg.threshold !== undefined) $("thresholdInput").value = String(cfg.threshold);
+  if (cfg.min_size_mb !== undefined) $("minSizeInput").value = String(cfg.min_size_mb);
+  if (cfg.max_write_gb !== undefined) $("maxWriteInput").value = String(cfg.max_write_gb);
+  if (cfg.block_mb !== undefined) $("blockMbInput").value = String(cfg.block_mb);
+  if (cfg.include_system !== undefined) $("chkSystem").checked = !!cfg.include_system;
+  if (cfg.full_refresh !== undefined) $("chkFull").checked = !!cfg.full_refresh;
+  if (cfg.avg_only !== undefined) $("chkAvgOnly").checked = !!cfg.avg_only;
+  if (cfg.verify_move_sha !== undefined) $("chkVerifySha").checked = !!cfg.verify_move_sha;
+  if (cfg.anti_jitter !== undefined) $("chkJitter").checked = !!cfg.anti_jitter;
+  if (cfg.skip_onedrive !== undefined) $("chkOneDrive").checked = !!cfg.skip_onedrive;
+  if (cfg.ignore_log !== undefined) $("chkIgnoreLog").checked = !!cfg.ignore_log;
+  if (cfg.auto_trim !== undefined) $("chkAutoTrim").checked = !!cfg.auto_trim;
+  if (cfg.thermal_guard !== undefined) $("chkThermal").checked = !!cfg.thermal_guard;
+  if (cfg.thermal_max_c !== undefined) $("thermalMaxInput").value = String(cfg.thermal_max_c);
+  syncThermalRowState();
+  if (cfg.queue_order && $("queueSortSelect")) $("queueSortSelect").value = cfg.queue_order;
+  updateP5();
+  highlightActiveDrive();
+}
+
+function renderCustomProfiles(profs) {
+  state.customProfiles = profs || {};
+  const bar = $("customProfBar");
+  const sel = $("customProfSelect");
+  const prevVal = sel.value;
+  const names = Object.keys(state.customProfiles);
+  if (!names.length) {
+    bar.style.display = "none";
+    sel.innerHTML = "";
+    return;
+  }
+  bar.style.display = "flex";
+  sel.innerHTML = `<option value="">${escapeHtml(t("customProfOpt"))}</option>` + names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("");
+  if (prevVal && names.includes(prevVal)) sel.value = prevVal;
+}
+
+async function saveCurrentProfile() {
+  if (state.running) return;
+  const name = await openInputModal(t("saveProfTitle"), t("saveProfBody"), t("saveProfPh"));
+  if (!name) return;
+  const res = await window.pywebview.api.save_custom_profile(name, collectConfig());
+  if (res && res.ok) {
+    renderCustomProfiles(res.profiles);
+    showToast(t("toastProfSaved", { n: res.name }), "ok");
+  } else if (res && res.error) showToast(res.error, "err");
+}
+
+function loadSelectedCustomProfile() {
+  if (state.running) return;
+  const name = $("customProfSelect").value;
+  if (!name || !state.customProfiles[name]) return;
+  applySavedConfig(state.customProfiles[name]);
+  scheduleSaveConfig();
+  showToast(t("toastProfLoaded", { n: name }), "ok");
+}
+
+async function deleteSelectedCustomProfile() {
+  if (state.running) return;
+  const name = $("customProfSelect").value;
+  if (!name) { showToast(t("toastProfPick"), "err"); return; }
+  const res = await window.pywebview.api.delete_custom_profile(name);
+  if (res && res.ok) {
+    renderCustomProfiles(res.profiles);
+    showToast(t("toastProfDeleted", { n: name }), "ok");
+  }
+}
+
+async function probeThreshold() {
+  if (state.running) return;
+  const btn = $("btnProbeThresh");
+  btn.disabled = true;
+  btn.textContent = "...";
+  try {
+    const res = await window.pywebview.api.probe_drive_threshold($("targetInput").value.trim(), $("blockMbInput").value);
+    if (res && res.ok) {
+      $("thresholdInput").value = String(res.suggested_mb_s);
+      updateP5();
+      scheduleSaveConfig();
+      if (res.estimated) {
+        showToast(t("toastProbeEst", { b: res.bus_type || t("drvLocal"), s: res.suggested_mb_s }), "ok");
+      } else {
+        showToast(t("toastProbeOk", { m: res.measured_mb_s, n: res.files_used, s: res.suggested_mb_s }), "ok");
+      }
+    } else showToast(res?.error || t("toastProbeErr"), "err");
+  } finally {
+    btn.disabled = state.running;
+    btn.textContent = "Auto";
+  }
+}
+
+function collectConfig(forSave = false) {
+  const base = {
+    target: $("targetInput").value.trim(),
+    apply: state.applyMode,
+    use_dry_queue: !!(state.applyMode && state.useDryQueue && (state.dryQueue?.count || 0) > 0),
+    queue_order: $("queueSortSelect")?.value || "avg_asc",
+    method: $("methodSelect").value,
+    threshold: $("thresholdInput").value,
+    min_size_mb: $("minSizeInput").value,
+    max_write_gb: $("maxWriteInput").value,
+    block_mb: $("blockMbInput").value,
+    include_system: $("chkSystem").checked,
+    full_refresh: $("chkFull").checked,
+    avg_only: $("chkAvgOnly").checked,
+    verify_move_sha: $("chkVerifySha").checked,
+    anti_jitter: $("chkJitter").checked,
+    skip_onedrive: $("chkOneDrive").checked,
+    ignore_log: $("chkIgnoreLog").checked,
+    auto_trim: $("chkAutoTrim").checked,
+    thermal_guard: $("chkThermal").checked,
+    thermal_max_c: $("thermalMaxInput").value,
+  };
+  if (!forSave && state.uiMode === "ez") {
+    const effTarget = (base.use_dry_queue && state.dryQueue?.target) ? state.dryQueue.target : base.target;
+    const isOs = (state.lastDrives || []).some(d => d.is_system && normDriveVal(effTarget).startsWith(String(d.drive || "").toUpperCase()));
+    const qMethod = (base.use_dry_queue && state.dryQueue?.method) ? state.dryQueue.method : null;
+    return {
+      ...base,
+      ez_defaults: true,
+      method: qMethod || (isOs ? "hybrid" : "replace"),
+      min_size_mb: isOs ? "4" : "8",
+      max_write_gb: "120",
+      block_mb: "16",
+      include_system: isOs,
+      full_refresh: false,
+      avg_only: false,
+      verify_move_sha: true,
+      anti_jitter: true,
+      skip_onedrive: true,
+      ignore_log: false,
+      auto_trim: false,
+      thermal_guard: true,
+      thermal_max_c: "70",
+    };
+  }
+  return base;
+}
+
+async function onStartClick() {
+  if (state.running) return;
+  const cfg = collectConfig();
+  if (cfg.apply) {
+    let modalTitle = t("applyTitle");
+    let modalBody = "";
+    let btnText = t("applyBtn");
+    const effTarget = (cfg.use_dry_queue && state.dryQueue?.target) ? state.dryQueue.target : cfg.target;
+    const drvInfo = (state.lastDrives || []).find(d => effTarget.toUpperCase().startsWith(String(d.drive || "").toUpperCase()));
+    const devWarns = [];
+    if (drvInfo && drvInfo.media_type === "HDD") devWarns.push(t("hddWarn", { d: drvInfo.drive }));
+    if (drvInfo && drvInfo.bus_type === "USB") devWarns.push(t("usbWarn", { d: drvInfo.drive }));
+    if (drvInfo) {
+      const hPct = (drvInfo.health_pct !== null && drvInfo.health_pct !== undefined)
+        ? Number(drvInfo.health_pct)
+        : ((drvInfo.pct_used !== null && drvInfo.pct_used !== undefined) ? Math.max(0, 100 - Number(drvInfo.pct_used)) : null);
+      if (drvInfo.crit_warning && drvInfo.crit_warning !== 0) {
+        devWarns.push(t("smartWarnCrit", { d: drvInfo.drive, w: "0x" + Number(drvInfo.crit_warning).toString(16).toUpperCase().padStart(2, "0") }));
+      }
+      if (drvInfo.media_errors && drvInfo.media_errors > 0) {
+        devWarns.push(t("smartWarnErr", { d: drvInfo.drive, e: drvInfo.media_errors }));
+      }
+      if (drvInfo.avail_spare !== null && drvInfo.avail_spare !== undefined && drvInfo.avail_spare_thresh !== null && drvInfo.avail_spare_thresh !== undefined && Number(drvInfo.avail_spare) <= Number(drvInfo.avail_spare_thresh)) {
+        devWarns.push(t("smartWarnSpare", { d: drvInfo.drive, s: drvInfo.avail_spare, t: drvInfo.avail_spare_thresh }));
+      }
+      if (hPct !== null && hPct < 70) {
+        devWarns.push(t("smartWarnHealth", { d: drvInfo.drive, h: Math.round(hPct) }));
+      }
+    }
+    if (drvInfo && (cfg.method === "replace" || cfg.method === "hybrid") && (drvInfo.free_gb < 10 || (drvInfo.total_gb > 0 && drvInfo.free_gb / drvInfo.total_gb < 0.05))) {
+      devWarns.push(t("spaceWarn", { d: drvInfo.drive, f: drvInfo.free_gb }));
+    }
+    const spaceWarn = devWarns.join("\n");
+    const extraLine = t("extraLineFmt", {
+      th: cfg.thermal_guard ? `${t("yes")} (≥ ${cfg.thermal_max_c} °C)` : t("no"),
+      at: cfg.auto_trim ? t("yes") : t("no"),
+    });
+
+    if (cfg.use_dry_queue && (state.dryQueue?.count || 0) > 0) {
+      const q = state.dryQueue;
+      const selCnt = q.selected_count !== undefined ? q.selected_count : q.count;
+      const selBytes = q.selected_bytes !== undefined ? q.selected_bytes : q.total_bytes;
+      const gib = (selBytes / (1024 ** 3)).toFixed(2);
+      const warns = [];
+      if (q.stopped) warns.push(t("qWarnStopped"));
+      if (q.method && q.method !== cfg.method) warns.push(t("qWarnMethod", { a: q.method, b: cfg.method }));
+      if (q.target && q.target.toLowerCase() !== cfg.target.toLowerCase()) warns.push(t("qWarnTarget", { a: q.target, b: cfg.target }));
+      if (cfg.avg_only) warns.push(t("qWarnAvgOnly"));
+      if (spaceWarn) warns.push(spaceWarn);
+      modalTitle = t("applyQueueTitle");
+      modalBody = t("qApplyBody", {
+        sel: selCnt.toLocaleString(numLoc()), tot: q.count.toLocaleString(numLoc()), gib,
+        tgt: q.target, method: cfg.method, order: cfg.queue_order,
+        tbw: cfg.max_write_gb, blk: cfg.block_mb, extra: extraLine,
+        warns: warns.length ? "\n\n" + warns.join("\n") : "",
+      });
+      btnText = t("applyQueueBtn");
+    } else {
+      const modeDesc = cfg.full_refresh
+        ? t("applyModeFull")
+        : (cfg.avg_only ? t("applyModeAvg", { t: cfg.threshold }) : t("applyModeSmart", { t: cfg.threshold }));
+      modalBody = t("applyBody", {
+        tgt: cfg.target, method: cfg.method, mode: modeDesc,
+        sys: cfg.include_system ? t("yes") : t("no"),
+        min: cfg.min_size_mb, tbw: cfg.max_write_gb, extra: extraLine,
+        space: spaceWarn ? "\n\n" + spaceWarn : "",
+      });
+    }
+    const ok = await openModal(modalTitle, modalBody, btnText, true);
+    if (!ok) return;
+  }
+  const res = await window.pywebview.api.start_job(cfg);
+  if (!res.ok) {
+    showToast(res.error || t("toastStartErr"), "err");
+    return;
+  }
+  state.running = true;
+  state.paused = false;
+  state.graphVer = -1;
+  state.points = [];
+  setControlsDisabled(true);
+  $("progTrack").classList.toggle("indeterminate", !cfg.use_dry_queue);
+  if (cfg.use_dry_queue) $("progBar").style.width = "0%";
+  $("btnPause").textContent = t("btnPause");
+  showToast(cfg.use_dry_queue ? t("toastStartedQueue") : (cfg.apply ? t("toastStartedApply") : t("toastStartedDry")), "ok");
+}
+
+async function togglePause() {
+  const res = await window.pywebview.api.toggle_pause();
+  if (res.ok) {
+    state.paused = res.paused;
+    $("btnPause").textContent = res.paused ? t("btnResume") : t("btnPause");
+  }
+}
+
+async function stopJob() {
+  await window.pywebview.api.stop_job();
+  $("btnStop").disabled = true;
+  $("btnPause").disabled = true;
+}
+
+async function runTrim() {
+  if (state.running) return;
+  const target = $("targetInput").value.trim();
+  const res = await window.pywebview.api.run_trim(target);
+  if (!res.ok) {
+    showToast(res.error || t("toastTrimErr"), "err");
+    return;
+  }
+  state.running = true;
+  setControlsDisabled(true);
+  $("btnPause").disabled = true;
+  $("progTrack").classList.add("indeterminate");
+  switchTab("console");
+  showToast(t("toastTrimStarted", { d: res.drive }), "ok");
+}
+
+function switchTab(name) {
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab-body").forEach(t => t.classList.toggle("active", t.id === "tab-" + name));
+  if (name === "graph") {
+    requestAnimationFrame(drawGraph);
+  } else if (name === "queue") {
+    loadQueueTab();
+  } else if (name === "history") {
+    loadHistory();
+  }
+}
+
+function setLogFilter(f) {
+  state.logFilter = f;
+  document.querySelectorAll(".filter-pills .pill").forEach(p => p.classList.toggle("active", p.dataset.filter === f));
+  rebuildConsole();
+}
+
+function logMatchesFilter(lvl) {
+  if (state.logFilter === "all") return true;
+  if (state.logFilter === "ok") return lvl === "ok" || lvl === "move";
+  if (state.logFilter === "warn") return lvl === "warn" || lvl === "cold";
+  if (state.logFilter === "err") return lvl === "err";
+  return true;
+}
+
+function appendLogs(entries) {
+  if (!entries || !entries.length) return;
+  const box = $("consoleBox");
+  const frag = document.createDocumentFragment();
+  for (const e of entries) {
+    state.logs.push(e);
+    if (logMatchesFilter(e.l)) {
+      const div = document.createElement("div");
+      div.className = "log-line log-" + (e.l || "info");
+      div.textContent = e.t.replace(/\n$/, "");
+      frag.appendChild(div);
+    }
+  }
+  if (state.logs.length > 5000) {
+    state.logs.splice(0, state.logs.length - 5000);
+    rebuildConsole();
+    return;
+  }
+  box.appendChild(frag);
+  while (box.childNodes.length > 5000) box.removeChild(box.firstChild);
+  if ($("chkAutoScroll").checked) box.scrollTop = box.scrollHeight;
+}
+
+function rebuildConsole() {
+  const box = $("consoleBox");
+  box.innerHTML = "";
+  const frag = document.createDocumentFragment();
+  for (const e of state.logs) {
+    if (logMatchesFilter(e.l)) {
+      const div = document.createElement("div");
+      div.className = "log-line log-" + (e.l || "info");
+      div.textContent = e.t.replace(/\n$/, "");
+      frag.appendChild(div);
+    }
+  }
+  box.appendChild(frag);
+  if ($("chkAutoScroll").checked) box.scrollTop = box.scrollHeight;
+}
+
+function clearConsole() {
+  state.logs = [];
+  $("consoleBox").innerHTML = "";
+}
+
+async function copyConsole() {
+  const txt = state.logs.map(e => e.t).join("");
+  if (!txt.trim()) { showToast(t("toastCopyEmpty"), "ok"); return; }
+  const ok = await copyTextSafe(txt);
+  showToast(ok ? t("toastCopied") : t("toastCopyErr"), ok ? "ok" : "err");
+}
+
+function updateStatsUI(st) {
+  if (!st) return;
+  state.lastStats = st;
+  const gib = b => (b / (1024 ** 3)).toFixed(2) + " GiB";
+  const loc = numLoc();
+  $("kpiScanned").textContent = st.scanned_files.toLocaleString(loc);
+  $("kpiScannedBytes").textContent = gib(st.scanned_bytes);
+  $("kpiCold").textContent = st.cold_files.toLocaleString(loc);
+  $("kpiColdBytes").textContent = gib(st.cold_bytes);
+  $("kpiRefreshed").textContent = st.refreshed_files.toLocaleString(loc);
+  $("kpiRefreshedSub").textContent = `${gib(st.refreshed_bytes)} · Move ${st.moved_files}`;
+  $("kpiJitter").textContent = st.jitter_files.toLocaleString(loc);
+  $("kpiJitterBytes").textContent = gib(st.jitter_bytes);
+  const skipped = (st.immovable_skipped || 0) + (st.tbw_skipped || 0) + (st.tbw_oversized_skipped || 0) + (st.cloud_apply_skipped || 0) + (st.modified_skipped || 0) + (st.skipped_missing || 0) + (st.skipped_avg_only || 0);
+  $("kpiSkipped").textContent = skipped.toLocaleString(loc);
+  $("kpiSkippedSub").textContent = `TBW ${(st.tbw_skipped||0)+(st.tbw_oversized_skipped||0)} · Cloud ${st.cloud_skipped||0}`;
+  $("kpiErrors").textContent = (st.errors || 0).toLocaleString(loc);
+  const errCard = $("kpiErrCard");
+  errCard.classList.toggle("err", (st.errors || 0) > 0);
+  $("kpiErrSub").textContent = st.moved_unverified ? t("kpiErrNoSha", { n: st.moved_unverified }) : (st.recovered_replace_warnings ? `Rec: ${st.recovered_replace_warnings}` : ((st.errors || 0) > 0 ? t("kpiErrSeeLog") : "SHA ok"));
+}
+
+function updateGraphSummary(s) {
+  const f = v => (v === null || v === undefined) ? "—" : Math.round(v);
+  const afterTxt = (s.after_cnt || 0) > 0 ? `${f(s.mean_after)} MB/s (${s.after_cnt}×)` : "—";
+  const ptsTxt = s.total_pts > s.in_graph ? t("ptsInGraph", { tot: s.total_pts, inG: s.in_graph }) : `${s.total_pts || 0}`;
+  const line = t("graphSummaryFmt", {
+    minA: (s.min_avg === null || s.min_avg === undefined) ? "—" : `${f(s.min_avg)} MB/s`,
+    meanA: (s.mean_avg === null || s.mean_avg === undefined) ? "—" : `${f(s.mean_avg)} MB/s`,
+    maxA: (s.max_avg === null || s.max_avg === undefined) ? "—" : `${f(s.max_avg)} MB/s`,
+    minP5: (s.min_p5 === null || s.min_p5 === undefined) ? "—" : `${f(s.min_p5)} MB/s`,
+    after: afterTxt,
+    pts: ptsTxt,
+  });
+  $("graphSummary").textContent = line;
+  return line;
+}
+
+function getFilteredPoints() {
+  const onlyCold = $("gOnlyCold").checked;
+  return state.points.filter(p => {
+    const hasVal = p.avg !== null || p.p5 !== null || p.after_avg !== null;
+    if (!hasVal) return false;
+    if (onlyCold) return ["cold", "refreshed", "jitter", "error"].includes(p.status);
+    return true;
+  });
+}
+
+function chartPalette() {
+  if (state.theme === "light") {
+    return {
+      bg: "#fafcff", plot: "#ffffff", grid: "#e3e9f2", axis: "#526074", text: "#141923",
+      avg: "#0284c7", p5: "#d97706", p5Line: "rgba(217,119,6,0.55)",
+      cold: "#ea580c", after: "#059669", err: "#dc2626", thresh: "#dc2626", p5Thresh: "#b45309",
+      errOutline: "#141923", afterOutline: "#ecfdf5",
+    };
+  }
+  return {
+    bg: "#0e1420", plot: "#131b2b", grid: "#1f2a3e", axis: "#8fa1ba", text: "#e6ecf5",
+    avg: "#38bdf8", p5: "#fbbf24", p5Line: "rgba(251,191,36,0.48)",
+    cold: "#fb923c", after: "#34d399", err: "#ff453a", thresh: "#f87171", p5Thresh: "#d99b72",
+    errOutline: "#ffffff", afterOutline: "#062016",
+  };
+}
+
+function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
+  const pal = chartPalette();
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, w, h);
+
+  const padL = opts.forExport ? 80 : 66;
+  const padR = 24;
+  const padT = opts.forExport ? 84 : 30;
+  const padB = opts.forExport ? 50 : 42;
+  const x0 = padL, y0 = padT, x1 = Math.max(x0 + 60, w - padR), y1 = Math.max(y0 + 60, h - padB);
+  const pw = x1 - x0, ph = y1 - y0;
+
+  ctx.fillStyle = pal.plot;
+  ctx.fillRect(x0, y0, pw, ph);
+  ctx.strokeStyle = pal.grid;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x0, y0, pw, ph);
+
+  const pts = getFilteredPoints();
+  if (!opts.forExport) {
+    state.renderedPts = [];
+    state.plotBox = { x0, y0, x1, y1 };
+  }
+
+  if (!pts.length) {
+    ctx.fillStyle = pal.axis;
+    ctx.font = '13px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(state.points.length ? t("chartFilterEmpty") : t("chartEmpty"), (x0 + x1) / 2, (y0 + y1) / 2);
+    return;
+  }
+
+  const showAvg = $("gAvg").checked;
+  const showP5 = $("gP5").checked;
+  const showAfter = $("gAfter").checked;
+  const showThresh = $("gThresh").checked;
+  const useGib = document.querySelector('input[name="xAxis"]:checked')?.value === "gib";
+
+  const ys = [];
+  for (const p of pts) {
+    if (showAvg && p.avg !== null && p.avg !== undefined) ys.push(p.avg);
+    if (showP5 && p.p5 !== null && p.p5 !== undefined) ys.push(p.p5);
+    if (showAfter && p.after_avg !== null && p.after_avg !== undefined) ys.push(p.after_avg);
+  }
+  if (showThresh && state.threshold > 0) ys.push(state.threshold * 1.15);
+  const rawMaxY = ys.length ? Math.max(...ys) : 1000;
+  const yStep = niceStep(rawMaxY * 1.08, 5);
+  const yMax = Math.max(yStep, Math.ceil((rawMaxY * 1.06) / yStep) * yStep);
+
+  let xMin = 0, xMax = 1;
+  if (useGib) {
+    const xs = pts.map(p => p.cum_gib || 0);
+    xMin = Math.min(0, ...xs);
+    xMax = Math.max(...xs);
+  } else {
+    xMin = pts.length > 1 ? 1 : 0;
+    xMax = pts.length;
+  }
+  if (!opts.forExport && state.zoom && state.zoom.max > state.zoom.min) {
+    xMin = state.zoom.min;
+    xMax = state.zoom.max;
+  }
+  const xSpan = Math.max(xMax - xMin, 1e-6);
+  const mapX = v => x0 + ((v - xMin) / xSpan) * pw;
+  const mapY = v => y1 - (Math.max(0, Math.min(v, yMax)) / yMax) * ph;
+
+  // Grid Y
+  ctx.font = '11px "Cascadia Code", Consolas, monospace';
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (let yv = 0; yv <= yMax + 1e-6; yv += yStep) {
+    const py = mapY(yv);
+    ctx.strokeStyle = pal.grid;
+    ctx.beginPath(); ctx.moveTo(x0, py); ctx.lineTo(x1, py); ctx.stroke();
+    ctx.fillStyle = pal.axis;
+    ctx.fillText(String(Math.round(yv)), x0 - 8, py);
+  }
+  ctx.fillStyle = pal.text;
+  ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText("MB/s", x0 - 8, y0 - 11);
+
+  // Grid X
+  const xStep = niceStep(xSpan, 7);
+  const xDec = useGib ? (xStep < 0.1 ? 2 : (xStep < 1 ? 1 : 0)) : 0;
+  let xv = Math.ceil(xMin / xStep) * xStep;
+  if (xv > xMax) xv = xMin;
+  ctx.font = '11px "Cascadia Code", Consolas, monospace';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  for (; xv <= xMax + 1e-9; xv += xStep) {
+    const px = mapX(xv);
+    ctx.strokeStyle = pal.grid;
+    ctx.beginPath(); ctx.moveTo(px, y0); ctx.lineTo(px, y1); ctx.stroke();
+    ctx.fillStyle = pal.axis;
+    ctx.fillText(xv.toFixed(xDec), px, y1 + 8);
+  }
+  ctx.fillStyle = pal.axis;
+  ctx.font = '11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(useGib ? t("axisXGib") : t("axisXIdx"), (x0 + x1) / 2, y1 + 25);
+
+  // Threshold lines
+  if (showThresh && state.threshold > 0) {
+    ctx.save();
+    ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = "right";
+    ctx.textBaseline = "bottom";
+    if (state.threshold <= yMax) {
+      const pyT = mapY(state.threshold);
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = pal.thresh;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(x0, pyT); ctx.lineTo(x1, pyT); ctx.stroke();
+      ctx.fillStyle = pal.thresh;
+      ctx.fillText(t("threshAvgLbl", { v: Math.round(state.threshold) }), x1 - 6, pyT - 4);
+    }
+    const p5T = state.threshold * 0.6;
+    if (!state.avgOnly && p5T <= yMax) {
+      const pyP = mapY(p5T);
+      ctx.setLineDash([3, 4]);
+      ctx.strokeStyle = pal.p5Thresh;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(x0, pyP); ctx.lineTo(x1, pyP); ctx.stroke();
+      ctx.fillStyle = pal.p5Thresh;
+      ctx.fillText(t("threshP5Lbl", { v: Math.round(p5T) }), x1 - 6, pyP - 3);
+    }
+    ctx.restore();
+  }
+
+  // Curves
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x0, y0, pw, ph); ctx.clip();
+  const drawPts = pts;
+  const idxMap = new Map();
+  pts.forEach((p, i) => idxMap.set(p.id, i + 1));
+  const dotR = drawPts.length <= 220 ? 3.2 : 2.1;
+
+  if (showP5) {
+    ctx.strokeStyle = pal.p5Line;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    let started = false;
+    for (const p of drawPts) {
+      if (p.p5 === null || p.p5 === undefined) continue;
+      const px = mapX(useGib ? p.cum_gib : idxMap.get(p.id));
+      const py = mapY(p.p5);
+      if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
+    }
+    if (started) ctx.stroke();
+  }
+
+  if (showAvg) {
+    ctx.strokeStyle = pal.avg;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    let started = false;
+    for (const p of drawPts) {
+      if (p.avg === null || p.avg === undefined) continue;
+      const px = mapX(useGib ? p.cum_gib : idxMap.get(p.id));
+      const py = mapY(p.avg);
+      if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
+    }
+    if (started) ctx.stroke();
+  }
+
+  // Markers
+  let hasErr = false;
+  for (const p of drawPts) {
+    const px = mapX(useGib ? p.cum_gib : idxMap.get(p.id));
+    const st = p.status || "ok";
+    if (st === "error") hasErr = true;
+    const refVal = p.avg !== null && p.avg !== undefined ? p.avg : p.after_avg;
+    const refPy = refVal !== null && refVal !== undefined ? mapY(refVal) : y1;
+    if (!opts.forExport) state.renderedPts.push({ px, py: refPy, p });
+
+    if (showP5 && p.p5 !== null && p.p5 !== undefined && (drawPts.length <= 450 || ["cold", "refreshed", "jitter", "error"].includes(st))) {
+      ctx.fillStyle = pal.p5;
+      ctx.beginPath(); ctx.arc(px, mapY(p.p5), dotR, 0, Math.PI * 2); ctx.fill();
+    }
+    if (showAvg && p.avg !== null && p.avg !== undefined && (["cold", "refreshed", "error"].includes(st) || drawPts.length <= 180)) {
+      const pyA = mapY(p.avg);
+      ctx.beginPath();
+      if (st === "error") {
+        ctx.arc(px, pyA, dotR + 1.4, 0, Math.PI * 2);
+        ctx.fillStyle = pal.err;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = pal.errOutline;
+        ctx.stroke();
+      } else {
+        ctx.arc(px, pyA, dotR, 0, Math.PI * 2);
+        ctx.fillStyle = ["cold", "refreshed"].includes(st) ? pal.cold : pal.avg;
+        ctx.fill();
+      }
+    }
+    if (showAfter && p.after_avg !== null && p.after_avg !== undefined) {
+      const pyAfter = mapY(p.after_avg);
+      const col = st === "error" ? pal.err : pal.after;
+      if (p.avg !== null && p.avg !== undefined) {
+        ctx.save();
+        ctx.setLineDash([2, 2]);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(px, mapY(p.avg)); ctx.lineTo(px, pyAfter); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.beginPath();
+      ctx.arc(px, pyAfter, dotR + 1.4, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = st === "error" ? pal.errOutline : pal.afterOutline;
+      ctx.stroke();
+    }
+  }
+
+  // Baseline CSV comparison curve
+  if (state.compareData && state.compareData.points && state.compareData.points.length) {
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = state.theme === "light" ? "#7c3aed" : "#a78bfa";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    let startedB = false;
+    state.compareData.points.forEach((bp, i) => {
+      const px = mapX(useGib ? bp.cum_gib : (i + 1));
+      const py = mapY(bp.avg);
+      if (!startedB) { ctx.moveTo(px, py); startedB = true; } else ctx.lineTo(px, py);
+    });
+    if (startedB) ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.restore(); // end plot clip
+
+  if (!opts.forExport && state.dragZoom) {
+    const dx0 = Math.max(x0, Math.min(state.dragZoom.xStart, state.dragZoom.xCur));
+    const dx1 = Math.min(x1, Math.max(state.dragZoom.xStart, state.dragZoom.xCur));
+    ctx.save();
+    ctx.fillStyle = "rgba(56,189,248,0.18)";
+    ctx.strokeStyle = pal.avg;
+    ctx.lineWidth = 1;
+    ctx.fillRect(dx0, y0, dx1 - dx0, ph);
+    ctx.strokeRect(dx0, y0, dx1 - dx0, ph);
+    ctx.restore();
+  }
+
+  // Legend
+  const legend = [
+    [pal.avg, t("legAvg")],
+    [pal.p5, t("legP5")],
+    [pal.cold, t("legCold")],
+    [pal.after, t("legAfter")],
+  ];
+  if (state.compareData && state.compareData.points?.length) {
+    legend.push([state.theme === "light" ? "#7c3aed" : "#a78bfa", t("legBaseline")]);
+  }
+  if (hasErr) legend.push([pal.err, t("legErr")]);
+  let lx = x0 + (opts.forExport ? 0 : 4);
+  const ly = opts.forExport ? 62 : 14;
+  ctx.font = '11.5px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  for (const [col, txt] of legend) {
+    ctx.fillStyle = col;
+    ctx.fillRect(lx, ly - 5, 11, 10);
+    ctx.fillStyle = pal.text;
+    ctx.fillText(txt, lx + 15, ly);
+    lx += 15 + ctx.measureText(txt).width + 18;
+  }
+
+  if (opts.forExport) {
+    ctx.fillStyle = pal.text;
+    ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(`SSD Gentle Refresh v9.13 WebView  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillStyle = pal.avg;
+    ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
+    ctx.fillText($("graphSummary").textContent, x0, 42);
+  } else if (state.targetLabel) {
+    ctx.fillStyle = pal.axis;
+    ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = "right";
+    ctx.fillText(t("targetLbl", { p: shortenPath(state.targetLabel, 44) }), x1, ly);
+  }
+}
+
+function drawGraph() {
+  const canvas = $("speedCanvas");
+  const wrap = canvas.parentElement;
+  if (!wrap) return;
+  const rect = wrap.getBoundingClientRect();
+  const w = Math.max(120, Math.floor(rect.width - 12));
+  const h = Math.max(100, Math.floor(rect.height - 12));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  renderChartToContext(ctx, w, h, { forExport: false });
+}
+
+function resetGraphZoom() {
+  state.zoom = null;
+  if ($("btnResetZoom")) $("btnResetZoom").style.display = "none";
+  drawGraph();
+}
+
+function getPlotXBounds() {
+  const pts = getFilteredPoints();
+  const useGib = document.querySelector('input[name="xAxis"]:checked')?.value === "gib";
+  if (state.zoom && state.zoom.max > state.zoom.min) return { xMin: state.zoom.min, xMax: state.zoom.max, useGib };
+  if (useGib) {
+    const xs = pts.map(p => p.cum_gib || 0);
+    return { xMin: Math.min(0, ...xs), xMax: Math.max(1e-6, ...xs), useGib };
+  }
+  return { xMin: pts.length > 1 ? 1 : 0, xMax: Math.max(1, pts.length), useGib };
+}
+
+function renderCompareSummary() {
+  const cs = $("compareSummary");
+  const res = state.compareData;
+  if (!cs || !res) return;
+  if (res.matched > 0) {
+    const sign = res.mean_delta_mb >= 0 ? "+" : "";
+    cs.textContent = t("cmpMatchedFmt", {
+      name: res.file_name, m: res.matched, ba: res.mean_base_avg, ca: res.mean_cur_avg,
+      s: sign, dm: res.mean_delta_mb, dp: res.mean_delta_pct, imp: res.improved, reg: res.regressed,
+    });
+  } else {
+    cs.textContent = t("cmpNoMatchFmt", { name: res.file_name, tot: res.total_base_rows });
+  }
+  cs.classList.add("visible");
+}
+
+async function loadCompareCsv() {
+  const res = await window.pywebview.api.load_compare_csv("");
+  if (!res || res.cancelled) return;
+  if (!res.ok) { showToast(res.error || t("toastCsvLoadErr"), "err"); return; }
+  state.compareData = res;
+  $("btnClearCompare").style.display = "inline-flex";
+  renderCompareSummary();
+  drawGraph();
+  showToast(t("toastCsvLoaded", { n: res.file_name }), "ok");
+}
+
+function clearCompareCsv() {
+  state.compareData = null;
+  $("btnClearCompare").style.display = "none";
+  $("compareSummary").classList.remove("visible");
+  drawGraph();
+}
+
+function setupHover() {
+  const canvas = $("speedCanvas");
+  const tip = $("chartTip");
+  let downPos = null;
+
+  function nearestPt(mx, my) {
+    if (!state.renderedPts.length) return null;
+    let best = state.renderedPts[0];
+    let bestDx = Math.abs(best.px - mx), bestDy = Math.abs(best.py - my);
+    for (let i = 1; i < state.renderedPts.length; i++) {
+      const it = state.renderedPts[i];
+      const dx = Math.abs(it.px - mx), dy = Math.abs(it.py - my);
+      if (dx < bestDx || (dx === bestDx && dy < bestDy)) { best = it; bestDx = dx; bestDy = dy; }
+    }
+    return best;
+  }
+
+  canvas.addEventListener("mousedown", ev => {
+    if (ev.button !== 0 || !state.renderedPts.length) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+    const b = state.plotBox;
+    if (mx < b.x0 || mx > b.x1 || my < b.y0 || my > b.y1) return;
+    downPos = { mx, my };
+    state.dragZoom = { xStart: mx, xCur: mx };
+  });
+
+  window.addEventListener("mouseup", ev => {
+    if (!downPos || !state.dragZoom) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+    const b = state.plotBox;
+    const spanPx = Math.abs(mx - downPos.mx);
+    const prevDown = downPos;
+    downPos = null;
+    state.dragZoom = null;
+
+    if (spanPx > 14) {
+      const { xMin, xMax } = getPlotXBounds();
+      const pw = Math.max(1, b.x1 - b.x0);
+      const px0 = Math.max(b.x0, Math.min(prevDown.mx, mx));
+      const px1 = Math.min(b.x1, Math.max(prevDown.mx, mx));
+      const nMin = xMin + ((px0 - b.x0) / pw) * (xMax - xMin);
+      const nMax = xMin + ((px1 - b.x0) / pw) * (xMax - xMin);
+      if (nMax > nMin) {
+        state.zoom = { min: nMin, max: nMax };
+        $("btnResetZoom").style.display = "inline-flex";
+      }
+      drawGraph();
+    } else if (Math.abs(mx - prevDown.mx) <= 6 && Math.abs(my - prevDown.my) <= 6) {
+      const hit = nearestPt(mx, my);
+      if (hit && hit.p && hit.p.path && Math.hypot(hit.px - mx, hit.py - my) <= 32) {
+        revealFile(hit.p.path);
+      }
+      drawGraph();
+    } else {
+      drawGraph();
+    }
+  });
+
+  canvas.addEventListener("wheel", ev => {
+    if (!state.renderedPts.length) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = ev.clientX - rect.left;
+    const b = state.plotBox;
+    if (mx < b.x0 || mx > b.x1) return;
+    ev.preventDefault();
+    const { xMin, xMax } = getPlotXBounds();
+    const span = xMax - xMin;
+    if (span <= 1e-6) return;
+    const frac = (mx - b.x0) / Math.max(1, b.x1 - b.x0);
+    const pivot = xMin + frac * span;
+    const factor = ev.deltaY < 0 ? 0.72 : 1.38;
+    const fullPts = getFilteredPoints();
+    const useGib = document.querySelector('input[name="xAxis"]:checked')?.value === "gib";
+    const fMin = useGib ? Math.min(0, ...fullPts.map(p => p.cum_gib || 0)) : (fullPts.length > 1 ? 1 : 0);
+    const fMax = useGib ? Math.max(1e-6, ...fullPts.map(p => p.cum_gib || 0)) : Math.max(1, fullPts.length);
+    const newSpan = Math.min(fMax - fMin, Math.max((fMax - fMin) * 0.01, span * factor));
+    let nMin = pivot - frac * newSpan;
+    let nMax = nMin + newSpan;
+    if (nMin < fMin) { nMin = fMin; nMax = fMin + newSpan; }
+    if (nMax > fMax) { nMax = fMax; nMin = Math.max(fMin, fMax - newSpan); }
+    if (newSpan >= (fMax - fMin) * 0.99) {
+      resetGraphZoom();
+    } else {
+      state.zoom = { min: nMin, max: nMax };
+      $("btnResetZoom").style.display = "inline-flex";
+      drawGraph();
+    }
+  }, { passive: false });
+
+  canvas.addEventListener("dblclick", resetGraphZoom);
+
+  canvas.addEventListener("mousemove", ev => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = ev.clientX - rect.left;
+    const my = ev.clientY - rect.top;
+    if (state.dragZoom) {
+      state.dragZoom.xCur = mx;
+      tip.style.display = "none";
+      drawGraph();
+      return;
+    }
+    if (!state.renderedPts.length) { tip.style.display = "none"; return; }
+    const b = state.plotBox;
+    if (mx < b.x0 || mx > b.x1 || my < b.y0 || my > b.y1) { tip.style.display = "none"; return; }
+
+    const best = nearestPt(mx, my);
+    if (!best) { tip.style.display = "none"; return; }
+    const p = best.p;
+    const stMap = {
+      ok: t("tipOk"),
+      cold: t("tipCold"),
+      jitter: t("tipJitter"),
+      refreshed: t("tipRefreshed", { e: p.engine || "" }),
+      error: t("tipErr", { e: p.engine || "SHA-256" }),
+    };
+    const parts = [];
+    if (p.avg !== null && p.avg !== undefined) parts.push(`Avg: ${Math.round(p.avg)} MB/s`);
+    if (p.p5 !== null && p.p5 !== undefined) parts.push(`P5: ${Math.round(p.p5)} MB/s`);
+    if (p.after_avg !== null && p.after_avg !== undefined) {
+      let gain = "";
+      if (p.avg && p.avg > 0) {
+        const pct = ((p.after_avg - p.avg) / p.avg) * 100;
+        gain = ` (${pct >= 0 ? "+" : ""}${Math.round(pct)} %)`;
+      }
+      parts.push(t("tipAfter", { v: Math.round(p.after_avg), g: gain }));
+    }
+    tip.innerHTML = `
+      <div class="chart-tip-path">${escapeHtml(shortenPath(p.path, 62))}</div>
+      <div>${(p.size_mib || 0).toFixed(1)} MiB · ${(p.cum_gib || 0).toFixed(2)} GiB · ${escapeHtml(stMap[p.status] || p.status)}</div>
+      <div style="color:var(--accent);font-weight:600;">${escapeHtml(parts.join("  |  "))}</div>
+      <div style="color:var(--text-dim);font-size:10px;margin-top:2px;">${escapeHtml(t("tipFooter"))}</div>
+    `;
+    tip.style.display = "block";
+    const tw = tip.offsetWidth || 300, th = tip.offsetHeight || 70;
+    const left = (mx + 18 + tw < rect.width) ? mx + 18 : Math.max(8, mx - tw - 12);
+    const top = Math.max(8, Math.min(my - th / 2, rect.height - th - 8));
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+  });
+  canvas.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+}
+
+async function exportCsv() {
+  const res = await window.pywebview.api.export_csv();
+  if (res.ok) showToast(t("toastCsvSaved", { p: res.path }), "ok");
+  else if (!res.cancelled) showToast(res.error || t("toastCsvErr"), "err");
+}
+
+async function exportPng() {
+  if (!getFilteredPoints().length) { showToast(t("toastPngNoData"), "err"); return; }
+  const off = document.createElement("canvas");
+  off.width = 1600;
+  off.height = 860;
+  const ctx = off.getContext("2d");
+  renderChartToContext(ctx, off.width, off.height, { forExport: true });
+  const res = await window.pywebview.api.save_png_data(off.toDataURL("image/png"));
+  if (res.ok) showToast(t("toastPngSaved", { p: res.path }), "ok");
+  else if (!res.cancelled) showToast(res.error || t("toastPngErr"), "err");
+}
+
+async function loadHistory() {
+  const res = await window.pywebview.api.get_history(400);
+  if (!res.ok) { showToast(t("toastHistErr", { e: res.error }), "err"); return; }
+  state.historyLoaded = true;
+  state.historyRows = res.rows || [];
+  state.historyTotal = res.total || 0;
+  $("histCount").textContent = t("histCountFmt", { shown: state.historyRows.length, tot: state.historyTotal });
+  renderHistory();
+}
+
+function renderHistory() {
+  const q = $("histSearch").value.trim().toLowerCase();
+  const tbody = $("histBody");
+  const filtered = state.historyRows.filter(r => {
+    if (!q) return true;
+    return String(r.path || "").toLowerCase().includes(q) || String(r.status || "").toLowerCase().includes(q) || String(r.sha_status || "").toLowerCase().includes(q);
+  });
+  tbody.innerHTML = filtered.map(r => {
+    const st = r.status || "";
+    const cls = st === "refreshed" ? (r.warning ? "st-warn" : "st-ok") : (st === "sha_mismatch" ? "st-err" : "st-warn");
+    const size = r.size ? (r.size / (1024 * 1024)).toFixed(1) + " MiB" : "—";
+    const sp = (r.before_avg != null || r.after_avg != null)
+      ? `${r.before_avg != null ? Math.round(r.before_avg) : "Full"} → ${r.after_avg != null ? Math.round(r.after_avg) : "—"} MB/s`
+      : "—";
+    const sha = r.sha_status || (r.sha256 ? "ok" : "—");
+    return `
+      <tr>
+        <td class="mono" style="white-space:nowrap;">${escapeHtml(r.ts || "")}</td>
+        <td><span class="st-pill ${cls}">${escapeHtml(st)}</span></td>
+        <td class="mono">${escapeHtml(r.engine || "")}</td>
+        <td class="mono" style="white-space:nowrap;">${escapeHtml(size)}</td>
+        <td class="mono" style="white-space:nowrap;">${escapeHtml(sp)}</td>
+        <td class="mono">${escapeHtml(sha)}</td>
+        <td class="mono" style="word-break:break-all;">${escapeHtml(r.path || "")}</td>
+      </tr>`;
+  }).join("");
+}
+
+async function confirmDeleteHistory() {
+  if (state.running) return;
+  const ok = await openModal(t("delHistTitle"), t("delHistBody"), t("delHistBtn"), true);
+  if (!ok) return;
+  const res = await window.pywebview.api.delete_history();
+  if (res.ok) { showToast(res.message, "ok"); loadHistory(); }
+  else showToast(res.error || t("toastHistDelErr"), "err");
+}
+
+function setupHints() {
+  const hintBox = $("hintBox");
+  document.querySelectorAll("[data-hint]").forEach(el => {
+    el.addEventListener("mouseenter", () => {
+      const txt = el.getAttribute("data-hint");
+      if (txt) hintBox.textContent = txt;
+    });
+    el.addEventListener("mouseleave", () => { hintBox.textContent = t("defaultHint"); });
+  });
+}
+
+async function pollLoop() {
+  if (!state.ready) return;
+  try {
+    const data = await window.pywebview.api.poll_state(state.graphVer);
+    if (data) {
+      $("statusMsg").textContent = data.status || "";
+      $("statusFile").textContent = data.current_file || "";
+      updateStatsUI(data.stats);
+      if (data.logs && data.logs.length) appendLogs(data.logs);
+      if (data.summary) { state.summary = data.summary; updateGraphSummary(data.summary); }
+      if (data.dry_queue !== undefined) syncDryQueue(data.dry_queue, data.dry_queue_ver);
+      if (data.avg_only !== undefined) state.avgOnly = !!data.avg_only;
+      updateProgressUI(data.progress, data.running, data.paused);
+      state.lastCsvRows = data.csv_rows || 0;
+      $("tabRightInfo").textContent = state.lastCsvRows ? t("csvRowsFmt", { n: state.lastCsvRows.toLocaleString(numLoc()) }) : "";
+
+      if (data.graph_ver !== state.graphVer && data.points) {
+        state.graphVer = data.graph_ver;
+        state.points = data.points;
+        state.threshold = data.threshold || state.threshold;
+        state.targetLabel = data.target_label || state.targetLabel;
+        if ($("tab-graph").classList.contains("active")) drawGraph();
+      }
+
+      if (state.running !== data.running) {
+        state.running = data.running;
+        state.paused = data.paused;
+        setControlsDisabled(state.running);
+        if (state.running && (!data.progress || data.progress.mode === "indeterminate")) {
+          $("progTrack").classList.add("indeterminate");
+        } else if (!state.running) {
+          $("progTrack").classList.remove("indeterminate");
+        }
+        if (!state.running) {
+          $("btnPause").textContent = t("btnPause");
+          drawGraph();
+          refreshDrives();
+        }
+      } else if (state.running) {
+        state.paused = !!data.paused;
+        $("btnPause").disabled = data.job_kind === "trim";
+        $("btnPause").textContent = state.paused ? t("btnResume") : t("btnPause");
+        if (data.job_kind === "trim" && state.prevJobKind !== "trim") {
+          switchTab("console");
+        }
+      }
+      state.prevJobKind = data.job_kind || "";
+    }
+  } catch (_) {}
+  state.pollTimer = setTimeout(pollLoop, state.running ? 160 : 450);
+}
+
+async function initApp() {
+  if (state.ready) return;
+  state.ready = true;
+  try {
+    const savedTheme = localStorage.getItem("ssd_gr_theme");
+    applyTheme(savedTheme === "light" ? "light" : "dark", false);
+  } catch (_) {
+    applyTheme("dark", false);
+  }
+  try {
+    const savedLang = localStorage.getItem("ssd_gr_lang");
+    if (savedLang === "en" || savedLang === "cs") state.lang = savedLang;
+  } catch (_) {}
+
+  const info = await window.pywebview.api.get_init_info();
+  state.lastInitInfo = info;
+  if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
+  if (info.theme === "light" || info.theme === "dark") applyTheme(info.theme, false);
+  applyUiMode(info.ui_mode === "ez" ? "ez" : "advanced", false);
+  $("verLabel").textContent = "v" + info.version;
+  window.pywebview.api.set_theme(state.theme);
+  state.lastDrives = info.drives || [];
+  applySavedConfig(info.last_config);
+  state.customProfiles = info.custom_profiles || {};
+  applyStaticI18n();
+  syncDryQueue(info.dry_queue, info.dry_queue_ver);
+  if (info.drives && info.drives.length && !info.drives.some(d => normDriveVal($("targetInput").value).startsWith(d.drive.toUpperCase()))) {
+    $("targetInput").value = info.drives[0].drive;
+    highlightActiveDrive();
+  }
+  setupHints();
+  setupHover();
+  window.addEventListener("resize", () => { hideDriveTip(); if ($("tab-graph").classList.contains("active")) drawGraph(); });
+  window.addEventListener("blur", hideDriveTip);
+  $("drivesStrip").addEventListener("scroll", hideDriveTip, { passive: true });
+  $("targetInput").addEventListener("input", () => { highlightActiveDrive(); scheduleSaveConfig(); });
+  ["minSizeInput", "maxWriteInput", "blockMbInput", "methodSelect", "chkSystem", "chkFull", "chkVerifySha", "chkOneDrive", "chkIgnoreLog"].forEach(id => {
+    const el = $(id);
+    if (el) el.addEventListener("change", scheduleSaveConfig);
+  });
+  document.querySelectorAll('input[name="xAxis"]').forEach(r => r.addEventListener("change", resetGraphZoom));
+  updateP5();
+  drawGraph();
+  pollLoop();
+  state.telemetryTimer = setInterval(refreshDrives, 6000);
+}
+
+$("modalBg").addEventListener("click", ev => { if (ev.target === $("modalBg")) closeModal(false); });
+$("modalInput").addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); closeModal(true); } });
+document.addEventListener("keydown", ev => { if (ev.key === "Escape" && $("modalBg").classList.contains("open")) closeModal(false); });
+window.addEventListener("pywebviewready", initApp);
+</script>
+</body>
+</html>
+"""
+
+
+def main() -> None:
+    if os.name != "nt":
+        print("Tento program je určen výhradně pro Windows. / This program runs on Windows only.")
+        sys.exit(1)
+
+    wv2_dir = os.path.join(tempfile.gettempdir(), "SSDGentleRefresh_WebView2_v913")
+    os.makedirs(wv2_dir, exist_ok=True)
+    os.environ["WEBVIEW2_USER_DATA_FOLDER"] = wv2_dir
+
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        pass
+
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.13")
+    except Exception:
+        pass
+
+    try:
+        import webview
+    except ImportError:
+        print("Chybí knihovna pywebview! / Missing pywebview! Install: pip install pywebview")
+        sys.exit(1)
+
+    api = RefreshBackendAPI()
+    win_title = api._compute_window_title()
+    api._win_title = win_title
+
+    window = webview.create_window(
+        win_title,
+        html=HTML_UI,
+        js_api=api,
+        width=1280,
+        height=860,
+        min_size=(1020, 680),
+        background_color="#0c111b",
+    )
+    api._window = window
+
+    def _on_closing():
+        api._shutdown_graceful(timeout_s=8.0)
+
+    try:
+        window.events.closing += _on_closing
+    except Exception:
+        pass
+
+    threading.Thread(
+        target=apply_win11_frame_theme, args=(win_title, "dark", True), daemon=True
+    ).start()
+
+    try:
+        webview.start(gui="edgechromium", storage_path=wv2_dir, private_mode=False)
+    except TypeError:
+        webview.start(gui="edgechromium")
+    finally:
+        api._shutdown_graceful(timeout_s=4.0)
+
+
+if __name__ == "__main__":
+    main()

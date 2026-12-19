@@ -1,0 +1,661 @@
+================================================================================
+SSD GENTLE REFRESH v9.13 WEBVIEW (ČEŠTINA)
+Kompletní technická specifikace, návod k použití a souhrnný changelog (v6.0–v9.13)
+Selektivní obnova studených dat na NVMe SSD pro Windows 10/11 (4Kn / 512e / 512n)
+================================================================================
+
+Tento dokument sjednocuje všechny informace ze starších readme v C:\Tools
+(v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12) a doplňuje
+je o přesnou technickou specifikaci aktuální dvojjazyčné verze v9.13 WebView
+(CS / EN) podle reálného kódu. Anglická verze tohoto dokumentu je uložena jako
+`readme_for_ssd_gentle_refresh_v9_13_en.txt`.
+
+Poznámka k archivu readme:
+- Verze v6.0, v7.0 a v8.4 nemají v C:\Tools samostatný readme soubor; jejich
+  changelog je převzat ze souhrnů v readme v8.2 / v8.5 / v8.6.
+- Verze v9.0 / v9.1 (prototyp ssd_gentle_refresh_v9_webview.py) nemají v
+  C:\Tools samostatný readme soubor; větev WebView2 je zdokumentována od v9.2.
+
+
+================================================================================
+1. O PROGRAMU A PRINCIPU FUNGOVÁNÍ
+================================================================================
+SSD Gentle Refresh je samostatná Windows utilita s moderním offline grafickým
+rozhraním (Edge WebView2 přes pywebview) nad auditovaným Win32/NTFS enginem z
+verze v8.6. Hledá a cíleně obnovuje tzv. studené (zpomalené) soubory na SSD.
+
+U dlouho nepřepisovaných dat na NAND flash pamětech časem klesá elektrický
+náboj v buňkách (data retention drift), což nutí řadič SSD k častým ECC
+opravám a snižuje rychlost sekvenčního i blokového čtení.
+
+Na rozdíl od klasických nástrojů, které přepisují celý povrch disku sektor po
+sektoru včetně zdravých dat a volného místa, SSD Gentle Refresh:
+  - měří reálnou rychlost čtení přímo z NAND (mimo RAM cache Windows),
+  - obnovuje jen skutečně zpomalené soubory (šetří TBW),
+  - nepřepisuje volné místo a zachovává funkční TRIM / FTL mapování,
+  - zvládá i živý systémový disk C:\ včetně C:\Windows, Program Files a WinSxS.
+
+Srovnání s ostatními nástroji:
+- DiskFresh:
+  Přepisuje celý disk sektor po sektoru včetně prázdného místa (pálí TBW, ničí
+  efekt TRIMu), na živém C:\ naráží na zámky Windows.
+- Hard Disk Sentinel Pro (Refresh data area):
+  Placená funkce, přepisuje celý povrch bez selektivity, nelze na živém OS.
+- SpinRite 6.1:
+  Běží pod FreeDOSem bez nativního NVMe ovladače a UEFI/Secure Boot.
+- SSD Gentle Refresh v9.13 WebView:
+  Nativní pro Windows 10/11 a NVMe, plně dvojjazyčný (CS / EN), měří reálnou
+  degradaci, šetří TBW, zachovává TRIM, ukládá trvalou interaktivní frontu
+  DRY-RUN -> APPLY bez dvojího skenu, hlídá teplotu NVMe i souběžný přístup na
+  fyzický disk, porovnává dva DRY-RUN běhy, nabízí zoom v grafu, vlastní profily,
+  návrh prahu (Auto), volitelný Auto-TRIM, zobrazuje živé teploty i formát
+  sektorů (4Kn/512e/512n) a díky NTFS Defrag API zvládne i běžící systémový
+  disk C:\.
+
+Důležitá poznámka k rychlosti po obnově (SLC / DRAM cache):
+Rychlost zobrazená bezprostředně po přepisu nebo přesunu často částečně těží
+z toho, že čerstvě zapsaná data ještě leží v rychlé SLC nebo DRAM cache řadiče
+SSD. Data jsou přesto reálně přepsána do čerstvých NAND buněk a TRIM uvolní
+staré degradované stránky. Skutečný ustálený stav bez efektu cache si nejlépe
+ověříš dalším DRY-RUN měřením s odstupem (po TRIMu a restartu PC) a funkcí
+Porovnat CSV.
+
+
+================================================================================
+2. KOMPLETNÍ TECHNICKÁ SPECIFIKACE (v9.13 WEBVIEW)
+================================================================================
+
+2.1 Rozhraní, architektura a přepínač jazyků CS / EN (100 % offline)
+--------------------------------------------------------------------
+- Backend: Python 3.13 + ctypes Win32 API (`kernel32.dll`, `advapi32.dll`,
+  `user32.dll`, `dwmapi.dll`) + `pywebview 6.2.1` (`gui="edgechromium"`).
+- Frontend: jednosouborové HTML/CSS/JS bez externích CDN, fontů či internetu.
+- Dvojjazyčnost **`CS | EN`** (novinka v9.7):
+    * Přepínač `CS | EN` v pravé části horní lišty okamžitě přepne celé
+      rozhraní bez restartu aplikace: popisky, 300 klíčů `I18N`, titulky oken
+      (`[Správce]`/`[Standardní uživatel]` vs. `[Administrator]`/`[Standard user]`),
+      nápovědu po najetí myší, celou záložku `Nápověda` / `Help`, osy/legendu/
+      tooltip i PNG export grafu, dialogy, toasty, karty disků, validační chyby,
+      výstup `TRIM` i veškeré budoucí řádky logu a souhrnů z backendu (`_tr`).
+    * Zvolený jazyk a motiv se ukládají do `ssd_gentle_refresh_config.json` (`"lang"`, `"theme"`), protože `about:blank` v WebView2 blokuje `localStorage` (fallback pro starší prostředí ponechán).
+      úroveň souboru `ssd_gentle_refresh_config.json` (`"lang": "cs" | "en"`).
+    * Strojové stavy v `.jsonl` a CSV (`refreshed`, `partial_move`,
+      `sha_mismatch`, `skipped_*`, `trigger`) zůstávají jazykově neutrální,
+      takže přepínání mezi češtinou a angličtinou nikdy nerozbije historii,
+      frontu ani porovnání CSV.
+    * Fallback z `v6 Replace` na `NTFS Move` při nedostatku místa už nespoléhá
+      na text chyby — využívá typovanou výjimku `InsufficientSpaceError`.
+- Motiv: Windows 11 Fluent Dark / Light přepínač (`ssd_gentle_refresh_config.json`:
+  `"theme"`) včetně dynamického přebarvení nativního záhlaví okna přes
+  `DwmSetWindowAttribute`:
+    * `DWMWA_USE_IMMERSIVE_DARK_MODE = 20`
+    * `DWMWA_WINDOW_CORNER_PREFERENCE = 33` (zaoblené rohy = 2)
+    * `DWMWA_CAPTION_COLOR = 35` (COLORREF `0x001B110C` dark / `0x00FBF6F3` light)
+    * `DWMWA_TEXT_COLOR = 36` (COLORREF `0x00F5ECE6` dark / `0x00231914` light)
+- Okno: výchozí `1280×860 px`, minimum `1020×680 px`, DPI-aware
+  (`SetProcessDpiAwareness(1)`), AppUserModelID `SSDGentleRefresh.v9.13`.
+- Data WebView2: `%TEMP%\SSDGentleRefresh_WebView2_v913`.
+- 5 záložek (v pořadí zleva doprava):
+    1) Graf měření / Measurement Graph (HiDPI HTML5 Canvas bez matplotlib a bez
+       Pillow, zoom kolečkem/tažením, kliknutí -> Průzkumník, baseline CSV)
+    2) Fronta (N) / Queue (N) (interaktivní správa perzistentní fronty
+       DRY-RUN -> APPLY: filtrování, řazení, výběr, odstranění nezaškrtnutých,
+       kliknutí na cestu -> Průzkumník)
+    3) Výstup operací / Operation Log (barevný log, filtry Vše/Obnoveno/Varování/
+       Chyby, Auto-scroll, Kopírovat, Vyčistit)
+    4) Historie (.jsonl) / History (.jsonl) (vyhledávání + posledních 400
+       záznamů + Obnovit/Smazat)
+    5) Nápověda / Help
+- 6 KPI karet: Proskenováno, Cílové / studené, Obnoveno (vč. Move),
+  Jitter ušetřeno, Nepřesun. / přeskoč., Chyby.
+
+2.2 Měření rychlosti mimo RAM cache Windows (`scan_file_blocks`)
+----------------------------------------------------------------
+- Otevírá soubory přes `CreateFileW` s příznaky:
+    * `FILE_FLAG_NO_BUFFERING` (obchází OS page cache -> reálné čtení z disku)
+    * `FILE_FLAG_SEQUENTIAL_SCAN`
+    * `FILE_FLAG_OPEN_NO_RECALL` (nikdy nestahuje cloudové soubory)
+    * `FILE_FLAG_BACKUP_SEMANTICS` (při aktivním `SeBackupPrivilege`)
+  Sdílení: `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`.
+- Buffer (`AlignedBuffer`): zarovnaná paměť (`VirtualAlloc`, `PAGE_READWRITE`)
+  o velikosti `block_mb` (validováno `1 <= block_mb <= 256` MiB, výchozí 16 MiB),
+  s předalokovaným `memoryview`.
+- Metriky (logika `P5` zůstala záměrně nezměněna od v9.6):
+    * `Avg` = `(celkem_bajtu / 1_000_000) / celkovy_cas_s` (MB/s)
+    * `P5` = 5. percentil rychlosti bloků >= `MIN_P5_BLOCK_BYTES` (4 MiB)
+    * `p5_threshold = threshold * 0.6`
+- Podmínka studeného souboru:
+    * výchozí režim: `avg_mb < threshold OR p5_mb < p5_threshold`
+    * režim `avg_only` ("Jen průměr (avg), ignorovat P5"): `avg_mb < threshold`
+- Anti-jitter filtr (`confirm_slow_zone`, výchozí zapnutý):
+    * Při propadu `P5`: 50 ms pauza a retest nejpomalejšího bloku; pokud
+      `retest >= p5_threshold`, označí se jako `jitter` a přeskočí se.
+    * Při propadu `Avg`: 50 ms pauza a retest nejpomalejšího bloku; pokud je
+      `retest >= threshold`, u souborů <= `max(64 MiB, 2 * block_size)` proběhne
+      plný retest, u větších souborů až 2 další zóny (0.25, 0.75, 0.50, 0.0, 1.0).
+- Štítek spouštěče (`format_trigger_tag`):
+    * `[OBNOVENO v6 | P5 1840]` / `[REFRESHED v6 | P5 1840]`
+    * `[OBNOVENO v6 | avg+P5 1420]` / `[REFRESHED v6 | avg+P5 1420]`
+    * `[OBNOVENO v6 | avg | P5 2400]` / `[REFRESHED v6 | avg | P5 2400]`
+    * `[OBNOVENO v6 | Full]` / `[REFRESHED v6 | Full]`
+
+2.3 Tři metody obnovy v režimu APPLY
+------------------------------------
+A) `replace` — v6 Bezpečný přepis (`refresh_single_file_replace`):
+   1. Kontrola volného místa: `free >= file_size + FREE_SPACE_RESERVE (512 MiB)`
+      (jinak vyvolá `InsufficientSpaceError`).
+   2. Název dočasné kopie `.<nazev>.ssdrefresh.tmp`; pro názvy > 235 znaků
+      zkrácený název `.<sha1[:16]>.ssdrefresh.tmp`.
+   3. Vyčištění případných atributů `READONLY | HIDDEN | SYSTEM` na osiřelém
+      `.tmp` (jen pokud existuje originál).
+   4. Kopie s `FILE_FLAG_NO_BUFFERING` (zdroj) a `FILE_FLAG_WRITE_THROUGH`
+      (`.tmp`), předalokace, průběžný SHA-256 a `FlushFileBuffers`.
+   5. Read-back verifikace `.tmp` s `FILE_FLAG_NO_BUFFERING`, měření
+      `after_avg`, kontrola velikosti i SHA-256.
+   6. Nastavení časových razítek (`set_file_times`) a TOCTOU kontrola originálu
+      (`st_size`, `mtime_ns`, `st_ino`) před výměnou (`SourceModifiedError`).
+   7. Dočasné shození `READONLY` při zachování ostatních atributů.
+   8. Atomické `ReplaceFileW(..., REPLACEFILE_IGNORE_MERGE_ERRORS)`:
+      - Retry (až 5×) pouze pro `5`, `32`, `33` a `1175` (a jen pokud existují
+        oba soubory).
+      - Pro `1176` / `1177` (originál už neexistuje) záchrana přes `os.replace`
+        (až 3 pokusy) s hlasitým varováním v logu, CSV (`refreshed_recovered`)
+        i `.jsonl` (`"warning"`).
+      - Pojistka v `except BaseException`: `.tmp` se maže VÝHRADNĚ tehdy, pokud
+        originál existuje.
+   9. Po výměně obnova časových razítek a poté kombinace základních
+      (`READONLY`, `HIDDEN`, `SYSTEM`, `ARCHIVE`) a rozšířených atributů
+      (`TEMPORARY`, `NOT_CONTENT_INDEXED`, `NO_SCRUB_DATA`, `PINNED`, `UNPINNED`).
+   - Hardlinky (`st_nlink > 1`) jsou v čistém `v6` vždy striktně přeskakovány.
+
+B) `move` — v7 Čistý NTFS Move (`VolumeMoveContext` + `move_file_via_ntfs`):
+   - Vyžaduje Správce a lokální oddíl (odmítá UNC cesty).
+   - `FSCTL_GET_VOLUME_BITMAP` (`0x0009006F`, okna 4 MiB přes `memoryview`),
+     `FSCTL_GET_RETRIEVAL_POINTERS` (`0x00090073`), `FSCTL_MOVE_FILE`
+     (`0x00090074`).
+   - Residentní soubory v `$MFT` přeskakuje (`resident_skipped`).
+   - Přerušený přesun eviduje jako `"partial_move"` (započítán do TBW).
+   - Volitelné SHA-256 před i po přesunu (`sha_status`: `ok`, `disabled`,
+     `locked_source`, `locked_verify`, `modified_by_os`, `mismatch`, `partial`).
+
+C) `hybrid` — v7 Systémový hybrid (doporučeno pro `C:\`):
+   - `NTFS Move` pro hardlinky (deduplikováno podle `(st_dev, st_ino)`) a
+     systémové prefixy na `SystemDrive` (`Windows\`, `WindowsApps\`,
+     `Program Files\`, `Program Files (x86)\`, `ProgramData\`).
+   - `v6 Replace` pro ostatní data; při `WinError 5 / 32 / 33 / 123 / 206` nebo
+     `InsufficientSpaceError` automaticky spadne zpět na `NTFS Move`.
+
+2.4 Režim Full Refresh
+----------------------
+- Přeskočí měření rychlosti a obnoví všechny nalezené soubory nad
+  `min_size_mb` (pro vše zadej `0`). Nepřepisuje volné místo, respektuje TBW
+  limit a v `DRY-RUN` nepřepíše existující chytrou frontu.
+
+2.5 Perzistentní a interaktivní fronta `DRY-RUN` -> `APPLY` (v9.3, rozšířeno ve v9.6)
+-------------------------------------------------------------------------------------
+- Chytrý `DRY-RUN` ukládá studené soubory do paměti i atomicky na disk do
+  `ssd_gentle_refresh_queue.json` vedle `.exe`/`.py` (příznak `enabled` u
+  každé položky). Při vyprázdnění se soubor smaže.
+- Záložka **`Fronta (N)`** / **`Queue (N)`** (2. záložka zleva vedle Grafu):
+    * Filtrování podle cesty.
+    * Řazení (`avg_asc`, `p5_asc`, `size_desc`, `size_asc`, `path_asc`) použité
+      i pro pořadí zpracování v `APPLY`.
+    * Zaškrtávátka `enabled` + `Vše` / `Nic` / `Invertovat` /
+      `Odstranit nezaškrtl.` (nezaškrtnuté zůstanou uložené pro příště).
+    * Kliknutí na cestu -> Průzkumník (`explorer.exe /select,<cesta>`).
+- Při `APPLY` se zapnutou kartou `Jen z DRY-RUN`: neskenuje disk znovu,
+  znovu ověří existenci/`st_size`/`st_mtime_ns`/cloud/OneDrive/hardlinky/`.jsonl`,
+  hotové položky vyřadí a TBW/chybové/zamčené/nezaškrtnuté ponechá.
+
+2.6 Tepelná pojistka NVMe, 10s SLC pauza a zámek fyzického disku
+----------------------------------------------------------------
+- **Pravidelná SLC pauza (`[PAUZA SLC]` / `[SLC PAUSE]`)**:
+    * Běží **vždy nezávisle** na tepelné pojistce — každých `32 GiB`
+      (`COOLDOWN_BYTES`) zápisu/přesunu čeká `10 s` (`COOLDOWN_SECONDS`).
+- **Tepelná pojistka NVMe** (výchozí ZAP, strop `70 °C`, rozsah `45–95 °C`):
+    * Běží **navíc** k 10s SLC pauze v režimu `APPLY` na lokálním oddílu.
+    * Při dosažení `>= max °C` čeká, až SSD vychladne na `<= max(30, max - 10) °C`
+      (hystereze `10 °C`). Kontroluje každých `10 s` a ihned po SLC pauze;
+      během chlazení měří každé `3 s` s okamžitou reakcí na `Pauza`/`Stop`
+      (`0.2 s`). Doba chlazení se odečítá z `ETA`.
+    * Pokud tepelnou pojistku vypneš, vypne se pouze čekání podle °C — původní
+      10s SLC pauza po každých `32 GiB` běží dál.
+- **Zámek fyzického disku** (`%TEMP%\ssd_gentle_refresh_disk_<phys_num>.lock`):
+    * Exkluzivní Win32 file handle (`CreateFileW`, `dwShareMode=0`), nikoli
+      rekurzivní pojmenovaný mutex. Chrání před souběžným během nad oddíly
+      stejného SSD (např. `C:\` a `D:\` na `Disk 0`) napříč procesy i vlákny,
+      a OS ho při pádu procesu automaticky uvolní. Při `Auto-TRIM` zůstává
+      zámek držený až do konce `defrag /L`.
+
+2.7 Procentuální progress bar, ETA, rychlost a TBW lišta (od v9.4)
+------------------------------------------------------------------
+- Režimy `exact` (`APPLY` z fronty `DRY-RUN`, `0–100 %`), `approx` (celý oddíl
+  proti `disk_usage().used`, strop `99.5 %`) a `indeterminate` (podsložka /
+  `TRIM`). Plynulé `progress_cb` uvnitř souborů (~10×/s).
+- `ETA` odečítá ruční pauzu i tepelné chlazení. Sekundární `TBW` lišta
+  oranžová od `80 %`, červená od `95 %`.
+
+2.8 Porovnání CSV, zoom v grafu a klik na bod (od v9.6)
+-------------------------------------------------------
+- **`Porovnat CSV`**: načte starší CSV (UTF-8 BOM, `;`), vykreslí fialovou
+  přerušovanou křivku `Baseline CSV` a delta souhrn (spárované soubory,
+  průměrný rozdíl `MB/s` i `%`, zlepšeno `> +25 MB/s`, zhoršeno `< -25 MB/s`).
+- **Zoom**: kolečko (`0.72×`/`1.38×`), tažení X-výřezu (`> 14 px`), dvojklik /
+  `Reset zoom`.
+- **Klik na bod**: otevře Průzkumník (`explorer.exe /select,<cesta>`).
+
+2.9 Profily, config.json, Auto práh, Auto-TRIM a kontrola místa (od v9.6)
+-------------------------------------------------------------------------
+- **`ssd_gentle_refresh_config.json`**: ukládá `version: 1`, `lang` (`cs`|`en`),
+  `last` (poslední nastavení vč. teploty a řazení fronty) a `profiles` (vlastní
+  pojmenované profily přes in-app dialog `+ Uložit`).
+- **`Auto` (návrh prahu)**: read-only `FILE_FLAG_NO_BUFFERING` sonda až 3
+  souborů (`16–512 MiB`, max. `128 MiB`/soubor, max. 450 položek) -> návrh
+  `max(150, round(median * 0.45 / 100) * 100)` MB/s (fallback: `NVMe` `2000`,
+  `SATA` `250`, jinak `300`).
+- **`Auto-TRIM po dokončení APPLY`**: spustí `defrag <disk> /L /U /V` po
+  úspěšném `APPLY` (Správce, lokální disk, bez `Stop`, `refreshed_files > 0`).
+- **Varování na volné místo** v potvrzení `APPLY` u `replace`/`hybrid`
+  (`< 10 GiB` nebo `< 5 %`).
+
+2.10 Telemetrie disků: teploty (vč. NVMe Log 0x02), PCIe Gen3/4/5, 4Kn/512e (v9.5, rozšířeno ve v9.8)
+-----------------------------------------------------------------------------------------------------
+- `IOCTL_STORAGE_QUERY_PROPERTY` (`0x002D1400`) +
+  `IOCTL_STORAGE_GET_DEVICE_NUMBER` (`0x002D1080`) přes `\\.\X:` (`access=0`
+  a `GENERIC_READ`, pak `\\.\PhysicalDriveN`).
+- Deskriptory: `PropertyId = 0` (model + `BusType`), `6` (`4Kn`/`512e`/`512n` +
+  zarovnání).
+- **PCIe Gen3 / Gen4 / Gen5 (novinka v9.8):** čisté Win32 `SetupAPI` +
+  `CfgMgr32` bez Admina a bez podprocesů (`DEVPKEY_PciDevice_CurrentLinkSpeed` /
+  `CurrentLinkWidth` / `MaxLinkSpeed` / `MaxLinkWidth`, GUID
+  `{3AB22E31-8264-4B4E-9AF5-A8D2D8E33E62}`, PID `9–12`). Zobrazuje se jen pro
+  `NVMe` disky (štítek `Gen5`/`Gen4`/`Gen3`, případně oranžový `Gen3/4` při
+  snížené lince; tooltip uvádí např. `PCIe: Gen5 x4 (max. Gen5 x4 · 32 GT/s)`).
+- **Univerzální balíček podpory pro všechna SSD (novinka v9.9):**
+  1) Detekce **`SSD` vs `HDD`** přes `StorageDeviceSeekPenaltyProperty (7)`
+     (`IncursSeekPenalty`). Na plotnovém disku zobrazí oranžový štítek `HDD` a
+     varování v potvrzovacím dialogu `APPLY`.
+  2) **NVMe (Gen1–Gen6, všechny řadiče vč. Phison E18 / KC3000):**
+     `PropertyId 52/51` -> **`NVMe SMART/Health Log Page 0x02`** (`50/49`,
+     `subval = 0` i `0xFFFFFFFF`): teplota `Composite` + `Sensors 1..8`,
+     opotřebení (`Percentage Used %`), rezerva (`Available Spare %`), zapsané
+     `TBW`, `Media Errors`, `POH` (provozní hodiny), `Critical Warning` a
+     limity `WCTEMP`/`CCTEMP` z `Identify Controller`.
+  3) **SATA / AHCI SSD (2.5" / M.2 SATA):** `52/51` -> `SMART_RCV_DRIVE_DATA`
+     (`0x0007C088`) -> `IOCTL_ATA_PASS_THROUGH` (`0x0004D02C`), atributy `194`
+     (`0xC2`) / `190` (`0xBE`) teplota, `9` POH, `5` realokované sektory.
+  4) **USB / externí SSD rámečky (USB-SATA / USB-NVMe / USB4):** `52/51` +
+     `NVMe Log 0x02` (USB4/UASP) -> standardní read-only **T10 `SAT-16`
+     (`0x85`)** přes `IOCTL_SCSI_PASS_THROUGH` (`0x0004D004`, timeout `2 s`).
+     Bezpečnostní pojistka: na `NVMe` disky se ATA/SCSI příkazy neposílají.
+  5) **Intel VMD / AMD RAID / proprietární ovladače:** kešovaný fallback
+     `MSFT_StorageReliabilityCounter` (jen při spuštění jako Správce).
+  6) Tlačítko **`Diag`** v horní liště: read-only diagnostika všech disků s
+     přesnými kódy výsledků / `WinError` pro každou sondu a kopírováním reportu.
+- Obnovuje se automaticky každých `6 s`.
+
+2.11 Pravidla přeskakování, limity a výstupní soubory
+-----------------------------------------------------
+- Vždy přeskakované složky: `System Volume Information`, `$Recycle.Bin`.
+  Při vypnutém `Systémové složky`: `Windows`, `WindowsApps`, `Recovery`,
+  `Config.Msi`, `MSOCache`, `PerfLogs`.
+- Vždy přeskakované soubory: `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`,
+  `dumpstack.log.tmp`, `dumpstack.log`, `*.ssdrefresh.tmp`.
+- Nepodporované atributy: `SPARSE_FILE`, `COMPRESSED`, `ENCRYPTED`, reparse.
+- Cloud/OneDrive ochrana, podpora `\\?\` cest > 260 znaků, `TBW` pojistka,
+  ochrana proti uspání PC, přerušitelný `defrag /L`, validace `NaN/Inf`,
+  `block_mb` `1–256 MiB`, `thermal_max_c` `45–95 °C`.
+- Soubory vedle `.exe`/`.py`: `ssd_gentle_refresh_log.jsonl`,
+  `ssd_gentle_refresh_queue.json`, `ssd_gentle_refresh_config.json`.
+- Dočasné soubory v `%TEMP%`: `ssd_gentle_refresh_v99_scan_<pid>.csv`
+  (UTF-8 BOM, `;`), `ssd_gentle_refresh_disk_<phys_num>.lock`,
+  `SSDGentleRefresh_WebView2_v913\`.
+- Export PNG: `1600×860 px` přímo z HTML5 Canvasu (v jazyce aktivního UI).
+
+
+================================================================================
+3. PŘEHLED PROFILŮ, PŘEPÍNAČŮ A DOPORUČENÝ POSTUP
+================================================================================
+Rychlé profily (mřížka 3×2):
+- Gen5    : `3500 MB/s`, min. `8 MiB`, `v6 Replace` (PCIe 5.0 NVMe)
+- Gen4    : `2500 MB/s`, min. `8 MiB`, `v6 Replace` (PCIe 4.0 NVMe / KC3000 / NM790)
+- Gen3    : `1500 MB/s`, min. `8 MiB`, `v6 Replace` (PCIe 3.0 NVMe)
+- SATA    : `250 MB/s`,  min. `4 MiB`, `v6 Replace` (SATA 2.5" / M.2 SATA SSD)
+- OS C:   : `1000 MB/s`, min. `4 MiB`, `v7 hybrid`, systém ANO, SHA-256 ANO, `C:\`
+- Full C: : `1000 MB/s`, min. `0 MiB`, `v7 move`, systém ANO, Full ANO, SHA-256 VYP, `C:\`
+
+9 přepínačů:
+- Systémové složky (Windows, WinSxS)
+- Full Refresh (bez měření rychlosti)
+- Ověřovat SHA-256 i u NTFS Move
+- Jen průměr (avg), ignorovat P5
+- Auto-TRIM po dokončení APPLY
+- Filtr falešných propadů (Anti-jitter)
+- Tepelná pojistka (45–95 °C, výchozí 70 °C)
+- Přeskočit celé OneDrive
+- Ignorovat historii (.jsonl)
+
+Doporučený postup:
+1. Pro `C:\` a `TRIM` spusť `SSDGentleRefresh_v9.13.exe` jako Správce.
+2. Vpravo nahoře si můžeš kdykoli přepnout jazyk **`CS | EN`** i motiv.
+3. Vyber disk (nebo `Vybrat`), profil nebo `Auto` návrh prahu.
+4. Spusť **`DRY-RUN (čtení)`**, případně uprav výběr/řazení v záložce
+   **`Fronta`** (2. záložka zleva).
+5. Zavři aplikace zapisující na disk, přepni na **`APPLY (obnova)`**, nech
+   aktivní **`Jen z DRY-RUN`** a klikni **`▶ Obnovit z DRY-RUN`**.
+6. Po dokončení spusť **`TRIM (defrag /L)`** (nebo nech běžet `Auto-TRIM`).
+
+
+================================================================================
+4. CO NA ŽIVÉM SYSTÉMOVÉM DISKU C:\ NEPŘESUNE ANI v9.13
+================================================================================
+- `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, metadata NTFS (`$MFT`,
+  `$Boot`, `$LogFile`), stínové kopie (VSS),
+- residentní mini-soubory (< ~700 B uvnitř `$MFT`),
+- NTFS komprimované, sparse a EFS šifrované soubory,
+- skrytý oddíl EFI (FAT32 mimo `C:\`).
+
+
+================================================================================
+5. KOMPLETNÍ CHANGELOG (HISTORIE VŠECH VERZÍ v6.0 – v9.13 WEBVIEW)
+================================================================================
+
+v9.13 WebView (aktuální — EZ / Pro režim, instantní S.M.A.R.T. tooltip,
+jádrový Global\ mutex, auto-profil v EZ a S.M.A.R.T. varování před APPLY)
+  - Přepínač **`EZ | Pro`** v horní liště (vedle `CS | EN`, uložen v
+    `ssd_gentle_refresh_config.json` pod `"ui_mode": "ez" | "advanced"`):
+    * **`EZ` režim** schová pokročilé přepínače, vlastní profily, ruční výběr
+      metody a `Min. velikost`/`TBW limit`/`Blok` a zobrazí přehlednou kartičku
+      bezpečných výchozích voleb (`SHA-256`, `Anti-jitter`, `OneDrive`,
+      `70 °C` pojistka, `TBW 120 GiB`, `Blok 16 MiB`, `hybrid` na `C:` /
+      `v6 Replace` na datovém disku; při spuštění z fronty `DRY-RUN` zachová
+      metodu fronty). Spuštění v `EZ` režimu **nepřepíše** uložené volby z `Pro`
+      režimu (`ez_defaults: true`).
+    * **`Pro` režim** zachovává kompletní panel se všemi 9 přepínači a poli.
+  - **Auto-profil po kliknutí na kartu disku v `EZ` režimu**: klik na `OS C:`
+    nastaví `1000 MB/s`, `NVMe Gen5` -> `3500`, `Gen4` -> `2500`, `Gen3` ->
+    `1500`, `SATA`/ostatní -> `250`; u `HDD` profil nemění a zobrazí varování.
+    V `Pro` režimu klik na kartu nikdy nepřepisuje ruční nastavení.
+  - **Instantní stylovaný S.M.A.R.T. tooltip (`#driveTip`)**: nahradil pomalý
+    nativní Windows `title` (~0,5 s prodleva). Tabulkově a okamžitě zobrazuje
+    údaje zařízení (`typ`, `PCIe`, `sektory`, `zarovnání`, `teplota`, `senzory`,
+    `limity`) i `S.M.A.R.T.` (`zdraví %`, `opotřebení`, `rezerva/limit`,
+    **`celkem přečteno TB`**, **`celkem zapsáno TB`**, `provoz`, `zapnutí`,
+    `nečekaná vypnutí`, `chyby médií`, `záznamy chyb`, případné
+    `Critical Warning`).
+  - **Skutečný jádrový mutex `Global\SSDGentleRefresh_Disk_<N>`** přes
+    `CreateMutexW` (s fallbackem na `Local\` při `ERROR_ACCESS_DENIED`):
+    chrání fyzický disk i mezi procesy s různými složkami `%TEMP%`, řídí
+    vlastnictví na vyhrazeném vlákně (`WaitForSingleObject(0)` + `ReleaseMutex`
+    + `CloseHandle`) a kombinuje se s vnitroprocesovou sadou
+    `_HELD_DISK_MUTEXES` (blokuje reentranci ve stejném vlákně i mezi vlákny;
+    při pádu procesu OS mutex automaticky označí `WAIT_ABANDONED`).
+  - **Automatické S.M.A.R.T. varování před `APPLY`**: jak v potvrzovacím
+    dialogu (běžný i fronta), tak v logu při startu `APPLY` varuje při
+    `crit_warning != 0`, `media_errors > 0`, `avail_spare <= avail_spare_thresh`
+    nebo `health_pct < 70 %`.
+  - Rozšířen slovník `I18N` na **`300` klíčů** (`CS` i `EN`), `28` API metod.
+  - Poznámka: logika `P5` (`0.6 × práh`), pravidelná 10s SLC pauza každých
+    `32 GiB`, Win32 kopírování do schránky, `100 %` progress bar i oprava
+    tepelné pojistky z `v9.12` zůstaly beze změny.
+
+v9.12 WebView (oprava vypnutí tepelné pojistky / HTML5 label bug)
+  - Opraveno, proč nešla **Tepelná pojistka** vypnout myší: celý řádek byl
+    obalen jediným implicitním `<label>`, který obsahoval **dva** `<input>`
+    elementy (`#thermalMaxInput` a až poté skrytý `#chkThermal`). Podle HTML5
+    se takový `<label>` naváže na **první** `<input>` — kliknutí na přepínač
+    i na text proto vždy jen přesunulo kurzor do políčka teploty `70 °C`.
+  - Řádek je nyní `<div class="toggle-row">` s explicitními
+    `<label for="chkThermal">` na textu, `°C` i samotném přepínači `.switch`.
+    Klik na políčko `70` pouze upravuje teplotu a pojistku nepřepíná.
+  - Při vypnuté pojistce se políčko teploty jemně ztmaví (`opacity: 0.45`) a
+    pravidelná 10s SLC pauza hlásí čistě `SLC pauza (10 s)...` místo
+    `SLC / teplotní pauza (10 s)...`.
+  - Ověřeno reálnými mouse kliky (`Input.dispatchMouseEvent` v headless Edge)
+    na přepínač, text, políčko teploty i všech 8 ostatních přepínačů.
+  - Poznámka: logika `P5` (`0.6 × práh`), pravidelná 10s SLC pauza každých
+    `32 GiB`, S.M.A.R.T. štítek/tooltip z `v9.11` i opravy `v9.10` zůstaly
+    beze změny.
+
+v9.11 WebView (S.M.A.R.T. štítek zdraví na kartách disků + kompletní
+přehled čtení/zápisu po najetí myši)
+  - Přidán barevný štítek zdraví (`♥ %`, zelený ≥ 80 %, oranžový 50–79 %,
+    červený < 50 %) přímo na každou kartu disku vedle čísla `Disk N` (inline
+    SVG ikona, bez přeplnění horního řádku se štítky `NVMe` / `Gen` / `4Kn`).
+  - Rozšířeno čtení standardizovaného **NVMe SMART/Health Log Page `0x02`**:
+    * `health_pct` (`max(0, 100 - Percentage Used)`)
+    * `avail_spare_thresh` (limit náhradních bloků %)
+    * `tb_read` (celkově přečtená data z `Data Units Read`, bajty `32..47`)
+    * `tb_written` (celkově zapsaná data z `Data Units Written`, bajty `48..63`)
+    * `power_cycles` (`112..127`), `power_on_hours` (`128..143`),
+      `unsafe_shutdowns` (`144..159`), `media_errors` (`160..175`),
+      `error_log_entries` (`176..191`).
+  - Rozšířen parser **SATA/AHCI a USB `SAT-16`** o atribut `12` (`power_cycles`)
+    a atribut `231` (`SSD Life Left` -> `health_pct` v rozsahu `0..100`, pouze
+    pro ne-HDD disky). Celkový zápis/čtení pro SATA se schválně neodhaduje z
+    atributů `241`/`242`, protože různí výrobci používají různé jednotky
+    (`512 B` vs `32 MiB` vs `1 GiB`).
+  - Stage 3 a 4 (`SATA`/`SAT-16`) nově dotáhnou SMART i tehdy, když už teplota
+    dorazila ze Stage 1 (`TempProp`), aby nechybělo zdraví ani provozní hodiny.
+  - Rozšířen hover tooltip karty disku (CS i EN, celkem `266` klíčů `I18N`):
+    S.M.A.R.T. zdraví + opotřebení + rezerva/limit, celkem přečteno (`TB`),
+    celkem zapsáno (`TB`), provozní hodiny, počet zapnutí, nečekaná vypnutí,
+    chyby médií a záznamy chyb (plus `⚠ Kritické varování NVMe` při nenulovém
+    `crit_warning`). V dialogu **`Diag`** přibyla všechna nová pole (`TBR=`,
+    `cycles=`, `unsafe=`, `err_log=`, `thr=`).
+  - Poznámka: logika `P5` (`0.6 × práh`), pravidelná 10s SLC pauza každých
+    `32 GiB`, Win32 kopírování do schránky i oprava `100 %` progress baru z
+    `v9.10` zůstaly beze změny.
+
+v9.10 WebView (oprava 100% progress baru, nativní Win32 kopírování
+a výsledky multi-agent auditu tlačítek/backendu)
+  - Oprava kopírování do schránky (`Výstup operací -> Kopírovat` i
+    `Diag -> Kopírovat report`): `pywebview` načítá HTML přes
+    `CoreWebView2.NavigateToString` na anonymním originu `about:blank`
+    (`isSecureContext: false`), kde nefunguje `navigator.clipboard` ani
+    `localStorage`. Přidáno nativní 64-bit Win32 Unicode API
+    `copy_to_clipboard()` (`OpenClipboard`/`EmptyClipboard`/
+    `GlobalAlloc(GMEM_MOVEABLE)`/`GlobalLock`/`SetClipboardData(CF_UNICODETEXT)`/
+    `CloseClipboard`, 5× retry) + JS `copyTextSafe()` a toast při prázdném logu.
+  - Oprava progress baru (aby vždy korektně dojel na `100.0 %`):
+    * Kořenové běhy mimo frontu (`mode="approx"`) používaly
+      `shutil.disk_usage().used` (zahrnuje i soubory pod `min_size_mb`, např.
+      `< 8 MiB`, NTFS metadata, `pagefile.sys`, `System Volume Information`,
+      `$Recycle.Bin` a OneDrive), za běhu omezovaly procenta na `99.5 %` a při
+      dokončení nevolaly `force_pct=100.0`. Při dokončení teď `approx`
+      korektně dosáhne `100.0 %`. (Nastavení `8 MiB` však i nadále ovlivňuje,
+      jak moc pod `100 %` ukazuje odhad `~%` během skenu, než se dokončí.)
+    * Běhy podsložek (`indeterminate`) a `TRIM` po dokončení nastaví
+      `mode="done"`, `pct=100.0`; při přerušení nebo chybě `TRIM` se
+      korektně nastaví `pct=0.0` (nikoliv falešných `100 %`).
+    * `Auto-TRIM` už nesmaže hotový stav `100 %` / `TBW` dřív, než ho
+      zachytí polling, a automaticky přepne na záložku `Výstup operací`.
+    * Doplněno přičítání `prog_done_bytes`/`prog_files_done` u větví
+      `log_skipped`, `read_bytes == 0`, retest `OSError`,
+      `tbw_oversized_skipped` a `tbw_skipped`; opraveno nadpočítání při
+      `StopRequested` uprostřed souboru.
+    * Opraven časovač pauz (10s SLC pauza se započítává do pauzy, tepelná
+      pojistka a pauza uživatele se neodečítají dvakrát, `stop_job()` uzavírá
+      `_pause_started_at`).
+    * Opraveno pořadí položky ve stavu fronty (`q_pos` místo původního indexu)
+      a dotaženy zbývající české řetězce v EN režimu (`bez SHA kontroly`,
+      `NTFS Move SHA-256 CHYBA`, `Obnovuji z fronty DRY-RUN`).
+  - Ukládání motivu (Dark/Light) do `ssd_gentle_refresh_config.json`
+    (`"theme"`) — protože `localStorage` je na `about:blank` blokováno.
+  - Opravy bezpečnosti a robustnosti z backend/UI auditu:
+    * `get_local_drive_letter('')` / `('   ')` už nevrací `'C:'` (vrací `None`).
+    * Přeskakování `OneDrive` nově funguje i když uživatel vybere podsložku
+      přímo uvnitř `OneDrive\SubFolder`.
+    * Odstraněny 3 starší zastíněné duplicitní definice funkcí
+      (`_query_nvme_smart_log02`, `_query_nvme_identify_temp_limits`,
+      `_query_wmi_temp_cached`).
+    * Tvrdší validace vstupů: `load_done_log` a `get_history` ignorují
+      non-dict JSON řádky (a `get_history` respektuje `limit` od 1);
+      `load_compare_csv` ošetřuje ne-UTF-8 soubory i `csv.Error`;
+      `save_png_data` vyžaduje prefix `data:image/png;base64,`, `validate=True`
+      a podpis `PNG`; poškozený `threshold` v `queue.json` neshodí API;
+      `start_job(None)` a `save_custom_profile` s non-dict objektem vracejí
+      chybu; `delete_custom_profile` zkracuje název na `[:36]`;
+      `SetWindowTextW` má `argtypes`/`restype`; diagnostika nevypisuje `xNone`
+      ani `GenNone`.
+    * Tlačítko `Smazat .jsonl` a 4 tlačítka výběru ve `Frontě` jsou za běhu
+      úlohy zakázaná (i na backendu).
+    * Modály podporují `Escape`, kliknutí na pozadí i `Enter` ve vstupu;
+      `pollLoop` synchronizuje `state.paused`, takže přepnutí `CS | EN` za
+      běhu udrží správný popisek `Pauza / Pokračovat`; `applyStaticI18n`
+      překládá i `Zastaveno.` / `Stopped.`; `255` klíčů `I18N`.
+    * Poznámka k zámku fyzického disku: `acquire_physical_disk_mutex` používá
+      souborový zámek `%TEMP%\ssd_gentle_refresh_disk_<N>.lock` (nikoli
+      pojmenovaný `Global\` mutex), tedy blokuje procesy sdílející stejné
+      `%TEMP%`.
+  - Poznámka: logika `P5` (`0.6 × práh`) i pravidelná 10s SLC pauza každých
+    `32 GiB` zůstaly nezměněny.
+
+v9.9 WebView (univerzální balíček podpory pro všechna SSD + Diag)
+  - Přidána detekce **`SSD` vs `HDD`** přes `StorageDeviceSeekPenaltyProperty`
+    (`PropertyId = 7`), oranžový štítek **`HDD`** na kartě disku a varování
+    v potvrzovacím dialogu `APPLY` (plus poznámka pro externí **`USB`** SSD).
+  - Rozšířeno čtení **zdraví NVMe** z `SMART/Health Log Page 0x02`
+    (`Percentage Used %`, `Available Spare %`, celkem zapsané `TBW`,
+    `Media Errors`, provozní hodiny `POH`, `Critical Warning`) — zobrazeno v
+    tooltipu karty i v diagnostice; ikona `⚠` při vysokém opotřebení/chybách.
+  - Přidána podpora **SATA / AHCI SSD** (`SMART_RCV_DRIVE_DATA` `0x0007C088` +
+    `IOCTL_ATA_PASS_THROUGH` `0x0004D02C`: atributy `194`/`190`, `9`, `5`).
+  - Přidána podpora **USB / externích SSD** přes standardní read-only
+    **T10 `SAT-16` (`0x85`)** (`IOCTL_SCSI_PASS_THROUGH` `0x0004D004`, timeout
+    `2 s`). ATA/SCSI příkazy se nikdy neposílají na `NVMe` disky.
+  - Rychlé profily rozšířeny na mřížku `3×2`: doplněny **`Gen3`** (`1500 MB/s`)
+    a **`SATA`** (`250 MB/s`).
+  - Přidáno tlačítko **`Diag`** v horní liště (`get_drive_diagnostics()`):
+    read-only diagnostika všech disků s přesnými výsledky sond a `WinError`
+    kódy + tlačítko pro zkopírování reportu (`CS` i `EN`, `253` klíčů `I18N`).
+
+v9.8 WebView (štítky PCIe Gen3/4/5 + oprava teplot Kingston KC3000)
+  - Přidány štítky generace PCIe (**`Gen5`** / **`Gen4`** / **`Gen3`**, resp.
+    oranžový **`Gen3/4`** při snížené rychlosti linky) přímo vedle `NVMe` na
+    kartách disků přes čisté Win32 `SetupAPI` + `CfgMgr32` bez Správce.
+  - V tooltipu karty disku doplněna řádka `PCIe: GenX xY (max. GenA xB · Z GT/s)`
+    (jak česky, tak anglicky); SATA/USB disky falešný štítek PCIe nedostávají.
+  - Opraveno čtení teplot na discích typu **Kingston KC3000 / Phison E18** a
+    dalších řadičích, kde `PropertyId 52/51` selhává nebo vrací `0`: přidán
+    přímý fallback na **NVMe SMART/Health Log Page `0x02`** (`PropertyId 50/49`,
+    `Composite` + `Sensors 1..8`, `subval 0` i `0xFFFFFFFF`), načítání
+    `WCTEMP`/`CCTEMP` z `Identify Controller`, pokus `\\.\X:` s `GENERIC_READ`,
+    defenzivní normalizace °C/Kelvin a kešovaný WMI fallback pro Správce
+    (`MSFT_StorageReliabilityCounter`).
+
+v9.7 WebView (kompletní dvojjazyčnost CS / EN + přepínač jazyků)
+  - Přidán přepínač **`CS | EN`** v horní liště s okamžitým živým přepnutím
+    celého rozhraní bez restartu aplikace.
+  - Plně přeložen frontend (`238` klíčů `I18N` v češtině i angličtině: horní
+    lišta, karty disků a tooltipy, boční panel, všechny přepínače, hover
+    nápovědy, KPI karty, progress bar, 5 záložek vč. celé `Nápovědy`/`Help`,
+    osy/legenda/tooltip i PNG export grafu, dialogy a toasty).
+  - Plně přeložen backend (`_tr` helper, `METHOD_LABELS_I18N`, titulek okna
+    `[Správce]`/`[Administrator]`, validační chyby, `file_types` dialogů,
+    `TRIM`, průběhové fáze, tepelná pojistka, všechny logy a souhrny).
+  - Volba `"lang"` (`"cs"` | `"en"`) se ukládá do `localStorage` i do
+    `ssd_gentle_refresh_config.json`; strojové kódy v `.jsonl`/CSV zůstávají
+    jazykově neutrální.
+  - Zavedena typovaná výjimka `InsufficientSpaceError` (odstranila vazbu na
+    český text chyby při fallbacku v režimu `hybrid`).
+  - Zkrácen anglický popisek prahu na `Avg (MB/s)`, aby řádek `P5 / Auto`
+    zůstával na jedné lince stejně jako v češtině.
+  - Připraveny obě verze readme (`readme_pro_ssd_gentle_refresh_v9_7_cs.txt` i
+    `readme_for_ssd_gentle_refresh_v9_7_en.txt`).
+  - Poznámka: logika `P5` (`0.6 × práh`) i pravidelná 10s SLC pauza každých
+    `32 GiB` zůstaly nezměněny.
+
+v9.6 WebView (perzistentní interaktivní fronta, tepelná pojistka, zámek disku,
+porovnání CSV, zoom grafu, profily, Auto-TRIM, návrh prahu Auto)
+  - Perzistentní fronta `DRY-RUN -> APPLY` (`ssd_gentle_refresh_queue.json`,
+    atomický zápis, příznak `enabled`).
+  - Záložka `Fronta (N)`: filtrování, řazení (`avg_asc`/`p5_asc`/`size_desc`/
+    `size_asc`/`path_asc`), `Vše`/`Nic`/`Invertovat`/`Odstranit nezaškrtl.`,
+    klik na cestu -> Průzkumník.
+  - Tepelná pojistka NVMe (výchozí ZAP, `70 °C`, rozsah `45–95 °C`, hystereze
+    `10 °C`, kontrola každých `10 s` a po SLC pauze; doba chlazení se odečítá
+    z `ETA`; pravidelná 10s SLC pauza po 32 GiB běží dál nezávisle).
+  - Exkluzivní zámek fyzického disku (`%TEMP%\ssd_gentle_refresh_disk_<N>.lock`,
+    `CreateFileW` s `dwShareMode=0`).
+  - `Porovnat CSV`, zoom v grafu (kolečko/tažení/dvojklik/`Reset zoom`) a klik
+    na bod -> Průzkumník. Opraveno umístění `ctx.clip()` až za osy a popisky.
+  - Ukládání nastavení a vlastních profilů (`ssd_gentle_refresh_config.json`,
+    in-app dialog `+ Uložit`).
+  - Volitelný `Auto-TRIM po dokončení APPLY`, read-only sonda `Auto` pro návrh
+    prahu a varování při nízkém volném místě (`< 10 GiB` nebo `< 5 %`).
+
+v9.5 WebView (oprava teplot NVMe + 4Kn/512e/BusType/Disk #)
+  - Opraveno `PropertyId` teplot z `14` na `52`/`51` a minimální délka z
+    `48 B` na `40 B` (1-senzorové NVMe disky); přímé otevírání `\\.\X:` s
+    `access=0` funguje i bez Správce.
+  - Přidány štítky `BusType`, `4Kn`/`512e`/`512n`, `Disk N`, varování
+    zarovnání, sekundární senzory a detailní tooltip.
+
+v9.4 WebView (procentuální progress bar, ETA, TBW lišta, P5 v logu, avg-only)
+  - Skutečný progress bar (`exact` / `approx` / `indeterminate`), `progress_cb`,
+    `ETA` (odečítá pauzu), `TBW` lišta, štítek `[P5 / avg]` v logu a `.jsonl`,
+    přepínač `Jen průměr (avg), ignorovat P5`.
+
+v9.3 WebView (fronta studených souborů DRY-RUN -> APPLY bez dvojího skenu)
+  - Paměťová fronta studených souborů, čerstvé kontroly před zápisem, bezpečné
+    navazování po `TBW` limitu nebo `Stop`, zkompaktovaný levý panel `860 px`.
+
+v9.2 WebView (moderní Windows 11 Fluent WebView2 GUI nad enginem v8.6)
+  - Offline Edge WebView2 GUI, tmavý/světlý motiv (`DwmSetWindowAttribute`),
+    živé karty disků, 6 KPI, 4 záložky, HTML5 Canvas + PNG bez Pillow,
+    tlačítko `Pauza`, ochrana proti uspání PC, celý engine z v8.6 (B1–B11).
+
+v8.6 GUI (čistý tkinter — opravy auditu B1–B11)
+  - B1 rozšířené atributy NTFS, B2 varování `ReplaceFileW` `1176`/`1177`,
+    B3 `\\?\` u `disk_usage`, B4 únik `h_vol`, B5 validace `NaN`/`Inf` a
+    `block_mb 1–256`, B6 zákaz UNC pro Move/TRIM a přerušitelný `defrag /L`,
+    B7 dávkový log a strop chybových bodů, B8 PNG TrueType a legenda,
+    B9 pořadí `set_file_times` -> atributy, B10 `sha_mismatch` mimo průměr po
+    obnově, B11 otevřený `.jsonl`, `memoryview` bitmapy, `BACKUP_SEMANTICS`,
+    čištění osiřelého `.tmp`, OneDrive kořen, `modified_skipped`, multi-monitor
+    tooltipy.
+
+v8.5 GUI — oprava prohozených kódů `ReplaceFileW` `1175 / 1176 / 1177`,
+  záchrana `os.replace`, mazání `.tmp` jen při existenci originálu.
+v8.4 GUI — TOCTOU ochrana, Full Refresh CSV, `partial_move`, `sha_status`.
+v8.3 GUI — bezpečný streamovaný CSV (`csv_lock`), chybové body v grafu,
+  zavírání handle složky před `yield`, vícezónový Anti-jitter, ochrana 32 bodů.
+v8.2 GUI — blokace hardlinků ve `v6`, `sha_mismatch`, přeskočení moc velkých
+  souborů u TBW, bitový alokátor 1–7 clusterů, Anti-jitter i pro `Avg`,
+  OneDrive posílení, SHA-1 zkrácení `.tmp` > 235 znaků.
+v8.1 GUI — dvousloupcové volby, pozitivní Anti-jitter, `memoryview` buffer.
+v8.0 GUI — záložka `Graf měření` na nativním `tk.Canvas`, export CSV/PNG.
+v7.0 GUI — NTFS Defrag API (`hybrid`/`move`), `SeBackupPrivilege`/
+  `SeManageVolumePrivilege`, režim `Full Refresh`.
+v6.0 GUI — základní GUI (`tkinter`), `NO_BUFFERING`, `P5`, Anti-jitter,
+  `.tmp` + SHA-256 + `ReplaceFileW`, TBW limit, 32 GiB / 10s SLC pauza, TRIM.
+
+
+================================================================================
+6. POŽADAVKY, VLASTNÍ KOMPILACE (.EXE), LICENCE A UPOZORNĚNÍ
+================================================================================
+Požadavky:
+- Windows 10 / Windows 11 (64-bit) s Microsoft Edge WebView2 Runtime
+- Python 3.11+ (sestaveno na Python 3.13.17)
+- `pywebview 6+` (testováno na `6.2.1`; Pillow není potřeba)
+- `PyInstaller 6+` (sestaveno na `6.22.3`)
+
+Doporučený příkaz pro sestavení `.exe`:
+
+  pyinstaller --onefile --console --hide-console hide-early --clean ^
+    --icon=ssd_felcar.ico --add-data "ssd_felcar.ico;." ^
+    --name SSDGentleRefresh_v9.13 ssd_gentle_refresh_v9.13_webview.py
+
+Soubory verze v9.13 WebView:
+- `SSDGentleRefresh_v9.13.exe`
+- `ssd_gentle_refresh_v9.13_webview.py`
+- `readme_pro_ssd_gentle_refresh_v9_13_cs.txt` (tento dokument)
+- `readme_for_ssd_gentle_refresh_v9_13_en.txt` (anglická verze)
+- za běhu: `ssd_gentle_refresh_log.jsonl`, `ssd_gentle_refresh_queue.json`,
+  `ssd_gentle_refresh_config.json`
+
+Licence a upozornění:
+Software je poskytován "tak jak je" (MIT License) bez jakékoli záruky.
+Před prací s důležitými daty vždy udržuj aktuální zálohu.
+================================================================================

@@ -1,0 +1,112 @@
+<p align="center">
+  <img src="assets/logo.png" alt="SSD Gentle Refresh logo" width="128" />
+</p>
+
+<h1 align="center">SSD Gentle Refresh</h1>
+
+<p align="center">
+  <strong>Selektivní obnova studených dat na NVMe / SATA / USB SSD pro Windows 10/11</strong><br />
+  Měří reálnou rychlost čtení z NAND (mimo RAM cache Windows) a obnovuje jen zpomalené soubory — šetří TBW a zachovává TRIM.
+</p>
+
+<p align="center">
+  <a href="README.md">English README</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="docs/TECHNICAL_SPEC_CS.txt">Technická specifikace</a> ·
+  <a href="SECURITY.md">Bezpečnost</a>
+</p>
+
+<p align="center">
+  <img alt="Verze" src="https://img.shields.io/badge/verze-9.13_WebView-0ea5e9" />
+  <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
+  <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
+  <img alt="Offline" src="https://img.shields.io/badge/síť-100%25_offline-10b981" />
+  <img alt="Licence" src="https://img.shields.io/badge/licence-MIT-green" />
+</p>
+
+---
+
+## Screenshoty
+
+| Režim Pro (`EN`, graf měření) | Instantní S.M.A.R.T. tooltip | Režim EZ (`CS`, tmavý motiv) |
+| :---: | :---: | :---: |
+| ![Pro Mode Screenshot](assets/screenshot_en_pro.png) | ![SMART Popover Screenshot](assets/screenshot_smart_popover.png) | ![EZ Mode Screenshot](assets/screenshot_cs_ez.png) |
+
+---
+
+## Proč SSD Gentle Refresh?
+
+U dlouho nepřepisovaných dat na NAND flash pamětech klesá náboj v buňkách (*data retention drift*), což zpomaluje čtení a zvyšuje zatížení ECC. Na rozdíl od nástrojů, které přepisují celý disk včetně prázdného místa, **SSD Gentle Refresh**:
+
+- **Obchází RAM cache Windows** (`FILE_FLAG_NO_BUFFERING` + zarovnaný `VirtualAlloc` buffer) a měří reálnou rychlost z disku.
+- **Obnovuje jen skutečně zpomalené soubory** (pod prahem `avg` nebo `P5`, s Anti-jitter ověřením) — šetří TBW.
+- **Zvládá i živý systémový disk `C:\`** přes `v7 Systémový hybrid` (NTFS `FSCTL_MOVE_FILE` Defrag API pro systémové/zamčené soubory, `v6 Bezpečný přepis` s `.tmp` + SHA-256 + `ReplaceFileW` pro běžná data).
+- **Nepřepisuje volné místo** a zachovává zdravý TRIM / FTL (volitelný `TRIM (defrag /L)` i `Auto-TRIM`).
+- **100 % offline** — nulová telemetrie, žádný internet ani automatické aktualizace.
+
+---
+
+## Hlavní funkce (v9.13 WebView)
+
+- **Přepínač `EZ | Pro`** (ukládá se do `ssd_gentle_refresh_config.json`):
+  - **`EZ` režim** skryje pokročilé volby a použije bezpečné výchozí nastavení (`SHA-256`, `Anti-jitter`, přeskočení `OneDrive`, tepelná pojistka `70 °C`, `TBW 120 GiB`, `Blok 16 MiB`) — **aniž by přepsal** tvoje uložené volby v `Pro` režimu. Kliknutí na kartu disku samo vybere vhodný profil (`OS C:` / `Gen5` / `Gen4` / `Gen3` / `SATA`).
+  - **`Pro` režim** nabízí všech 9 přepínačů, vlastní profily, výběr metody i ruční úpravu limitů.
+- **Živé karty disků a instantní S.M.A.R.T. tooltip**:
+  - Štítky `OS`, `NVMe` / `SATA` / `USB`, varování `HDD`, `PCIe Gen3/4/5`, `4Kn`/`512e`/`512n`, teploty a barevný štítek zdraví (`♥ %`).
+  - Po najetí myši se okamžitě zobrazí stylovaný přehled: **celkem přečteno / zapsáno (TB)**, opotřebení, rezerva a limit, provozní doba, zapnutí, nečekaná vypnutí, chyby médií a záznamy chyb.
+  - Read-only tlačítko **`Diag`** s výsledky sond a možností zkopírování reportu.
+- **Trvalá interaktivní fronta `DRY-RUN -> APPLY`**: filtrování, řazení, výběr položek a obnova bez dvojího skenu.
+- **Ochrany hardwaru**:
+  - Pravidelná **10s SLC pauza každých 32 GiB** (běží vždy nezávisle na tepelné pojistce).
+  - Vypínatelná **tepelná pojistka NVMe** (výchozí `70 °C`, hystereze `10 °C`).
+  - Jádrový mutex **`Global\SSDGentleRefresh_Disk_<N>`** brání souběžnému běhu dvou instancí na stejném SSD.
+  - Automatické **S.M.A.R.T. varování** před `APPLY` (`crit_warning`, `media_errors`, nízká rezerva, zdraví `< 70 %`).
+- **Živé přepínání `CS | EN`** + **Tmavý / Světlý** motiv (obojí se ukládá lokálně).
+- **Interaktivní HTML5 graf**: zoom kolečkem/tažením, porovnání CSV, export CSV/PNG, klik na bod → Průzkumník.
+- **Nativní Win32 schránka** (`CF_UNICODETEXT`) pro spolehlivé kopírování ve WebView2.
+
+---
+
+## Rychlé spuštění
+
+### Možnost A — Předkompilované `.exe` (Releases)
+1. Stáhni `SSDGentleRefresh_v9.13.exe` ze sekce [Releases](../../releases).
+2. *(Volitelně)* Ověř kontrolní součet SHA-256 podle přiloženého `.sha256` souboru.
+3. Protože `.exe` není digitálně podepsané, může Windows SmartScreen zobrazit *„Systém Windows ochránil váš počítač“*: klikni **Další informace → Přesto spustit**. Podrobnosti najdeš v [`SECURITY.md`](SECURITY.md).
+4. Nejdřív spusť výchozí režim **`DRY-RUN (čtení)`**, teprve potom přepni na **`APPLY`**.
+
+### Možnost B — Spuštění ze zdrojového kódu (bez hlášky SmartScreen)
+Požadavky: Windows 10/11 (64-bit) s Edge WebView2 Runtime, Python 3.11+.
+
+```powershell
+git clone https://github.com/Tarkin94-a11y/ssd-gentle-refresh.git
+cd ssd-gentle-refresh
+pip install -r requirements.txt
+pythonw src\ssd_gentle_refresh_v9.13_webview.py
+```
+
+### Vlastní sestavení `.exe`
+Spusť `build.bat` (vytvoří `dist\SSDGentleRefresh_v9.13.exe`) nebo použij připravený GitHub Actions workflow v [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
+
+---
+
+## Omezení
+- Ani jako Správce nelze na živém `C:\` přesunout `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, metadata NTFS (`$MFT`, `$LogFile`, `$Boot`), VSS, residentní mini-soubory, komprimované/sparse/EFS soubory a oddíl EFI.
+- U SATA disků se zápis/čtení z atributů `241`/`242` záměrně neodhaduje kvůli různým jednotkám výrobců; u NVMe se čte standardizovaná `Log Page 0x02`.
+- Okamžitá rychlost po obnově může částečně odrážet SLC/DRAM cache — ustálený stav ověř dalším `DRY-RUN` po `TRIM` a restartu.
+- **Před použitím `APPLY` měj vždy zálohu důležitých dat.**
+
+---
+
+## Jak projekt podpořit
+
+Pokud ti **SSD Gentle Refresh** pomohl:
+- Dej repozitáři hvězdičku ⭐ a poděl se o zpětnou vazbu v [Issues](../../issues).
+- Dobrovolnou podporu (GitHub Sponsors, Ko-fi, Buy Me a Coffee nebo PayPal.me) lze kdykoli zapnout úpravou souboru [`.github/FUNDING.yml`](.github/FUNDING.yml).
+
+---
+
+## Licence
+
+Šířeno pod licencí [MIT](LICENSE) — Copyright (c) 2026 **Tarkin94-a11y**.
+Software je poskytován *„tak jak je“* bez jakékoli záruky.

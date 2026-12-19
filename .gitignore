@@ -1,0 +1,25 @@
+# Runtime sidecars / personal logs — NEVER commit these
+*.jsonl
+ssd_gentle_refresh_config.json
+ssd_gentle_refresh_queue.json
+*.ssdrefresh.tmp
+*.lock
+*.csv
+
+# Build artifacts & compiled binaries (attach EXEs to GitHub Releases instead)
+build/
+dist/
+*.spec
+*.exe
+*.zip
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.env
