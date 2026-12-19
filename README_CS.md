@@ -22,6 +22,7 @@
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-100%25_offline-10b981" />
   <img alt="Licence" src="https://img.shields.io/badge/licence-MIT-green" />
+  <a href="https://ko-fi.com/tarkin94"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Podpořit-ff5e5b?logo=ko-fi&logoColor=white" /></a>
 </p>
 
 ---
@@ -100,9 +101,11 @@ Spusť `build.bat` (vytvoří `dist\SSDGentleRefresh_v9.13.exe`) nebo použij p�
 
 ## Jak projekt podpořit
 
-Pokud ti **SSD Gentle Refresh** pomohl:
+Pokud ti **SSD Gentle Refresh** pomohl nebo ušetřil čas:
+- **Můžeš mě podpořit na [Ko-fi](https://ko-fi.com/tarkin94)** (0 % poplatek platformy, dobrovolný jednorázový příspěvek):
+  <br />
+  <a href="https://ko-fi.com/tarkin94"><img src="https://img.shields.io/badge/Podpořit_na-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Podpořit na Ko-fi" /></a>
 - Dej repozitáři hvězdičku ⭐ a poděl se o zpětnou vazbu v [Issues](../../issues).
-- Dobrovolnou podporu (GitHub Sponsors, Ko-fi, Buy Me a Coffee nebo PayPal.me) lze kdykoli zapnout úpravou souboru [`.github/FUNDING.yml`](.github/FUNDING.yml).
 
 ---
 
