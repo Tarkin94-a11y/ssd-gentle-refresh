@@ -1,14 +1,14 @@
 ================================================================================
-SSD GENTLE REFRESH v9.13 WEBVIEW (ČEŠTINA)
-Kompletní technická specifikace, návod k použití a souhrnný changelog (v6.0–v9.13)
+SSD GENTLE REFRESH v9.14 WEBVIEW (ČEŠTINA)
+Kompletní technická specifikace, návod k použití a souhrnný changelog (v6.0–v9.14)
 Selektivní obnova studených dat na NVMe SSD pro Windows 10/11 (4Kn / 512e / 512n)
 ================================================================================
 
 Tento dokument sjednocuje všechny informace ze starších readme v C:\Tools
-(v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12) a doplňuje
-je o přesnou technickou specifikaci aktuální dvojjazyčné verze v9.13 WebView
+(v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12, v9.13) a doplňuje
+je o přesnou technickou specifikaci aktuální dvojjazyčné verze v9.14 WebView
 (CS / EN) podle reálného kódu. Anglická verze tohoto dokumentu je uložena jako
-`readme_for_ssd_gentle_refresh_v9_13_en.txt`.
+`readme_for_ssd_gentle_refresh_v9_14_en.txt`.
 
 Poznámka k archivu readme:
 - Verze v6.0, v7.0 a v8.4 nemají v C:\Tools samostatný readme soubor; jejich
@@ -21,8 +21,8 @@ Poznámka k archivu readme:
 1. O PROGRAMU A PRINCIPU FUNGOVÁNÍ
 ================================================================================
 SSD Gentle Refresh je samostatná Windows utilita s moderním offline grafickým
-rozhraním (Edge WebView2 přes pywebview) nad auditovaným Win32/NTFS enginem z
-verze v8.6. Hledá a cíleně obnovuje tzv. studené (zpomalené) soubory na SSD.
+rozhraním (Edge WebView2 přes pywebview) s enginem auditovaným k verzi v9.14
+(navazujícím na Win32/NTFS základ v8.6). Hledá a cíleně obnovuje tzv. studené (zpomalené) soubory na SSD.
 
 U dlouho nepřepisovaných dat na NAND flash pamětech časem klesá elektrický
 náboj v buňkách (data retention drift), což nutí řadič SSD k častým ECC
@@ -336,7 +336,7 @@ Rychlé profily (mřížka 3×2):
 - Ignorovat historii (.jsonl)
 
 Doporučený postup:
-1. Pro `C:\` a `TRIM` spusť `SSDGentleRefresh_v9.13.exe` jako Správce.
+1. Pro `C:\` a `TRIM` spusť `SSDGentleRefresh_v9.14.exe` jako Správce.
 2. Vpravo nahoře si můžeš kdykoli přepnout jazyk **`CS | EN`** i motiv.
 3. Vyber disk (nebo `Vybrat`), profil nebo `Auto` návrh prahu.
 4. Spusť **`DRY-RUN (čtení)`**, případně uprav výběr/řazení v záložce
@@ -347,7 +347,7 @@ Doporučený postup:
 
 
 ================================================================================
-4. CO NA ŽIVÉM SYSTÉMOVÉM DISKU C:\ NEPŘESUNE ANI v9.13
+4. CO NA ŽIVÉM SYSTÉMOVÉM DISKU C:\ NEPŘESUNE ANI v9.14
 ================================================================================
 - `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, metadata NTFS (`$MFT`,
   `$Boot`, `$LogFile`), stínové kopie (VSS),
@@ -357,10 +357,57 @@ Doporučený postup:
 
 
 ================================================================================
-5. KOMPLETNÍ CHANGELOG (HISTORIE VŠECH VERZÍ v6.0 – v9.13 WEBVIEW)
+5. KOMPLETNÍ CHANGELOG (HISTORIE VŠECH VERZÍ v6.0 – v9.14 WEBVIEW)
 ================================================================================
 
-v9.13 WebView (aktuální — EZ / Pro režim, instantní S.M.A.R.T. tooltip,
+v9.14 WebView (aktuální — 2026-12-20, kompletní 4-agentový audit pro veřejné vydání)
+--------------------------------------------------------------------------------
+- Podtitulek aplikace aktualizován na „Auditováno k verzi v9.14“ / „Audited as of v9.14“.
+- Řadiče a telemetrie: resolve_volume_info() (mount pointy, subst, Volume GUID,
+  fs_type, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS pro Storage Spaces a dynamické
+  svazky), SetErrorMode, přeskočení prázdných čteček, deduplikace oddílů na stejném
+  SSD, přísné IOCTL směrování dle sběrnice (NVMe Log 0x02/Identify jen na NVMe/NVMe-oF,
+  ATA jen na SATA/ATA, SAT-16 jen na pevné USB/SAS mosty), Admin RW pass-through pro
+  SATA/USB SMART, kontrola ATA stavových bitů a odmítnutí all-0x00/all-0xFF, Attr 231
+  jen pro SSD, validace deskriptoru NVMe Log 0x02 (p_type==3, p_dtype==2, meze p_len),
+  oprava dvojitého odečtu 273 K (allow_kelvin=False), rozsah 0–115 °C, odolnější WMI
+  PowerShell fallback (-NonInteractive, DEVNULL, timeout 6 s) a kontroly SetupAPI /
+  CfgMgr32 (DEVPROP_TYPE_UINT32, rozsah bufferu, try/except na zařízení).
+- Souběžnost a zámek fyzického disku: Global\SSDGentleRefresh_Disk_<N> s bezpečným
+  DACL (SY/BA plný přístup, AU SYNCHRONIZE|READ_CONTROL|MUTEX_MODIFY_STATE) +
+  OpenMutexW fallback před Local\, bezpečné zrušení při timeoutu (bez úniku vlákna
+  či mutexu) a _MultiDiskMutexToken s rollbackem pro svazky přes více disků.
+- Engine a integrita dat: FILE_ATTRIBUTE_INTEGRITY_STREAM (ReFS) v UNSUPPORTED_ATTR_MASK,
+  přeskočení pre-alokace SetEndOfFile na exFAT/FAT32, odstraněno FILE_FLAG_WRITE_THROUGH
+  na .tmp (konec FUA bouří na USB/DRAM-less discích, FlushFileBuffers + SHA-256 zůstává),
+  _win32_path_state() proti chybnému os.replace fallbacku po ReplaceFileW při AV/Access
+  Denied, FILE_FLAG_OPEN_REPARSE_POINT, live kontrola atributů, ochrana symlink/hardlink
+  .tmp, SeRestorePrivilege/SeSecurityPrivilege, ERROR_HANDLE_DISK_FULL, kontrola délky
+  názvu v UTF-16, ERROR_HANDLE_EOF, škálování MIN_P5_BLOCK_BYTES pro blok < 4 MiB,
+  confirm_slow_zone shrink guard, kontroly mezí v AlignedBuffer + __del__, rozšířená
+  detekce cloudu (Dropbox, Google Drive, iCloud, Nextcloud, CLOUD_FILE_MASK),
+  load_done_log BOM/finite/normpath a fsync + úklid .tmp v _atomic_write_json.
+- Backend API a přenositelnost: automatický fallback do %LOCALAPPDATA%\SSDGentleRefresh
+  při read-only složce (např. Program Files), _starting race guard na start_job/run_trim,
+  plynulý pád hybrid -> v6 Replace bez Správce/na UNC/ne-NTFS/při selhání
+  VolumeMoveContext, run_trim blokuje ne-NTFS/UNC + Sysnative/System32 defrag.exe s
+  bezpečným OEMCP a úklidem procesu, tepelná pojistka vyžaduje 3× None po sobě + max.
+  15 min, atomické toggle_pause a delete_history, bounded deque v get_history, cache
+  _queue_persisted, ochrana fronty při předčasném Stop v DRY-RUN, isdir guard v
+  reveal_in_explorer, surrogate-safe schránka, zákaz rezervovaných jmen profilů, limit
+  50 MiB u PNG exportu a idempotentní _shutdown_graceful.
+- UI, start a bezpečnost: izolovaná složka WebView2 pro každé PID + úklid při ukončení
+  + MessageBoxW při chybějícím WebView2 Runtime, EnumWindows podle PID místo FindWindowW
+  (i při změně jazyka), Win10/11 DWM build guard, pozadí dle motivu, ořez okna dle
+  SPI_GETWORKAREA, ochrana grafu proti smyčce při Infinity/NaN, EZ režim skrývá
+  .preset-grid a nepřepisuje Pro config, oprava ASPM-idle NVMe auto-profilu, sjednocené
+  varování media_errors > 0 + štítek ne-NTFS, driveTip pod modály / zavření na Escape,
+  tab i modal / klávesnicová přístupnost, prázdný stav pro 0 disků, escapeHtml apostrof,
+  allowlist úrovní konzole + hystereze, backoff u pollLoop, synchronizace checkboxů fronty.
+- Zachováno beze změny: P5 = 0.6 × práh, pravidelná 10s SLC pauza po 32 GiB, build bez
+  --uac-admin.
+
+v9.13 WebView (EZ / Pro režim, instantní S.M.A.R.T. tooltip,
 jádrový Global\ mutex, auto-profil v EZ a S.M.A.R.T. varování před APPLY)
   - Přepínač **`EZ | Pro`** v horní liště (vedle `CS | EN`, uložen v
     `ssd_gentle_refresh_config.json` pod `"ui_mode": "ez" | "advanced"`):
@@ -645,11 +692,11 @@ Doporučený příkaz pro sestavení `.exe`:
 
   pyinstaller --onefile --console --hide-console hide-early --clean ^
     --icon=ssd_felcar.ico --add-data "ssd_felcar.ico;." ^
-    --name SSDGentleRefresh_v9.13 ssd_gentle_refresh_v9.13_webview.py
+    --name SSDGentleRefresh_v9.14 ssd_gentle_refresh_v9.14_webview.py
 
-Soubory verze v9.13 WebView:
-- `SSDGentleRefresh_v9.13.exe`
-- `ssd_gentle_refresh_v9.13_webview.py`
+Soubory verze v9.14 WebView:
+- `SSDGentleRefresh_v9.14.exe`
+- `ssd_gentle_refresh_v9.14_webview.py`
 - `readme_pro_ssd_gentle_refresh_v9_13_cs.txt` (tento dokument)
 - `readme_for_ssd_gentle_refresh_v9_13_en.txt` (anglická verze)
 - za běhu: `ssd_gentle_refresh_log.jsonl`, `ssd_gentle_refresh_queue.json`,

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v9.13 WebView (EZ/Pro mode, instant drive tooltip, Global\ CreateMutexW, EZ auto-profile, SMART APPLY warning)
+# SSD Gentle Refresh v9.14 WebView (Full 4-agent public-release audit: cross-controller, FS safety, mutex DACL/races, WebView2 isolation & UI hardening)
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
 
 import atexit
+import codecs
+from collections import deque
+import re
 import base64
 import csv
 import ctypes
@@ -24,7 +27,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "9.13 WebView"
+VERSION = "9.14 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -77,6 +80,7 @@ FILE_ATTRIBUTE_COMPRESSED = 0x00000800
 FILE_ATTRIBUTE_OFFLINE = 0x00001000
 FILE_ATTRIBUTE_NOT_CONTENT_INDEXED = 0x00002000
 FILE_ATTRIBUTE_ENCRYPTED = 0x00004000
+FILE_ATTRIBUTE_INTEGRITY_STREAM = 0x00008000
 FILE_ATTRIBUTE_NO_SCRUB_DATA = 0x00020000
 FILE_ATTRIBUTE_RECALL_ON_OPEN = 0x00040000
 FILE_ATTRIBUTE_PINNED = 0x00080000
@@ -91,6 +95,7 @@ UNSUPPORTED_ATTR_MASK = (
     FILE_ATTRIBUTE_SPARSE_FILE
     | FILE_ATTRIBUTE_COMPRESSED
     | FILE_ATTRIBUTE_ENCRYPTED
+    | FILE_ATTRIBUTE_INTEGRITY_STREAM
 )
 RESTORABLE_ATTR_MASK = (
     FILE_ATTRIBUTE_READONLY
@@ -116,6 +121,7 @@ FILE_FLAG_NO_BUFFERING = 0x20000000
 FILE_FLAG_SEQUENTIAL_SCAN = 0x08000000
 FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
 FILE_FLAG_OPEN_NO_RECALL = 0x00100000
+FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 
 FILE_BEGIN = 0
 REPLACEFILE_IGNORE_MERGE_ERRORS = 0x00000002
@@ -137,7 +143,15 @@ ERROR_SHARING_VIOLATION = 32
 ERROR_LOCK_VIOLATION = 33
 ERROR_HANDLE_EOF = 38
 ERROR_INVALID_PARAMETER = 87
+ERROR_HANDLE_DISK_FULL = 39
 ERROR_DISK_FULL = 112
+ERROR_FILE_NOT_FOUND = 2
+ERROR_PATH_NOT_FOUND = 3
+ERROR_INVALID_FUNCTION = 1
+ERROR_NOT_SUPPORTED = 50
+IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = 0x00560000
+SEM_FAILCRITICALERRORS = 0x0001
+SEM_NOOPENFILEERRORBOX = 0x8000
 ERROR_INVALID_NAME = 123
 ERROR_ALREADY_EXISTS = 183
 WAIT_OBJECT_0 = 0x00000000
@@ -201,7 +215,7 @@ SKIP_FILE_NAMES = {
     "dumpstack.log",
 }
 
-SYSTEM_DRIVE_PREFIX = (os.environ.get("SystemDrive", "C:").rstrip("\\") + "\\").lower()
+SYSTEM_DRIVE_PREFIX = ((os.environ.get("SystemDrive") or "C:").rstrip("\\") + "\\").lower()
 SYSTEM_MOVE_PATH_PREFIXES = (
     SYSTEM_DRIVE_PREFIX + "windows\\",
     SYSTEM_DRIVE_PREFIX + "windowsapps\\",
@@ -358,6 +372,8 @@ if kernel32 is not None and advapi32 is not None:
 
     kernel32.CreateMutexW.argtypes = [wt.LPVOID, wt.BOOL, wt.LPCWSTR]
     kernel32.CreateMutexW.restype = wt.HANDLE
+    kernel32.OpenMutexW.argtypes = [wt.DWORD, wt.BOOL, wt.LPCWSTR]
+    kernel32.OpenMutexW.restype = wt.HANDLE
 
     kernel32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
     kernel32.WaitForSingleObject.restype = wt.DWORD
@@ -395,6 +411,8 @@ if kernel32 is not None and advapi32 is not None:
 
     kernel32.CreateMutexW.argtypes = [wt.LPVOID, wt.BOOL, wt.LPCWSTR]
     kernel32.CreateMutexW.restype = wt.HANDLE
+    kernel32.OpenMutexW.argtypes = [wt.DWORD, wt.BOOL, wt.LPCWSTR]
+    kernel32.OpenMutexW.restype = wt.HANDLE
 
     kernel32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
     kernel32.WaitForSingleObject.restype = wt.DWORD
@@ -450,6 +468,50 @@ if kernel32 is not None and advapi32 is not None:
         kernel32.GlobalFree.argtypes = [wt.HANDLE]
         kernel32.GlobalFree.restype = wt.HANDLE
 
+        kernel32.SetErrorMode.argtypes = [wt.UINT]
+        kernel32.SetErrorMode.restype = wt.UINT
+
+        kernel32.GetVolumeInformationW.argtypes = [
+            wt.LPCWSTR, wt.LPWSTR, wt.DWORD,
+            ctypes.POINTER(wt.DWORD), ctypes.POINTER(wt.DWORD),
+            ctypes.POINTER(wt.DWORD), wt.LPWSTR, wt.DWORD,
+        ]
+        kernel32.GetVolumeInformationW.restype = wt.BOOL
+
+        kernel32.GetVolumePathNameW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
+        kernel32.GetVolumePathNameW.restype = wt.BOOL
+
+        kernel32.GetVolumeNameForVolumeMountPointW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
+        kernel32.GetVolumeNameForVolumeMountPointW.restype = wt.BOOL
+
+        kernel32.QueryDosDeviceW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
+        kernel32.QueryDosDeviceW.restype = wt.DWORD
+
+        kernel32.GetFinalPathNameByHandleW.argtypes = [wt.HANDLE, wt.LPWSTR, wt.DWORD, wt.DWORD]
+        kernel32.GetFinalPathNameByHandleW.restype = wt.DWORD
+
+        kernel32.LocalFree.argtypes = [wt.HLOCAL]
+        kernel32.LocalFree.restype = wt.HLOCAL
+
+    if advapi32 is not None:
+        advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+            wt.LPCWSTR, wt.DWORD, ctypes.POINTER(wt.LPVOID), ctypes.POINTER(wt.ULONG)
+        ]
+        advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wt.BOOL
+
+    if user32 is not None:
+        _WNDENUMPROC = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+        user32.EnumWindows.argtypes = [_WNDENUMPROC, wt.LPARAM]
+        user32.EnumWindows.restype = wt.BOOL
+        user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+        user32.GetWindowThreadProcessId.restype = wt.DWORD
+        user32.IsWindowVisible.argtypes = [wt.HWND]
+        user32.IsWindowVisible.restype = wt.BOOL
+        user32.MessageBoxW.argtypes = [wt.HWND, wt.LPCWSTR, wt.LPCWSTR, wt.UINT]
+        user32.MessageBoxW.restype = ctypes.c_int
+        user32.SystemParametersInfoW.argtypes = [wt.UINT, wt.UINT, wt.LPVOID, wt.UINT]
+        user32.SystemParametersInfoW.restype = wt.BOOL
+
     if dwmapi is not None:
         dwmapi.DwmSetWindowAttribute.argtypes = [wt.HWND, wt.DWORD, wt.LPVOID, wt.DWORD]
         dwmapi.DwmSetWindowAttribute.restype = ctypes.c_long
@@ -477,14 +539,23 @@ class InsufficientSpaceError(RuntimeError):
 
 class AlignedBuffer:
     def __init__(self, size: int):
+        if size <= 0 or (size % 4096) != 0:
+            raise ValueError(f"AlignedBuffer size must be a positive multiple of 4096 B, got {size}")
         self.size = size
         self.ptr = kernel32.VirtualAlloc(None, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)
         if not self.ptr:
             raise ctypes.WinError(ctypes.get_last_error())
-        self._arr = (ctypes.c_char * size).from_address(self.ptr)
-        self._mv = memoryview(self._arr)
+        try:
+            self._arr = (ctypes.c_char * size).from_address(self.ptr)
+            self._mv = memoryview(self._arr)
+        except BaseException:
+            kernel32.VirtualFree(self.ptr, 0, MEM_RELEASE)
+            self.ptr = None
+            raise
 
     def as_ctypes_view(self, length: int):
+        if length < 0 or length > self.size:
+            raise ValueError(f"AlignedBuffer view out of range: {length} / {self.size}")
         return self._mv[:length]
 
     def close(self):
@@ -498,6 +569,12 @@ class AlignedBuffer:
         if self.ptr:
             kernel32.VirtualFree(self.ptr, 0, MEM_RELEASE)
             self.ptr = None
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def __enter__(self):
         return self
@@ -594,6 +671,19 @@ def parse_float_field(raw: Any, lang: str = DEFAULT_LANG) -> float:
     return val
 
 
+def _win32_path_state(win_path: str) -> str:
+    """Return 'exists', 'missing', or 'unknown' (never confuse AV/access errors with missing!)."""
+    if kernel32 is None:
+        return "exists" if os.path.exists(win_path) else "missing"
+    attrs = kernel32.GetFileAttributesW(win_path)
+    if attrs != INVALID_FILE_ATTRIBUTES:
+        return "exists"
+    err = ctypes.get_last_error()
+    if err in (ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND):
+        return "missing"
+    return "unknown"
+
+
 def restore_file_attrs_preserving_extra(win_path: str, orig_attrs: int) -> None:
     if kernel32 is None:
         return
@@ -604,38 +694,141 @@ def restore_file_attrs_preserving_extra(win_path: str, orig_attrs: int) -> None:
         if desired == 0:
             desired = FILE_ATTRIBUTE_NORMAL
         if desired != cur:
-            kernel32.SetFileAttributesW(win_path, desired)
+            if not kernel32.SetFileAttributesW(win_path, desired):
+                raise ctypes.WinError(ctypes.get_last_error())
     else:
         restored = orig_attrs & managed_mask
         if restored:
-            kernel32.SetFileAttributesW(win_path, restored)
+            if not kernel32.SetFileAttributesW(win_path, restored):
+                raise ctypes.WinError(ctypes.get_last_error())
 
 
-def get_physical_drive_number(drive_letter: str) -> Optional[int]:
-    if kernel32 is None:
-        return None
-    d = drive_letter.rstrip("\\")
+def get_physical_drive_numbers(volume_path: str) -> List[int]:
+    """Return sorted backing PhysicalDrive indices via GET_DEVICE_NUMBER or VOLUME_DISK_EXTENTS."""
+    if kernel32 is None or not volume_path:
+        return []
+    dev = volume_path.rstrip("\\")
+    if not dev.startswith("\\\\.\\") and not dev.startswith("\\\\?\\"):
+        dev = f"\\\\.\\{dev}"
     h = kernel32.CreateFileW(
-        f"\\\\.\\{d}", 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None
+        dev, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None
     )
     if not is_valid_handle(h):
-        return None
+        return []
     try:
         sdn = STORAGE_DEVICE_NUMBER()
         ret = wt.DWORD(0)
         ok = kernel32.DeviceIoControl(
-            h,
-            IOCTL_STORAGE_GET_DEVICE_NUMBER,
-            None,
-            0,
-            ctypes.byref(sdn),
-            ctypes.sizeof(sdn),
-            ctypes.byref(ret),
-            None,
+            h, IOCTL_STORAGE_GET_DEVICE_NUMBER, None, 0,
+            ctypes.byref(sdn), ctypes.sizeof(sdn), ctypes.byref(ret), None,
         )
-        return int(sdn.DeviceNumber) if ok else None
+        if ok and ret.value >= ctypes.sizeof(sdn) and sdn.DeviceType == 7 and sdn.DeviceNumber != 0xFFFFFFFF:
+            return [int(sdn.DeviceNumber)]
+        # Fallback for Storage Spaces / spanned / striped / RAID-5 dynamic volumes
+        ext_buf = ctypes.create_string_buffer(8 + 64 * 24)
+        ret_e = wt.DWORD(0)
+        ok_e = kernel32.DeviceIoControl(
+            h, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, None, 0,
+            ext_buf, len(ext_buf), ctypes.byref(ret_e), None,
+        )
+        if ok_e and ret_e.value >= 32:
+            cnt = struct.unpack_from("<I", ext_buf.raw, 0)[0]
+            max_cnt = min(cnt, (ret_e.value - 8) // 24)
+            nums = sorted({
+                int(struct.unpack_from("<I", ext_buf.raw, 8 + i * 24)[0])
+                for i in range(max_cnt)
+            })
+            return [n for n in nums if n != 0xFFFFFFFF]
+        return []
     finally:
         kernel32.CloseHandle(h)
+
+
+def get_physical_drive_number(drive_root: str) -> Optional[int]:
+    nums = get_physical_drive_numbers(drive_root)
+    return nums[0] if nums else None
+
+
+def resolve_volume_info(path: str) -> Dict[str, Any]:
+    """Resolve mount point / subst / real volume GUID / filesystem type / drive type safely."""
+    out: Dict[str, Any] = {
+        "real_root": "",
+        "vol_guid": "",
+        "fs_type": "",
+        "vol_serial": None,
+        "drive_type": 0,
+        "is_subst": False,
+        "is_locked": False,
+        "is_ready": True,
+        "usage_error": "",
+        "final_path": path,
+        "phys_nums": [],
+    }
+    if kernel32 is None or not path:
+        return out
+    clean = display_path(path)
+    if re.match(r"^[A-Za-z]:$", clean):
+        clean += "\\"
+    # Detect subst drive via QueryDosDeviceW
+    m_drv = re.match(r"^([A-Za-z]:)", clean)
+    if m_drv:
+        qbuf = ctypes.create_unicode_buffer(1024)
+        if kernel32.QueryDosDeviceW(m_drv.group(1), qbuf, 1024) > 0:
+            dos_tgt = qbuf.value
+            if dos_tgt.startswith("\\??\\"):
+                out["is_subst"] = True
+                mapped = dos_tgt[4:]
+                rest = clean[2:].lstrip("\\")
+                clean = os.path.join(mapped, rest) if rest else mapped
+    # Resolve final path if directory exists (handles junctions & mount points!)
+    try:
+        wpath = to_win32_path(clean)
+        hf = kernel32.CreateFileW(
+            wpath, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None,
+        )
+        if is_valid_handle(hf):
+            try:
+                fbuf = ctypes.create_unicode_buffer(1024)
+                fl = kernel32.GetFinalPathNameByHandleW(hf, fbuf, 1024, 0)
+                if 0 < fl < 1024:
+                    out["final_path"] = display_path(fbuf.value)
+            finally:
+                kernel32.CloseHandle(hf)
+    except Exception:
+        pass
+    # GetVolumePathNameW on final_path
+    vbuf = ctypes.create_unicode_buffer(512)
+    probe_p = out["final_path"] or clean
+    if kernel32.GetVolumePathNameW(probe_p, vbuf, 512):
+        out["real_root"] = vbuf.value
+    elif m_drv and not out["is_subst"]:
+        out["real_root"] = m_drv.group(1).upper() + "\\"
+    if out["real_root"]:
+        out["drive_type"] = int(kernel32.GetDriveTypeW(out["real_root"]))
+        gbuf = ctypes.create_unicode_buffer(128)
+        if kernel32.GetVolumeNameForVolumeMountPointW(out["real_root"], gbuf, 128):
+            out["vol_guid"] = gbuf.value
+        fs_buf = ctypes.create_unicode_buffer(64)
+        serial = wt.DWORD(0)
+        max_comp = wt.DWORD(0)
+        flags = wt.DWORD(0)
+        if kernel32.GetVolumeInformationW(
+            out["real_root"], None, 0, ctypes.byref(serial),
+            ctypes.byref(max_comp), ctypes.byref(flags), fs_buf, 64,
+        ):
+            out["fs_type"] = fs_buf.value
+            out["vol_serial"] = int(serial.value)
+            out["is_ready"] = True
+        else:
+            err = ctypes.get_last_error()
+            out["is_ready"] = False
+            out["usage_error"] = f"WinError {err}"
+            if err in (ERROR_ACCESS_DENIED, 32, 33, -2144272384):
+                out["is_locked"] = True
+        vol_dev = out["vol_guid"].rstrip("\\") if out["vol_guid"] else out["real_root"].rstrip("\\")
+        out["phys_nums"] = get_physical_drive_numbers(vol_dev)
+    return out
 
 
 STORAGE_BUS_TYPE_MAP = {
@@ -680,19 +873,19 @@ _WMI_TEMP_CACHE: Dict[int, Tuple[float, Optional[int], Optional[int]]] = {}
 _WMI_TEMP_LOCK = threading.Lock()
 
 
-def _normalize_temp_c(raw_val: int) -> Optional[int]:
-    if 5 <= raw_val <= 115:
+def _normalize_temp_c(raw_val: int, allow_kelvin: bool = True) -> Optional[int]:
+    if 0 <= raw_val <= 115:
         return int(raw_val)
     # Defensive fallback for firmware reporting Kelvin instead of Celsius
-    if 278 <= raw_val <= 388:
+    if allow_kelvin and 278 <= raw_val <= 388:
         return int(raw_val - 273)
     return None
 
 
-def _normalize_limit_c(raw_val: int) -> Optional[int]:
+def _normalize_limit_c(raw_val: int, allow_kelvin: bool = True) -> Optional[int]:
     if 40 <= raw_val <= 125:
         return int(raw_val)
-    if 313 <= raw_val <= 398:
+    if allow_kelvin and 313 <= raw_val <= 398:
         return int(raw_val - 273)
     return None
 
@@ -734,6 +927,7 @@ def get_pcie_link_map() -> Dict[int, Dict[str, Optional[int]]]:
     setupapi.SetupDiGetDeviceInterfaceDetailW.argtypes = [wt.HANDLE, ctypes.POINTER(_SP_DEVICE_INTERFACE_DATA), ctypes.c_void_p, wt.DWORD, ctypes.POINTER(wt.DWORD), ctypes.POINTER(_SP_DEVINFO_DATA)]
     setupapi.SetupDiGetDeviceInterfaceDetailW.restype = wt.BOOL
     setupapi.SetupDiDestroyDeviceInfoList.argtypes = [wt.HANDLE]
+    setupapi.SetupDiDestroyDeviceInfoList.restype = wt.BOOL
     cfgmgr32.CM_Get_Parent.argtypes = [ctypes.POINTER(wt.DWORD), wt.DWORD, wt.ULONG]
     cfgmgr32.CM_Get_Parent.restype = wt.DWORD
     cfgmgr32.CM_Get_DevNode_PropertyW.argtypes = [wt.DWORD, ctypes.POINTER(_DEVPROPKEY), ctypes.POINTER(wt.ULONG), ctypes.c_void_p, ctypes.POINTER(wt.ULONG), wt.ULONG]
@@ -746,7 +940,7 @@ def get_pcie_link_map() -> Dict[int, Dict[str, Optional[int]]]:
         val = wt.DWORD(0)
         sz = wt.ULONG(ctypes.sizeof(val))
         rc = cfgmgr32.CM_Get_DevNode_PropertyW(devinst, ctypes.byref(key), ctypes.byref(ptype), ctypes.byref(val), ctypes.byref(sz), 0)
-        if rc == 0 and sz.value == 4:
+        if rc == 0 and ptype.value == 7 and sz.value == 4:
             return int(val.value)
         return None
 
@@ -764,31 +958,36 @@ def get_pcie_link_map() -> Dict[int, Dict[str, Optional[int]]]:
             if not setupapi.SetupDiEnumDeviceInterfaces(hdev, None, ctypes.byref(guid_disk), idx, ctypes.byref(ifd)):
                 break
             idx += 1
-            req = wt.DWORD(0)
-            setupapi.SetupDiGetDeviceInterfaceDetailW(hdev, ctypes.byref(ifd), None, 0, ctypes.byref(req), None)
-            if req.value <= 4:
-                continue
-            buf = ctypes.create_string_buffer(req.value)
-            struct.pack_into("<I", buf, 0, detail_hdr)
-            devinfo = _SP_DEVINFO_DATA()
-            devinfo.cbSize = ctypes.sizeof(devinfo)
-            if not setupapi.SetupDiGetDeviceInterfaceDetailW(hdev, ctypes.byref(ifd), buf, req.value, None, ctypes.byref(devinfo)):
-                continue
-            dev_path = ctypes.wstring_at(ctypes.addressof(buf) + 4)
-            h_d = kernel32.CreateFileW(dev_path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None)
-            if not is_valid_handle(h_d):
-                continue
             try:
-                sdn = STORAGE_DEVICE_NUMBER()
-                ret = wt.DWORD(0)
-                ok = kernel32.DeviceIoControl(
-                    h_d, IOCTL_STORAGE_GET_DEVICE_NUMBER, None, 0, ctypes.byref(sdn), ctypes.sizeof(sdn), ctypes.byref(ret), None
-                )
-            finally:
-                kernel32.CloseHandle(h_d)
-            if not ok:
+                req = wt.DWORD(0)
+                setupapi.SetupDiGetDeviceInterfaceDetailW(hdev, ctypes.byref(ifd), None, 0, ctypes.byref(req), None)
+                if req.value < detail_hdr or req.value > 16384:
+                    continue
+                buf = ctypes.create_string_buffer(req.value)
+                struct.pack_into("<I", buf, 0, detail_hdr)
+                devinfo = _SP_DEVINFO_DATA()
+                devinfo.cbSize = ctypes.sizeof(devinfo)
+                if not setupapi.SetupDiGetDeviceInterfaceDetailW(hdev, ctypes.byref(ifd), buf, req.value, None, ctypes.byref(devinfo)):
+                    continue
+                dev_path = buf.raw[4:req.value].decode("utf-16-le", errors="ignore").split("\x00", 1)[0]
+                if not dev_path:
+                    continue
+                h_d = kernel32.CreateFileW(dev_path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None)
+                if not is_valid_handle(h_d):
+                    continue
+                try:
+                    sdn = STORAGE_DEVICE_NUMBER()
+                    ret = wt.DWORD(0)
+                    ok = kernel32.DeviceIoControl(
+                        h_d, IOCTL_STORAGE_GET_DEVICE_NUMBER, None, 0, ctypes.byref(sdn), ctypes.sizeof(sdn), ctypes.byref(ret), None
+                    )
+                finally:
+                    kernel32.CloseHandle(h_d)
+                if not ok or ret.value < ctypes.sizeof(sdn) or sdn.DeviceType != 7 or sdn.DeviceNumber == 0xFFFFFFFF:
+                    continue
+                phys = int(sdn.DeviceNumber)
+            except Exception:
                 continue
-            phys = int(sdn.DeviceNumber)
             if phys in result:
                 continue
             cur_node = devinfo.DevInst
@@ -886,6 +1085,9 @@ class _SCSI_PASS_THROUGH(ctypes.Structure):
 def _parse_ata_smart_sector(smart_512: bytes, info: Dict[str, Any], source: str) -> bool:
     if len(smart_512) < 362:
         return False
+    sample = smart_512[:362]
+    if sample == b"\x00" * 362 or sample == b"\xff" * 362:
+        return False
     temp_194: Optional[int] = None
     temp_190: Optional[int] = None
     poh: Optional[int] = None
@@ -912,9 +1114,11 @@ def _parse_ata_smart_sector(smart_512: bytes, info: Dict[str, Any], source: str)
             if 0 <= val < 10_000_000:
                 cycles = val
         elif attr_id == 5 and realloc is None:
-            realloc = int.from_bytes(raw[:4], "little")
-        elif attr_id == 231 and ssd_life is None and info.get("media_type") != "HDD":
-            if 0 <= norm_val <= 100:
+            rv = int.from_bytes(raw[:4], "little")
+            if 0 <= rv < 10_000_000:
+                realloc = rv
+        elif attr_id == 231 and ssd_life is None and info.get("media_type") == "SSD":
+            if 1 <= norm_val <= 100:
                 ssd_life = int(norm_val)
     found_temp = temp_194 if temp_194 is not None else temp_190
     if found_temp is not None and info["temp_c"] is None:
@@ -945,14 +1149,14 @@ def _query_ata_smart_rcv(
     in_buf.irDriveRegs.bCylHighReg = 0xC2
     in_buf.irDriveRegs.bDriveHeadReg = 0xA0
     in_buf.irDriveRegs.bCommandReg = 0xB0  # SMART
-    in_buf.bDriveNumber = (phys_num & 0xFF) if phys_num is not None else 0
+    in_buf.bDriveNumber = 0
     out_buf = ctypes.create_string_buffer(16 + 512)
     ret = wt.DWORD(0)
     ok = kernel32.DeviceIoControl(
         h_dev, SMART_RCV_DRIVE_DATA, ctypes.byref(in_buf), in_sz, out_buf, len(out_buf), ctypes.byref(ret), None
     )
     err = ctypes.get_last_error() if not ok else 0
-    if ok and ret.value >= 16 + 362:
+    if ok and ret.value >= 16 + 362 and out_buf.raw[4] == 0 and (out_buf.raw[5] & 0x21) == 0:
         got = _parse_ata_smart_sector(out_buf.raw[16 : 16 + 512], info, "smart_ata")
         if diag is not None:
             diag.append(f"SMART_RCV: ok (ret={ret.value}, temp={'hit' if got else 'none'})")
@@ -972,7 +1176,7 @@ def _query_ata_pass_through(
     apt.Length = hdr_sz
     apt.AtaFlags = ATA_FLAGS_DATA_IN
     apt.DataTransferLength = 512
-    apt.TimeOutValue = 2
+    apt.TimeOutValue = 6
     apt.DataBufferOffset = hdr_sz
     apt.CurrentTaskFile[0] = 0xD0  # Features = SMART READ DATA
     apt.CurrentTaskFile[1] = 1     # Sector count
@@ -986,7 +1190,7 @@ def _query_ata_pass_through(
         h_dev, IOCTL_ATA_PASS_THROUGH, buf, total, buf, total, ctypes.byref(ret), None
     )
     err = ctypes.get_last_error() if not ok else 0
-    if ok and ret.value >= hdr_sz + 362:
+    if ok and ret.value >= hdr_sz + 362 and (apt.CurrentTaskFile[6] & 0x21) == 0:
         got = _parse_ata_smart_sector(buf.raw[hdr_sz : hdr_sz + 512], info, "ata_pt")
         if diag is not None:
             diag.append(f"ATA_PT: ok (ret={ret.value}, temp={'hit' if got else 'none'})")
@@ -1012,7 +1216,7 @@ def _query_sat16_smart(
     spt.SenseInfoLength = sense_sz
     spt.DataIn = SCSI_IOCTL_DATA_IN
     spt.DataTransferLength = 512
-    spt.TimeOutValue = 2
+    spt.TimeOutValue = 6
     spt.DataBufferOffset = data_off
     spt.SenseInfoOffset = sense_off
     cdb = [0x85, 0x08, 0x0E, 0x00, 0xD0, 0x00, 0x01, 0x00, 0x00, 0x00, 0x4F, 0x00, 0xC2, 0xA0, 0xB0, 0x00]
@@ -1051,20 +1255,24 @@ def _query_nvme_smart_log02(
             if diag is not None:
                 diag.append(f"NVMeLog02(pid={pid},sub={subval:#x}): fail (WinError {err}, ret={ret.value})")
             continue
-        p_off, p_len = struct.unpack_from("<II", buf.raw, 8 + 16)
+        p_type, p_dtype, _req_v, _sub_v, p_off, p_len = struct.unpack_from("<IIIIII", buf.raw, 8 + 0)
         log_start = 8 + p_off
-        if p_off < 40 or log_start + 4 > ret.value:
+        if p_type != 3 or p_dtype != 2 or p_off < 40 or p_len < 4 or log_start + 4 > ret.value:
             if diag is not None:
-                diag.append(f"NVMeLog02(pid={pid},sub={subval:#x}): bad descriptor (p_off={p_off}, ret={ret.value})")
+                diag.append(f"NVMeLog02(pid={pid},sub={subval:#x}): bad descriptor (t={p_type},dt={p_dtype},off={p_off},len={p_len},ret={ret.value})")
             continue
         log = buf.raw[log_start : min(ret.value, log_start + p_len)]
+        if len(log) < 3:
+            continue
         got_any = True
 
-        # Parse standardized NVMe Health fields (NVMe Base Spec Log Page 0x02, bytes 0..215)
-        if len(log) >= 176:
+        # Parse standardized NVMe Health fields without clobbering already-populated valid fields
+        if len(log) >= 176 and info.get("pct_used") is None:
             info["crit_warning"] = int(log[0])
-            info["avail_spare"] = int(log[3])
-            info["avail_spare_thresh"] = int(log[4])
+            sp = int(log[3])
+            spt = int(log[4])
+            info["avail_spare"] = sp if 0 <= sp <= 100 else None
+            info["avail_spare_thresh"] = spt if 0 <= spt <= 100 else None
             pct_used = int(log[5])
             info["pct_used"] = pct_used
             info["health_pct"] = max(0, 100 - pct_used)
@@ -1072,23 +1280,23 @@ def _query_nvme_smart_log02(
             duw = int.from_bytes(log[48:64], "little")
             info["tb_read"] = round((dur * 512000.0) / (1000.0 ** 4), 2)
             info["tb_written"] = round((duw * 512000.0) / (1000.0 ** 4), 2)
-            info["power_cycles"] = int.from_bytes(log[112:128], "little")
-            info["power_on_hours"] = int.from_bytes(log[128:144], "little")
-            info["unsafe_shutdowns"] = int.from_bytes(log[144:160], "little")
-            info["media_errors"] = int.from_bytes(log[160:176], "little")
-        if len(log) >= 192:
-            info["error_log_entries"] = int.from_bytes(log[176:192], "little")
+            info["power_cycles"] = min(int.from_bytes(log[112:128], "little"), 10**12)
+            info["power_on_hours"] = min(int.from_bytes(log[128:144], "little"), 10**9)
+            info["unsafe_shutdowns"] = min(int.from_bytes(log[144:160], "little"), 10**12)
+            info["media_errors"] = min(int.from_bytes(log[160:176], "little"), 10**12)
+        if len(log) >= 192 and info.get("error_log_entries") is None:
+            info["error_log_entries"] = min(int.from_bytes(log[176:192], "little"), 10**12)
 
         sensors: List[int] = []
         comp_k = struct.unpack_from("<H", log, 1)[0]
-        comp_c = _normalize_temp_c(comp_k - 273) if comp_k > 0 else None
+        comp_c = _normalize_temp_c(comp_k - 273, allow_kelvin=False) if comp_k > 0 else None
         if comp_c is not None:
             sensors.append(comp_c)
         if len(log) >= 216:
             for s_i in range(8):
                 sk = struct.unpack_from("<H", log, 200 + s_i * 2)[0]
                 if sk > 0:
-                    sc = _normalize_temp_c(sk - 273)
+                    sc = _normalize_temp_c(sk - 273, allow_kelvin=False)
                     if sc is not None:
                         sensors.append(sc)
         if sensors and info["temp_c"] is None:
@@ -1119,12 +1327,14 @@ def _query_nvme_identify_temp_limits(h_dev: int, info: Dict[str, Any]) -> None:
             continue
         p_off, p_len = struct.unpack_from("<II", buf.raw, 8 + 16)
         start = 8 + p_off
-        if p_off < 40 or start + 270 > ret.value:
+        if p_off < 40 or p_len < 270 or start + 270 > ret.value:
             continue
         id_ctrl = buf.raw[start : min(ret.value, start + p_len)]
+        if len(id_ctrl) < 270:
+            continue
         wctemp, cctemp = struct.unpack_from("<HH", id_ctrl, 266)
-        wc = _normalize_limit_c(wctemp - 273) if wctemp > 0 else None
-        cc = _normalize_limit_c(cctemp - 273) if cctemp > 0 else None
+        wc = _normalize_limit_c(wctemp - 273, allow_kelvin=False) if wctemp > 0 else None
+        cc = _normalize_limit_c(cctemp - 273, allow_kelvin=False) if cctemp > 0 else None
         if info["warn_temp_c"] is None and wc is not None:
             info["warn_temp_c"] = wc
             if info["max_temp_c"] is None:
@@ -1153,17 +1363,27 @@ def _query_wmi_temp_cached(
             "| Get-StorageReliabilityCounter -ErrorAction SilentlyContinue; "
             "if ($rc -and $null -ne $rc.Temperature) { Write-Output \"$($rc.Temperature),$($rc.TemperatureMax)\" }"
         )
-        kw: Dict[str, Any] = {"capture_output": True, "text": True, "timeout": 3.0}
+        ps_exe = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        if not os.path.exists(ps_exe):
+            ps_exe = "powershell"
+        kw: Dict[str, Any] = {
+            "capture_output": True, "text": True, "errors": "replace",
+            "stdin": subprocess.DEVNULL, "timeout": 6.0,
+        }
         if os.name == "nt":
             kw["creationflags"] = CREATE_NO_WINDOW
-        proc = subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], **kw)
+        proc = subprocess.run([ps_exe, "-NoProfile", "-NonInteractive", "-Command", ps_cmd], **kw)
         out = (proc.stdout or "").strip()
         if out and "," in out:
             t_s, m_s = out.splitlines()[0].split(",", 1)
-            if t_s.strip().lstrip("-").isdigit():
-                temp_c = _normalize_temp_c(int(t_s.strip()))
-            if m_s.strip().lstrip("-").isdigit():
-                max_c = _normalize_limit_c(int(m_s.strip()))
+            try:
+                temp_c = _normalize_temp_c(int(t_s.strip()), allow_kelvin=False)
+            except ValueError:
+                pass
+            try:
+                max_c = _normalize_limit_c(int(m_s.strip()), allow_kelvin=False)
+            except ValueError:
+                pass
         if diag is not None:
             diag.append(f"WMI_Reliability: temp={temp_c}, max={max_c}, rc={proc.returncode}")
     except Exception as e:
@@ -1294,22 +1514,26 @@ def _query_ioctl_props(
             elif diag is not None:
                 diag.append(f"TempProp({prop_id}): fail (WinError {err_t}, ret={ret2.value})")
 
-    # Stage 2: NVMe SMART/Health Log Page 0x02 (also supplies Health/TBW/Spare/Errors for ALL NVMe SSDs!)
+    # Stage 2: NVMe SMART/Health Log Page 0x02 (strictly NVMe/NVMe-oF so USB/SD/VirtIO aren't hammered)
     bus = info["bus_type"]
-    if bus in ("NVMe", "NVMe-oF", "USB", ""):
+    if bus in ("NVMe", "NVMe-oF"):
         if info["temp_c"] is None or info["pct_used"] is None or diag is not None:
             _query_nvme_smart_log02(h_dev, info, diag=diag)
-        if info["temp_c"] is not None and (info["warn_temp_c"] is None or info["crit_temp_c"] is None):
+        if info["warn_temp_c"] is None or info["crit_temp_c"] is None:
             _query_nvme_identify_temp_limits(h_dev, info)
 
-    # Stage 3: SATA / ATA SMART (legacy SMART_RCV_DRIVE_DATA + modern IOCTL_ATA_PASS_THROUGH)
-    if bus in ("SATA", "ATA", "ATAPI", "RAID", "") and (info["temp_c"] is None or info["power_on_hours"] is None or diag is not None):
+    # Clear speculative SATA Attr 231 if a later handle proves the device is actually an HDD
+    if info.get("media_type") == "HDD" and info.get("pct_used") is None and info.get("health_pct") is not None:
+        info["health_pct"] = None
+
+    # Stage 3: SATA / ATA SMART (never send ATA opcodes to ATAPI/RAID/unknown/NVMe)
+    if bus in ("SATA", "ATA") and (info["temp_c"] is None or diag is not None):
         _query_ata_smart_rcv(h_dev, phys_num, info, diag=diag)
-        if info["temp_c"] is None or info["power_on_hours"] is None or diag is not None:
+        if info["temp_c"] is None or diag is not None:
             _query_ata_pass_through(h_dev, info, diag=diag)
 
-    # Stage 4: Standard T10 SAT-16 (0x85) for USB-to-SATA / SCSI / external bridges
-    if bus in ("USB", "SATA", "ATA", "SCSI") and (info["temp_c"] is None or info["power_on_hours"] is None or diag is not None):
+    # Stage 4: T10 SAT-16 (0x85) only for fixed USB/SAS bridges (skip removable flash sticks/card readers)
+    if bus in ("USB", "SAS") and info.get("drive_type", DRIVE_FIXED) == DRIVE_FIXED and (info["temp_c"] is None or diag is not None):
         _query_sat16_smart(h_dev, info, diag=diag)
 
 
@@ -1355,6 +1579,10 @@ def query_drive_telemetry(
         "unsafe_shutdowns": None,
         "media_errors": None,
         "error_log_entries": None,
+        "fs_type": "",
+        "drive_type": DRIVE_FIXED,
+        "is_ready": True,
+        "is_locked": False,
         "total_gb": 0.0,
         "free_gb": 0.0,
         "used_gb": 0.0,
@@ -1372,6 +1600,18 @@ def query_drive_telemetry(
     if kernel32 is None:
         return info
 
+    if kernel32 is not None:
+        info["drive_type"] = int(kernel32.GetDriveTypeW(d_root))
+        fs_buf = ctypes.create_unicode_buffer(64)
+        if kernel32.GetVolumeInformationW(d_root, None, 0, None, None, None, fs_buf, 64):
+            info["fs_type"] = fs_buf.value
+            info["is_ready"] = True
+        else:
+            ev_fs = ctypes.get_last_error()
+            info["is_ready"] = False
+            if ev_fs in (ERROR_ACCESS_DENIED, 32, 33):
+                info["is_locked"] = True
+
     phys_num = get_physical_drive_number(d_root)
     info["phys_num"] = phys_num
 
@@ -1379,10 +1619,14 @@ def query_drive_telemetry(
     if phys_num is not None:
         candidates.append((f"\\\\.\\PhysicalDrive{phys_num}", 0))
         candidates.append((f"\\\\.\\PhysicalDrive{phys_num}", GENERIC_READ))
+        if is_admin():
+            candidates.append((f"\\\\.\\PhysicalDrive{phys_num}", GENERIC_READ | GENERIC_WRITE))
 
     for dev_path, access in candidates:
+        if access == (GENERIC_READ | GENERIC_WRITE) and (info["temp_c"] is not None or info["bus_type"] not in ("SATA", "ATA", "USB", "SAS")):
+            continue
         if not collect_diag and info["model"] and info["bus_type"] and info["sector_fmt"] and info["media_type"] and info["temp_c"] is not None:
-            if info["bus_type"] != "NVMe" or info["pct_used"] is not None:
+            if info["bus_type"] not in ("NVMe", "NVMe-oF") or info["pct_used"] is not None:
                 break
         h = kernel32.CreateFileW(
             dev_path, access, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None
@@ -1400,7 +1644,7 @@ def query_drive_telemetry(
                 diag_lines.append(f"IOCTL exception: {e}")
         finally:
             kernel32.CloseHandle(h)
-        if collect_diag and info["temp_c"] is not None:
+        if collect_diag and info["temp_c"] is not None and info["model"] and info["sector_fmt"]:
             break
 
     # Stage 5: Admin-only cached WMI fallback (Intel VMD / AMD RAID / proprietary vendor stacks)
@@ -1430,27 +1674,65 @@ _DISK_MUTEX_LOCK = threading.Lock()
 _HELD_DISK_MUTEXES: Set[int] = set()
 
 
+class _SECURITY_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [
+        ("nLength", wt.DWORD),
+        ("lpSecurityDescriptor", wt.LPVOID),
+        ("bInheritHandle", wt.BOOL),
+    ]
+
+
 class _DiskMutexToken:
-    """Owns a Global\\ (or Local\\ fallback) Win32 mutex on a dedicated holder thread."""
+    """Owns one Global\\ (or Local\\ fallback) Win32 mutex on a dedicated holder thread."""
 
     def __init__(self, phys_num: int, name_used: str, release_ev: threading.Event, thread: threading.Thread):
         self.phys_num = phys_num
         self.name_used = name_used
         self._release_ev = release_ev
         self._thread = thread
+        self._rel_lock = threading.Lock()
         self._released = False
 
     def release(self) -> None:
-        if self._released:
-            return
-        self._released = True
-        self._release_ev.set()
-        try:
-            self._thread.join(timeout=2.0)
-        except Exception:
-            pass
-        with _DISK_MUTEX_LOCK:
-            _HELD_DISK_MUTEXES.discard(self.phys_num)
+        with self._rel_lock:
+            if self._released:
+                return
+            self._released = True
+            self._release_ev.set()
+            try:
+                self._thread.join(timeout=2.0)
+            except Exception:
+                pass
+
+
+class _MultiDiskMutexToken:
+    def __init__(self, tokens: List[Any]):
+        self.tokens = tokens
+
+    def release(self) -> None:
+        for tk in reversed(self.tokens):
+            release_physical_disk_mutex(tk)
+
+
+def _create_global_mutex_with_au_dacl(name: str) -> Tuple[Optional[int], int]:
+    """Create a mutex allowing Authenticated Users SYNCHRONIZE | MUTEX_MODIFY_STATE (Admin <-> non-Admin)."""
+    sd_ptr = wt.LPVOID(None)
+    sa_ref = None
+    try:
+        if advapi32 is not None and advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            "D:(A;;0x001F0001;;;SY)(A;;0x001F0001;;;BA)(A;;0x00120001;;;AU)", 1, ctypes.byref(sd_ptr), None
+        ) and sd_ptr.value:
+            sa = _SECURITY_ATTRIBUTES()
+            sa.nLength = ctypes.sizeof(_SECURITY_ATTRIBUTES)
+            sa.lpSecurityDescriptor = sd_ptr.value
+            sa.bInheritHandle = False
+            sa_ref = ctypes.byref(sa)
+        h = kernel32.CreateMutexW(sa_ref, False, name)
+        err = ctypes.get_last_error() if not h else 0
+        return (h if h else None, err)
+    finally:
+        if sd_ptr.value:
+            kernel32.LocalFree(sd_ptr.value)
 
 
 def acquire_physical_disk_mutex(phys_num: Optional[int]) -> Tuple[Optional[Any], bool]:
@@ -1464,85 +1746,113 @@ def acquire_physical_disk_mutex(phys_num: Optional[int]) -> Tuple[Optional[Any],
 
     ready_ev = threading.Event()
     release_ev = threading.Event()
-    outcome: Dict[str, Any] = {"ok": False, "name": ""}
+    state_lock = threading.Lock()
+    outcome: Dict[str, Any] = {"ok": False, "name": "", "cancelled": False, "no_handle": False}
 
     def _holder() -> None:
         h_mut = None
         name_used = ""
+        owns = False
         try:
             for prefix in ("Global\\", "Local\\"):
                 cand = f"{prefix}SSDGentleRefresh_Disk_{pnum}"
-                h_try = kernel32.CreateMutexW(None, False, cand)
+                h_try, err = _create_global_mutex_with_au_dacl(cand) if prefix == "Global\\" else (kernel32.CreateMutexW(None, False, cand), ctypes.get_last_error())
                 if h_try:
                     h_mut = h_try
                     name_used = cand
                     break
-                err = ctypes.get_last_error()
                 if prefix == "Global\\" and err == ERROR_ACCESS_DENIED:
+                    # Existing Global\ mutex owned with stricter DACL: open with SYNCHRONIZE|MUTEX_MODIFY_STATE
+                    h_open = kernel32.OpenMutexW(0x00100001, False, cand)
+                    if h_open:
+                        h_mut = h_open
+                        name_used = cand
+                        break
                     continue
                 break
             if not h_mut:
-                # Fail-open only if OS cannot allocate a kernel mutex object at all
-                outcome["ok"] = True
-                outcome["no_handle"] = True
+                with state_lock:
+                    outcome["ok"] = True
+                    outcome["no_handle"] = True
                 ready_ev.set()
                 return
             w = kernel32.WaitForSingleObject(h_mut, 0)
             if w in (WAIT_OBJECT_0, WAIT_ABANDONED):
-                outcome["ok"] = True
-                outcome["name"] = name_used
+                owns = True
+                with state_lock:
+                    if outcome["cancelled"]:
+                        return
+                    outcome["ok"] = True
+                    outcome["name"] = name_used
                 ready_ev.set()
                 release_ev.wait()
-                try:
-                    kernel32.ReleaseMutex(h_mut)
-                except Exception:
-                    pass
-                kernel32.CloseHandle(h_mut)
             elif w == WAIT_TIMEOUT:
-                outcome["ok"] = False
-                kernel32.CloseHandle(h_mut)
+                with state_lock:
+                    outcome["ok"] = False
                 ready_ev.set()
             else:
-                outcome["ok"] = True
-                outcome["no_handle"] = True
-                kernel32.CloseHandle(h_mut)
+                with state_lock:
+                    outcome["ok"] = True
+                    outcome["no_handle"] = True
                 ready_ev.set()
         except Exception:
-            if h_mut:
-                try:
-                    kernel32.CloseHandle(h_mut)
-                except Exception:
-                    pass
-            outcome["ok"] = True
-            outcome["no_handle"] = True
+            with state_lock:
+                outcome["ok"] = True
+                outcome["no_handle"] = True
             ready_ev.set()
+        finally:
+            if h_mut:
+                if owns:
+                    try:
+                        kernel32.ReleaseMutex(h_mut)
+                    except Exception:
+                        pass
+                kernel32.CloseHandle(h_mut)
+            with _DISK_MUTEX_LOCK:
+                _HELD_DISK_MUTEXES.discard(pnum)
 
     th = threading.Thread(target=_holder, name=f"DiskMutex-{pnum}", daemon=True)
     th.start()
-    ready_ev.wait(timeout=3.0)
-    if not outcome.get("ok"):
-        try:
-            th.join(timeout=1.0)
-        except Exception:
-            pass
-        with _DISK_MUTEX_LOCK:
-            _HELD_DISK_MUTEXES.discard(pnum)
+    if not ready_ev.wait(timeout=3.0):
+        with state_lock:
+            outcome["cancelled"] = True
+            release_ev.set()
+        th.join(timeout=1.0)
         return (None, False)
-    if outcome.get("no_handle"):
-        try:
-            th.join(timeout=0.5)
-        except Exception:
-            pass
-        with _DISK_MUTEX_LOCK:
-            _HELD_DISK_MUTEXES.discard(pnum)
+    with state_lock:
+        ok = bool(outcome["ok"])
+        no_h = bool(outcome["no_handle"])
+        nm = str(outcome["name"])
+    if not ok:
+        th.join(timeout=1.0)
+        return (None, False)
+    if no_h:
+        th.join(timeout=0.5)
         return (None, True)
-    return (_DiskMutexToken(pnum, outcome.get("name", ""), release_ev, th), True)
+    return (_DiskMutexToken(pnum, nm, release_ev, th), True)
+
+
+def acquire_physical_disk_mutexes(phys_nums: List[int]) -> Tuple[Optional[Any], bool, Optional[int]]:
+    tokens: List[Any] = []
+    for pnum in sorted(set(phys_nums)):
+        tk, ok = acquire_physical_disk_mutex(pnum)
+        if not ok:
+            for prev in reversed(tokens):
+                release_physical_disk_mutex(prev)
+            return (None, False, pnum)
+        if tk is not None:
+            tokens.append(tk)
+    if not tokens:
+        return (None, True, None)
+    if len(tokens) == 1:
+        return (tokens[0], True, None)
+    return (_MultiDiskMutexToken(tokens), True, None)
 
 
 def release_physical_disk_mutex(h_mutex: Optional[Any]) -> None:
     if h_mutex is None:
         return
-    if isinstance(h_mutex, _DiskMutexToken):
+    if isinstance(h_mutex, (_DiskMutexToken, _MultiDiskMutexToken)):
         h_mutex.release()
         return
     if kernel32 is not None:
@@ -1571,28 +1881,99 @@ def _atomic_write_json(path: str, payload: Any) -> None:
     parent = os.path.dirname(path) or "."
     os.makedirs(parent, exist_ok=True)
     tmp_path = f"{path}.{os.getpid()}.tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-        f.flush()
-    os.replace(tmp_path, path)
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        os.replace(tmp_path, path)
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 def get_local_drives_info() -> List[Dict[str, Any]]:
     drives: List[Dict[str, Any]] = []
     if kernel32 is None:
         return drives
+    try:
+        kernel32.SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX)
+    except Exception:
+        pass
     mask = kernel32.GetLogicalDrives()
-    sys_drive = os.environ.get("SystemDrive", "C:").upper().rstrip("\\") + "\\"
+    sys_drive = (os.environ.get("SystemDrive") or "C:").upper().rstrip("\\") + "\\"
     pcie_map = get_pcie_link_map()
+    disk_cache: Dict[int, Dict[str, Any]] = {}
     for i in range(26):
         if mask & (1 << i):
             letter = f"{chr(65 + i)}:\\"
             dtype = kernel32.GetDriveTypeW(letter)
             if dtype in (DRIVE_FIXED, DRIVE_REMOVABLE):
-                tel = query_drive_telemetry(letter, pcie_map=pcie_map)
+                # Skip empty removable card readers / floppies
+                if dtype == DRIVE_REMOVABLE:
+                    fs_chk = ctypes.create_unicode_buffer(32)
+                    if not kernel32.GetVolumeInformationW(letter, None, 0, None, None, None, fs_chk, 32):
+                        continue
+                pnum = get_physical_drive_number(letter)
+                if pnum is not None and pnum in disk_cache:
+                    # Reuse physical-disk telemetry for sibling partitions (e.g. C:\ & D:\ on Disk 0)
+                    tel = dict(disk_cache[pnum])
+                    tel["drive"] = letter
+                    tel["is_system"] = letter.upper() == sys_drive
+                    fs_buf = ctypes.create_unicode_buffer(64)
+                    if kernel32.GetVolumeInformationW(letter, None, 0, None, None, None, fs_buf, 64):
+                        tel["fs_type"] = fs_buf.value
+                        tel["is_ready"] = True
+                        tel["is_locked"] = False
+                    else:
+                        ev_s = ctypes.get_last_error()
+                        tel["fs_type"] = ""
+                        tel["is_ready"] = False
+                        tel["is_locked"] = ev_s in (ERROR_ACCESS_DENIED, 32, 33)
+                    tel["drive_type"] = int(dtype)
+                    tel["total_gb"] = tel["free_gb"] = tel["used_gb"] = tel["used_pct"] = 0.0
+                    try:
+                        usage = shutil.disk_usage(letter)
+                        tel["total_gb"] = round(usage.total / (1024 ** 3), 1)
+                        tel["free_gb"] = round(usage.free / (1024 ** 3), 1)
+                        tel["used_gb"] = round(usage.used / (1024 ** 3), 1)
+                        tel["used_pct"] = round((usage.used / max(1, usage.total)) * 100.0, 1)
+                    except OSError:
+                        pass
+                else:
+                    tel = query_drive_telemetry(letter, pcie_map=pcie_map)
+                    if pnum is not None and tel.get("model"):
+                        disk_cache[pnum] = dict(tel)
                 tel["is_system"] = letter.upper() == sys_drive
                 drives.append(tel)
     return drives
+
+
+def _find_own_hwnd(window_title: str = "") -> Optional[int]:
+    if user32 is None:
+        return None
+    my_pid = os.getpid()
+    found: List[int] = []
+    cb_type = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+    def _cb(hwnd: int, _lp: int) -> bool:
+        pid = wt.DWORD(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value == my_pid and user32.IsWindowVisible(hwnd):
+            found.append(hwnd)
+        return True
+
+    user32.EnumWindows(cb_type(_cb), 0)
+    if found:
+        return found[0]
+    return None
 
 
 def apply_win11_frame_theme(window_title: str, theme: str = "dark", set_icon: bool = False) -> None:
@@ -1600,32 +1981,40 @@ def apply_win11_frame_theme(window_title: str, theme: str = "dark", set_icon: bo
         return
     try:
         hwnd = None
-        for _ in range(30 if set_icon else 5):
-            hwnd = user32.FindWindowW(None, window_title)
+        for _ in range(100 if set_icon else 10):
+            hwnd = _find_own_hwnd(window_title)
             if hwnd:
                 break
             time.sleep(0.08)
         if not hwnd:
             return
 
+        win_build = getattr(sys.getwindowsversion(), "build", 0) if hasattr(sys, "getwindowsversion") else 0
         is_dark = theme != "light"
-        dark_val = ctypes.c_int(1 if is_dark else 0)
-        dwmapi.DwmSetWindowAttribute(
-            wt.HWND(hwnd), DWMWA_USE_IMMERSIVE_DARK_MODE, ctypes.byref(dark_val), ctypes.sizeof(dark_val)
-        )
-        # COLORREF = 0x00BBGGRR
-        cap_color = ctypes.c_uint32(0x001B110C if is_dark else 0x00FBF6F3)
-        dwmapi.DwmSetWindowAttribute(
-            wt.HWND(hwnd), DWMWA_CAPTION_COLOR, ctypes.byref(cap_color), ctypes.sizeof(cap_color)
-        )
-        txt_color = ctypes.c_uint32(0x00F5ECE6 if is_dark else 0x00231914)
-        dwmapi.DwmSetWindowAttribute(
-            wt.HWND(hwnd), DWMWA_TEXT_COLOR, ctypes.byref(txt_color), ctypes.sizeof(txt_color)
-        )
-        corner_pref = ctypes.c_int(2)
-        dwmapi.DwmSetWindowAttribute(
-            wt.HWND(hwnd), DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(corner_pref), ctypes.sizeof(corner_pref)
-        )
+        if win_build >= 18985:
+            dark_val = ctypes.c_int(1 if is_dark else 0)
+            dwmapi.DwmSetWindowAttribute(
+                wt.HWND(hwnd), DWMWA_USE_IMMERSIVE_DARK_MODE, ctypes.byref(dark_val), ctypes.sizeof(dark_val)
+            )
+        elif win_build >= 17763:
+            dark_val = ctypes.c_int(1 if is_dark else 0)
+            dwmapi.DwmSetWindowAttribute(
+                wt.HWND(hwnd), 19, ctypes.byref(dark_val), ctypes.sizeof(dark_val)
+            )
+        if win_build >= 22000:
+            # COLORREF = 0x00BBGGRR (Windows 11 only)
+            cap_color = ctypes.c_uint32(0x001B110C if is_dark else 0x00FBF6F3)
+            dwmapi.DwmSetWindowAttribute(
+                wt.HWND(hwnd), DWMWA_CAPTION_COLOR, ctypes.byref(cap_color), ctypes.sizeof(cap_color)
+            )
+            txt_color = ctypes.c_uint32(0x00F5ECE6 if is_dark else 0x00231914)
+            dwmapi.DwmSetWindowAttribute(
+                wt.HWND(hwnd), DWMWA_TEXT_COLOR, ctypes.byref(txt_color), ctypes.sizeof(txt_color)
+            )
+            corner_pref = ctypes.c_int(2)
+            dwmapi.DwmSetWindowAttribute(
+                wt.HWND(hwnd), DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(corner_pref), ctypes.sizeof(corner_pref)
+            )
 
         if set_icon:
             ico_path = get_resource_path(ICON_FILENAME)
@@ -1644,16 +2033,18 @@ def apply_win11_frame_theme(window_title: str, theme: str = "dark", set_icon: bo
 
 
 def to_win32_path(path: str) -> str:
-    abs_path = os.path.abspath(path)
-    if abs_path.startswith("\\\\?\\"):
-        return abs_path
+    if path.startswith("\\\\.\\"):
+        return path
+    if path.startswith("\\\\?\\"):
+        return path.replace("/", "\\")
+    abs_path = os.path.abspath(path.replace("/", "\\"))
     if abs_path.startswith("\\\\"):
         return "\\\\?\\UNC\\" + abs_path[2:]
     return "\\\\?\\" + abs_path
 
 
 def display_path(path: str) -> str:
-    if path.startswith("\\\\?\\UNC\\"):
+    if path[:8].lower() == "\\\\?\\unc\\":
         return "\\\\" + path[8:]
     if path.startswith("\\\\?\\"):
         return path[4:]
@@ -1665,13 +2056,13 @@ def is_cloud_reparse_tag(tag: int) -> bool:
 
 
 def is_cloud_entry(attrs: int, reparse_tag: int) -> bool:
-    if attrs & FILE_ATTRIBUTE_OFFLINE:
+    if attrs & (FILE_ATTRIBUTE_OFFLINE | CLOUD_FILE_MASK):
         return True
     if not (attrs & FILE_ATTRIBUTE_REPARSE_POINT):
         return False
-    if is_cloud_reparse_tag(reparse_tag):
+    if reparse_tag in (0x80000021, 0x8000001E, 0x9000001C, 0x80000018, 0x80000013):
         return True
-    return bool(attrs & CLOUD_FILE_MASK)
+    return is_cloud_reparse_tag(reparse_tag)
 
 
 def get_onedrive_env_paths() -> Set[str]:
@@ -1685,17 +2076,19 @@ def get_onedrive_env_paths() -> Set[str]:
 
 def is_onedrive_dir(name_lower: str, clean_entry_path: str, env_roots: Set[str]) -> bool:
     if (
-        name_lower == "onedrive"
+        name_lower in ("onedrive", "dropbox", "icloud drive", "iclouddrive", "google drive", "my drive", "nextcloud", "owncloud", "pcloud")
         or name_lower.startswith("onedrive - ")
         or name_lower.startswith("onedrive_")
     ):
         return True
-    if env_roots and os.path.normpath(clean_entry_path).rstrip("\\").lower() in env_roots:
+    norm_p = os.path.normpath(display_path(clean_entry_path)).rstrip("\\").lower()
+    if env_roots and norm_p in env_roots:
         return True
     return False
 
 
 def is_path_under_onedrive(clean_path: str, base_target: str, env_roots: Set[str]) -> bool:
+    clean_path = display_path(clean_path).replace("/", "\\")
     dir_path = os.path.dirname(clean_path)
     if not dir_path:
         return False
@@ -1743,7 +2136,7 @@ def decimate_points_preserve_dips(
     out: List[Dict[str, Any]] = []
     for b in range(max_buckets):
         i0 = int(b * step)
-        i1 = int((b + 1) * step)
+        i1 = n if b == max_buckets - 1 else int((b + 1) * step)
         if i1 <= i0:
             i1 = min(n, i0 + 1)
         chunk = points[i0:i1]
@@ -1777,7 +2170,7 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool) -> Se
     if not os.path.exists(log_path):
         return done
     try:
-        with open(log_path, "r", encoding="utf-8") as f:
+        with open(log_path, "r", encoding="utf-8-sig") as f:
             for line in f:
                 line = line.strip()
                 if not line:
@@ -1788,10 +2181,13 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool) -> Se
                         continue
                     if not full_refresh:
                         after_val = rec.get("after_avg")
-                        if after_val is None or float(after_val) < min_after_avg:
+                        if after_val is None:
+                            continue
+                        af = float(after_val)
+                        if not math.isfinite(af) or af < min_after_avg:
                             continue
                     key = (
-                        os.path.normcase(rec["path"]),
+                        os.path.normcase(os.path.normpath(display_path(str(rec["path"])))),
                         int(rec["size"]),
                         int(rec["mtime_ns"]),
                     )
@@ -1805,9 +2201,8 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool) -> Se
 
 def check_pause_and_stop(stop_event: threading.Event, pause_event: threading.Event) -> None:
     while pause_event.is_set():
-        if stop_event.is_set():
+        if stop_event.wait(0.1):
             raise StopRequested()
-        time.sleep(0.1)
     if stop_event.is_set():
         raise StopRequested()
 
@@ -1883,6 +2278,8 @@ class VolumeMoveContext:
             err = ctypes.get_last_error()
             if err != ERROR_MORE_DATA:
                 raise ctypes.WinError(err)
+        if bytes_ret.value < 16:
+            raise RuntimeError("FSCTL_GET_VOLUME_BITMAP returned truncated header.")
         _start_lcn, bitmap_size = struct.unpack_from("<qq", probe, 0)
         if bitmap_size <= 0:
             raise RuntimeError(_tr(self.lang, f"Oddíl {self.drive} nevrátil platnou bitmapu (není NTFS?).", f"Volume {self.drive} did not return a valid bitmap (not NTFS?)."))
@@ -1909,6 +2306,8 @@ class VolumeMoveContext:
             err = ctypes.get_last_error()
             if err != ERROR_MORE_DATA:
                 raise ctypes.WinError(err)
+        if bytes_ret.value < 16:
+            raise RuntimeError("FSCTL_GET_VOLUME_BITMAP window returned truncated header.")
 
         actual_start, rem_clusters = struct.unpack_from("<qq", self.raw_buf, 0)
         avail_bytes = max(0, bytes_ret.value - 16)
@@ -1996,7 +2395,8 @@ class VolumeMoveContext:
         return None
 
     def find_free_run(
-        self, want_clusters: int, avoid_start: int, avoid_len: int
+        self, want_clusters: int, avoid_start: int, avoid_len: int,
+        stop_event: Optional[threading.Event] = None, pause_event: Optional[threading.Event] = None,
     ) -> Tuple[int, int]:
         req = min(want_clusters, self.max_chunk_clusters)
         candidates: List[int] = []
@@ -2005,9 +2405,11 @@ class VolumeMoveContext:
                 candidates.append(sz)
 
         window_span = BITMAP_WINDOW_BYTES * 8
-        max_windows = (self.total_clusters // window_span) + 2
+        max_windows = min((self.total_clusters // window_span) + 2, 64)
 
         for try_clusters in candidates:
+            if stop_event is not None and pause_event is not None:
+                check_pause_and_stop(stop_event, pause_event)
             first_win_start: Optional[int] = None
             first_start_byte = 0
             for step in range(max_windows):
@@ -2127,8 +2529,6 @@ def format_trigger_tag(
         if p5_mb is not None:
             return (f"avg | P5 {p5_mb:.0f}", "avg")
         return ("avg", "avg")
-    if p5_mb is not None:
-        return (f"P5 {p5_mb:.0f}", "P5")
     return ("", "")
 
 
@@ -2180,7 +2580,7 @@ def move_file_via_ntfs(
 
                 for attempt in range(4):
                     target_lcn, got_clusters = vol_ctx.find_free_run(
-                        chunk_req, cur_orig_lcn, rem
+                        chunk_req, cur_orig_lcn, rem, stop_event, pause_event
                     )
 
                     mfd = MOVE_FILE_DATA()
@@ -2215,10 +2615,13 @@ def move_file_via_ntfs(
                         break
 
                     last_err = ctypes.get_last_error()
+                    if last_err in (ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED):
+                        raise ImmovableFileError(_tr(lang, f"FSCTL_MOVE_FILE nepodporováno na tomto disku (WinError {last_err})", f"FSCTL_MOVE_FILE not supported on this volume (WinError {last_err})"))
                     if last_err in (
                         ERROR_INVALID_PARAMETER,
                         ERROR_ALREADY_EXISTS,
                         ERROR_DISK_FULL,
+                        ERROR_HANDLE_DISK_FULL,
                     ):
                         vol_ctx.invalidate_and_skip(target_lcn + got_clusters)
                         chunk_req = max(1, got_clusters // 2)
@@ -2396,7 +2799,10 @@ def scan_file_blocks(
             dt = time.perf_counter() - t0
 
             if not ok:
-                raise ctypes.WinError(ctypes.get_last_error())
+                err_r = ctypes.get_last_error()
+                if err_r == ERROR_HANDLE_EOF:
+                    break
+                raise ctypes.WinError(err_r)
 
             n = bytes_read.value
             if n == 0:
@@ -2418,7 +2824,7 @@ def scan_file_blocks(
                     last_cb_t = now_cb
             all_speeds.append(speed_mb_s)
 
-            if n >= MIN_P5_BLOCK_BYTES:
+            if n >= min(MIN_P5_BLOCK_BYTES, block_size):
                 block_speeds.append(speed_mb_s)
                 if speed_mb_s < slowest_speed:
                     slowest_speed = speed_mb_s
@@ -2468,7 +2874,7 @@ def confirm_slow_zone(
 
         n = bytes_read.value
         if n == 0:
-            return 0.0
+            raise SourceModifiedError("File shrank below slowest block offset during retest.")
         return (n / 1_000_000.0) / max(dt, 1e-9)
     finally:
         kernel32.CloseHandle(h)
@@ -2526,6 +2932,8 @@ def refresh_single_file_replace(
     use_backup_semantics: bool = False,
     progress_cb=None,
     lang: str = DEFAULT_LANG,
+    fs_type: str = "NTFS",
+    written_out: Optional[List[int]] = None,
 ) -> Tuple[float, str, Optional[str]]:
     parent_dir = os.path.dirname(win_orig)
     base_name = os.path.basename(win_orig)
@@ -2542,7 +2950,7 @@ def refresh_single_file_replace(
             )
         )
 
-    if len(base_name) > 235:
+    if len(base_name.encode("utf-16-le")) // 2 > 235:
         short_hash = hashlib.sha1(base_name.encode("utf-8", errors="surrogatepass")).hexdigest()[:16]
         tmp_name = f".{short_hash}.ssdrefresh.tmp"
     else:
@@ -2563,7 +2971,7 @@ def refresh_single_file_replace(
 
     try:
         src_hasher = hashlib.sha256()
-        src_flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL
+        src_flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL | FILE_FLAG_OPEN_REPARSE_POINT
         if use_backup_semantics:
             src_flags |= FILE_FLAG_BACKUP_SEMANTICS
         h_src = kernel32.CreateFileW(
@@ -2578,33 +2986,49 @@ def refresh_single_file_replace(
         if not is_valid_handle(h_src):
             raise ctypes.WinError(ctypes.get_last_error())
 
-        if os.path.exists(win_tmp) and os.path.exists(win_orig):
-            stale_attrs = kernel32.GetFileAttributesW(win_tmp)
-            if stale_attrs != INVALID_FILE_ATTRIBUTES and (
-                stale_attrs & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
-            ):
-                kernel32.SetFileAttributesW(win_tmp, FILE_ATTRIBUTE_NORMAL)
-
         h_tmp = INVALID_HANDLE_VALUE
         try:
+            live_attrs = kernel32.GetFileAttributesW(win_orig)
+            if live_attrs != INVALID_FILE_ATTRIBUTES:
+                if (live_attrs & FILE_ATTRIBUTE_REPARSE_POINT) or (live_attrs & UNSUPPORTED_ATTR_MASK) or (live_attrs & (FILE_ATTRIBUTE_OFFLINE | CLOUD_FILE_MASK)):
+                    raise SourceModifiedError(_tr(lang, "Atributy souboru se změnily na nepodporovaný/cloud/reparse typ.", "File attributes changed to unsupported/cloud/reparse type."))
+                orig_attrs = live_attrs
+            if _win32_path_state(win_tmp) == "exists" and _win32_path_state(win_orig) == "exists":
+                try:
+                    tst = os.lstat(win_tmp)
+                    if getattr(tst, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT or getattr(tst, "st_nlink", 1) > 1:
+                        os.unlink(win_tmp)
+                except OSError:
+                    pass
+                stale_attrs = kernel32.GetFileAttributesW(win_tmp)
+                if stale_attrs != INVALID_FILE_ATTRIBUTES and (
+                    stale_attrs & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
+                ):
+                    kernel32.SetFileAttributesW(win_tmp, FILE_ATTRIBUTE_NORMAL)
+
             h_tmp = kernel32.CreateFileW(
                 win_tmp,
                 GENERIC_WRITE,
                 0,
                 None,
                 CREATE_ALWAYS,
-                FILE_FLAG_WRITE_THROUGH | FILE_FLAG_SEQUENTIAL_SCAN,
+                FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT,
                 None,
             )
             if not is_valid_handle(h_tmp):
                 raise ctypes.WinError(ctypes.get_last_error())
 
-            if not kernel32.SetFilePointerEx(h_tmp, ctypes.c_int64(file_size), None, FILE_BEGIN):
-                raise ctypes.WinError(ctypes.get_last_error())
-            if not kernel32.SetEndOfFile(h_tmp):
-                raise ctypes.WinError(ctypes.get_last_error())
-            if not kernel32.SetFilePointerEx(h_tmp, ctypes.c_int64(0), None, FILE_BEGIN):
-                raise ctypes.WinError(ctypes.get_last_error())
+            # Skip SetEndOfFile pre-alloc on exFAT/FAT32 (avoids synchronous zero-fill doubling SSD wear!)
+            if (fs_type or "NTFS").upper() == "NTFS":
+                if not kernel32.SetFilePointerEx(h_tmp, ctypes.c_int64(file_size), None, FILE_BEGIN):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                if not kernel32.SetEndOfFile(h_tmp):
+                    err_e = ctypes.get_last_error()
+                    if err_e in (ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL):
+                        raise InsufficientSpaceError(_tr(lang, "Nedostatek místa na disku při alokaci .tmp.", "Insufficient disk space while allocating .tmp."))
+                    raise ctypes.WinError(err_e)
+                if not kernel32.SetFilePointerEx(h_tmp, ctypes.c_int64(0), None, FILE_BEGIN):
+                    raise ctypes.WinError(ctypes.get_last_error())
 
             bytes_read = wt.DWORD(0)
             bytes_written = wt.DWORD(0)
@@ -2623,11 +3047,16 @@ def refresh_single_file_replace(
                 src_hasher.update(buf.as_ctypes_view(n))
 
                 if not kernel32.WriteFile(h_tmp, buf.ptr, n, ctypes.byref(bytes_written), None):
-                    raise ctypes.WinError(ctypes.get_last_error())
+                    err_w = ctypes.get_last_error()
+                    if err_w in (ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL):
+                        raise InsufficientSpaceError(_tr(lang, "Nedostatek místa na disku při zápisu .tmp.", "Insufficient disk space while writing .tmp."))
+                    raise ctypes.WinError(err_w)
                 if bytes_written.value != n:
                     raise IOError(_tr(lang, f"Neúplný zápis ({bytes_written.value}/{n} B)", f"Incomplete write ({bytes_written.value}/{n} B)"))
 
                 copied_total += n
+                if written_out is not None:
+                    written_out[0] = copied_total
                 if progress_cb is not None and file_size > 0:
                     now_cb = time.perf_counter()
                     if copied_total >= file_size or (now_cb - last_cb_t) >= 0.1:
@@ -2736,7 +3165,7 @@ def refresh_single_file_replace(
             last_err = ctypes.get_last_error()
 
             if last_err in (ERROR_UNABLE_TO_MOVE_REPLACEMENT, ERROR_UNABLE_TO_MOVE_REPLACEMENT_2):
-                if not os.path.exists(win_orig) and os.path.exists(win_tmp):
+                if _win32_path_state(win_orig) == "missing" and _win32_path_state(win_tmp) == "exists":
                     recovered = False
                     rec_err: Optional[OSError] = None
                     for rec_try in range(3):
@@ -2794,7 +3223,7 @@ def refresh_single_file_replace(
             break
 
         if last_err is not None:
-            if not os.path.exists(win_orig) and os.path.exists(win_tmp):
+            if _win32_path_state(win_orig) == "missing" and _win32_path_state(win_tmp) == "exists":
                 raise RuntimeError(
                     _tr(
                         lang,
@@ -2820,13 +3249,13 @@ def refresh_single_file_replace(
         return (after_avg_mb_s, dst_digest, recovery_warning)
 
     except BaseException:
-        if readonly_cleared and os.path.exists(win_orig):
+        if readonly_cleared and _win32_path_state(win_orig) == "exists":
             try:
                 restore_file_attrs_preserving_extra(win_orig, orig_attrs)
             except OSError:
                 pass
         try:
-            if os.path.exists(win_tmp) and os.path.exists(win_orig):
+            if _win32_path_state(win_tmp) == "exists" and _win32_path_state(win_orig) == "exists":
                 os.remove(win_tmp)
         except OSError:
             pass
@@ -2843,15 +3272,32 @@ class RefreshBackendAPI:
         self._win_title = ""
         self._admin_mode = is_admin()
         self._privs = (
-            enable_privileges(["SeBackupPrivilege", "SeManageVolumePrivilege"])
+            enable_privileges(["SeBackupPrivilege", "SeManageVolumePrivilege", "SeRestorePrivilege", "SeSecurityPrivilege"])
             if self._admin_mode
             else {}
         )
-        self._log_path = os.path.join(get_app_dir(), "ssd_gentle_refresh_log.jsonl")
-        self._queue_path = os.path.join(get_app_dir(), "ssd_gentle_refresh_queue.json")
-        self._config_path = os.path.join(get_app_dir(), "ssd_gentle_refresh_config.json")
+        base_dir = get_app_dir()
+        self._portable_mode = True
+        try:
+            probe_p = os.path.join(base_dir, f".ssdgr_write_probe_{os.getpid()}")
+            with open(probe_p, "w", encoding="utf-8") as _pf:
+                _pf.write("ok")
+            os.remove(probe_p)
+        except OSError:
+            local_app = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+            base_dir = os.path.join(local_app, "SSDGentleRefresh")
+            try:
+                os.makedirs(base_dir, exist_ok=True)
+            except OSError:
+                base_dir = tempfile.gettempdir()
+            self._portable_mode = False
+        self._data_dir = base_dir
+        self._log_path = os.path.join(base_dir, "ssd_gentle_refresh_log.jsonl")
+        self._queue_path = os.path.join(base_dir, "ssd_gentle_refresh_queue.json")
+        self._config_path = os.path.join(base_dir, "ssd_gentle_refresh_config.json")
+        self._queue_persisted = False
         self._tmp_csv_path = os.path.join(
-            tempfile.gettempdir(), f"ssd_gentle_refresh_v913_scan_{os.getpid()}.csv"
+            tempfile.gettempdir(), f"ssd_gentle_refresh_v914_scan_{os.getpid()}.csv"
         )
         self._active_disk_mutex: Optional[Any] = None
         self._active_disk_phys: Optional[int] = None
@@ -2866,6 +3312,9 @@ class RefreshBackendAPI:
         self._closing = False
 
         self._running = False
+        self._starting = False
+        self._probing = False
+        self._shutdown_done = False
         self._status = "Připraveno."
         self._current_file = ""
         self._job_kind = ""
@@ -2963,14 +3412,16 @@ class RefreshBackendAPI:
             if not self._last_dry_candidates or not self._last_dry_meta:
                 if os.path.exists(self._queue_path):
                     os.remove(self._queue_path)
+                self._queue_persisted = False
                 return
             _atomic_write_json(self._queue_path, {
                 "version": 1,
                 "meta": self._last_dry_meta,
                 "candidates": self._last_dry_candidates,
             })
+            self._queue_persisted = True
         except OSError:
-            pass
+            self._queue_persisted = False
 
     def _load_dry_queue_from_disk(self) -> None:
         if not os.path.exists(self._queue_path):
@@ -2993,8 +3444,8 @@ class RefreshBackendAPI:
                     "win_path": str(c["win_path"]),
                     "size": int(c.get("size", 0)),
                     "mtime_ns": int(c.get("mtime_ns", 0)),
-                    "avg": float(c["avg"]) if c.get("avg") is not None else None,
-                    "p5": float(c["p5"]) if c.get("p5") is not None else None,
+                    "avg": _safe_finite_float(c["avg"], None) if c.get("avg") is not None else None,
+                    "p5": _safe_finite_float(c["p5"], None) if c.get("p5") is not None else None,
                     "trigger": str(c.get("trigger", "")),
                     "enabled": bool(c.get("enabled", True)),
                 })
@@ -3008,6 +3459,7 @@ class RefreshBackendAPI:
                 meta_raw["count"] = len(clean_cands)
                 meta_raw["total_bytes"] = sum(int(c["size"]) for c in clean_cands)
                 self._last_dry_meta = meta_raw
+                self._queue_persisted = True
                 self._dry_queue_ver = 1
         except (OSError, ValueError, TypeError):
             pass
@@ -3059,7 +3511,7 @@ class RefreshBackendAPI:
             "stopped": bool(self._last_dry_meta.get("stopped", False)),
             "include_system": bool(self._last_dry_meta.get("include_system", True)),
             "skip_onedrive": bool(self._last_dry_meta.get("skip_onedrive", True)),
-            "persisted": os.path.exists(self._queue_path),
+            "persisted": self._queue_persisted,
         }
 
     def get_dry_queue_items(self) -> Dict[str, Any]:
@@ -3084,7 +3536,9 @@ class RefreshBackendAPI:
         with self._lock:
             if self._running:
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze frontu měnit.", "Cannot modify queue while a job is running.")}
-            dis_set = {os.path.normcase(str(p)) for p in (disabled_paths or [])}
+            if not isinstance(disabled_paths, (list, tuple, set)):
+                disabled_paths = []
+            dis_set = {os.path.normcase(str(p)) for p in disabled_paths}
             for c in self._last_dry_candidates:
                 c["enabled"] = os.path.normcase(str(c.get("path", ""))) not in dis_set
             if sort_mode and sort_mode != "keep":
@@ -3099,7 +3553,9 @@ class RefreshBackendAPI:
         with self._lock:
             if self._running:
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze z fronty mazat.", "Cannot remove queue items while a job is running.")}
-            rem_set = {os.path.normcase(str(p)) for p in (paths or [])}
+            if not isinstance(paths, (list, tuple, set)):
+                paths = []
+            rem_set = {os.path.normcase(str(p)) for p in paths}
             if not rem_set:
                 return {"ok": True, "dry_queue": self._dry_queue_summary_locked(), "dry_queue_ver": self._dry_queue_ver}
             self._last_dry_candidates = [
@@ -3260,22 +3716,33 @@ class RefreshBackendAPI:
                 pass
 
     def _shutdown_graceful(self, timeout_s: float = 8.0) -> None:
-        self._closing = True
+        with self._lock:
+            if self._shutdown_done:
+                return
+            self._closing = True
         self._stop_event.set()
         self._pause_event.clear()
         self._terminate_active_trim(force_kill=False)
-        t = self._worker_thread
-        if t is not None and t.is_alive():
-            deadline = time.perf_counter() + timeout_s
-            killed_trim = False
-            while t.is_alive() and time.perf_counter() < deadline:
-                if not killed_trim and (deadline - time.perf_counter()) < (timeout_s - 3.0):
-                    self._terminate_active_trim(force_kill=True)
-                    killed_trim = True
-                time.sleep(0.08)
+        deadline = time.perf_counter() + timeout_s
+        killed_trim = False
+        while True:
+            with self._lock:
+                t = self._worker_thread
+            if t is None or not t.is_alive():
+                break
+            if time.perf_counter() >= deadline:
+                break
+            if not killed_trim and (deadline - time.perf_counter()) < (timeout_s - 3.0):
+                self._terminate_active_trim(force_kill=True)
+                killed_trim = True
+            time.sleep(0.08)
         set_prevent_sleep(False)
-        self._release_active_disk_mutex()
-        self._cleanup_temp()
+        with self._lock:
+            still_alive = self._worker_thread is not None and self._worker_thread.is_alive()
+            self._shutdown_done = True
+        if not still_alive:
+            self._release_active_disk_mutex()
+            self._cleanup_temp()
 
     # ---------------- Veřejné JS API metody ----------------
 
@@ -3330,7 +3797,7 @@ class RefreshBackendAPI:
                 pass
         if user32 is not None and old_title and old_title != new_title:
             try:
-                hwnd = user32.FindWindowW(None, old_title)
+                hwnd = _find_own_hwnd(old_title)
                 if hwnd:
                     user32.SetWindowTextW(wt.HWND(hwnd), new_title)
             except Exception:
@@ -3356,8 +3823,8 @@ class RefreshBackendAPI:
 
     def save_custom_profile(self, name: str, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
         clean_name = str(name or "").strip()[:36]
-        if not clean_name:
-            return {"ok": False, "error": _tr(self._lang, "Zadej název profilu.", "Enter a profile name.")}
+        if not clean_name or clean_name in ("__proto__", "constructor", "prototype", "toString", "valueOf"):
+            return {"ok": False, "error": _tr(self._lang, "Zadej platný název profilu.", "Enter a valid profile name.")}
         keys = (
             "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
             "include_system", "full_refresh", "avg_only", "verify_move_sha",
@@ -3394,7 +3861,7 @@ class RefreshBackendAPI:
                 subprocess.Popen(["explorer.exe", f"/select,{clean}"])
                 return {"ok": True}
             parent = os.path.dirname(clean)
-            if parent and os.path.exists(to_win32_path(parent)):
+            if parent and os.path.isdir(to_win32_path(parent)):
                 os.startfile(parent)
                 return {"ok": True}
             return {"ok": False, "error": _tr(self._lang, "Soubor ani jeho složka už neexistují.", "Neither the file nor its folder exists anymore.")}
@@ -3458,7 +3925,7 @@ class RefreshBackendAPI:
             try:
                 with AlignedBuffer(blk_sz) as buf:
                     for fsz, wp in chosen:
-                        flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL
+                        flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL | FILE_FLAG_OPEN_REPARSE_POINT
                         if self._privs.get("SeBackupPrivilege"):
                             flags |= FILE_FLAG_BACKUP_SEMANTICS
                         h = kernel32.CreateFileW(wp, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, flags, None)
@@ -3629,7 +4096,7 @@ class RefreshBackendAPI:
         """Native Win32 Unicode clipboard write (works on opaque WebView2 about:blank origin)."""
         if os.name != "nt" or user32 is None or kernel32 is None:
             return {"ok": False, "error": _tr(self._lang, "Schránka je podporována jen ve Windows.", "Clipboard is only supported on Windows.")}
-        payload = str(text or "").encode("utf-16-le") + b"\x00\x00"
+        payload = str(text or "").encode("utf-16-le", errors="replace") + b"\x00\x00"
         CF_UNICODETEXT = 13
         GMEM_MOVEABLE = 0x0002
         opened = False
@@ -3727,14 +4194,14 @@ class RefreshBackendAPI:
             init_dir = current_path if (current_path and os.path.exists(current_path)) else "C:\\"
             res = self._window.create_file_dialog(folder_const, directory=init_dir)
             if res and len(res) > 0:
-                return os.path.normpath(res[0])
+                return os.path.normpath(res if isinstance(res, str) else res[0])
         except Exception:
             pass
         return None
 
     def open_app_folder(self) -> Dict[str, Any]:
         try:
-            os.startfile(get_app_dir())
+            os.startfile(self._data_dir)
             return {"ok": True}
         except OSError as e:
             return {"ok": False, "error": str(e)}
@@ -3743,8 +4210,16 @@ class RefreshBackendAPI:
         if not isinstance(raw_cfg, dict):
             return {"ok": False, "error": _tr(self._lang, "Neplatné parametry úlohy.", "Invalid job parameters.")}
         with self._lock:
-            if self._running:
-                return {"ok": False, "error": _tr(self._lang, "Jiná operace už běží.", "Another operation is already running.")}
+            if self._running or self._starting or self._closing:
+                return {"ok": False, "error": _tr(self._lang, "Jiná operace už běží nebo se spouští.", "Another operation is already running or starting.")}
+            self._starting = True
+        try:
+            return self._start_job_inner(raw_cfg)
+        finally:
+            with self._lock:
+                self._starting = False
+
+    def _start_job_inner(self, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
 
         method = str(raw_cfg.get("method", "hybrid"))
         if method not in METHOD_LABELS:
@@ -3815,23 +4290,41 @@ class RefreshBackendAPI:
                 "error": _tr(self._lang, "Zkontroluj číselné hodnoty (práh, min. velikost, TBW limit, blok, teplota — nesmí být NaN/Inf ani záporné).", "Check numeric inputs (threshold, min size, TBW limit, block, temp — no NaN/Inf or negative values)."),
             }
 
+        if re.match(r"^[A-Za-z]:$", target):
+            target = target + "\\"
         abs_target = os.path.abspath(target)
-        drive_letter = get_local_drive_letter(abs_target)
+        if not os.path.isdir(abs_target):
+            return {"ok": False, "error": _tr(self._lang, f"Cíl není složka nebo neexistuje: {abs_target}", f"Target is not a folder or does not exist: {abs_target}")}
+        vol_info = resolve_volume_info(abs_target)
+        drive_letter = get_local_drive_letter(vol_info["real_root"] or abs_target)
+        fs_type = (vol_info.get("fs_type") or "").upper()
+        is_remote = (vol_info.get("drive_type") == 4)  # DRIVE_REMOTE
 
-        if apply_mode and method in ("hybrid", "move"):
-            if drive_letter is None:
+        if apply_mode and method == "move":
+            if drive_letter is None or is_remote:
                 return {
                     "ok": False,
-                    "error": _tr(self._lang, "Metoda NTFS Move (FSCTL_MOVE_FILE) funguje jen na lokálním oddílu s písmenem jednotky (např. C:\\).", "NTFS Move (FSCTL_MOVE_FILE) only works on a local volume with a drive letter (e.g. C:\\)."),
+                    "error": _tr(self._lang, "Metoda NTFS Move (FSCTL_MOVE_FILE) funguje jen na lokálním NTFS oddílu (např. C:\\).", "NTFS Move (FSCTL_MOVE_FILE) only works on a local NTFS volume (e.g. C:\\)."),
+                }
+            if fs_type and fs_type != "NTFS":
+                return {
+                    "ok": False,
+                    "error": _tr(self._lang, f"Metoda NTFS Move vyžaduje souborový systém NTFS (zjištěno {fs_type}). Zvol v6 Replace.", f"NTFS Move requires NTFS filesystem (detected {fs_type}). Choose v6 Replace."),
                 }
             if not self._admin_mode:
                 return {
                     "ok": False,
                     "error": _tr(self._lang, "Metoda NTFS Move vyžaduje spuštění programu jako Správce.", "NTFS Move requires running the program as Administrator."),
                 }
+        elif apply_mode and method == "hybrid":
+            # Graceful degrade: hybrid -> safe v6 Replace without Admin / on UNC / on non-NTFS!
+            if (drive_letter is None) or is_remote or (fs_type and fs_type != "NTFS") or (not self._admin_mode):
+                method = "replace"
 
-        phys_num = get_physical_drive_number(drive_letter + "\\") if drive_letter else None
-        h_disk_mutex, lock_ok = acquire_physical_disk_mutex(phys_num)
+        phys_nums = vol_info.get("phys_nums") or ([get_physical_drive_number(drive_letter + "\\")] if drive_letter else [])
+        phys_nums = [p for p in phys_nums if p is not None]
+        phys_num = phys_nums[0] if phys_nums else None
+        h_disk_mutex, lock_ok, _busy_p = acquire_physical_disk_mutexes(phys_nums)
         if not lock_ok:
             return {
                 "ok": False,
@@ -3861,6 +4354,10 @@ class RefreshBackendAPI:
             "auto_trim": bool(raw_cfg.get("auto_trim", False)),
             "thermal_guard": bool(raw_cfg.get("thermal_guard", True)),
             "thermal_max_c": thermal_max_c,
+            "fs_type": fs_type or "NTFS",
+            "vol_guid": vol_info.get("vol_guid", ""),
+            "real_root": vol_info.get("real_root", ""),
+            "final_target": vol_info.get("final_path", abs_target),
         }
 
         with self._lock:
@@ -3909,30 +4406,39 @@ class RefreshBackendAPI:
         )
         self._reset_graph(graph_thresh, abs_target)
 
-        t = threading.Thread(target=self._worker_run, args=(cfg,), daemon=True)
-        self._worker_thread = t
-        t.start()
+        try:
+            t = threading.Thread(target=self._worker_run, args=(cfg,), daemon=True)
+            self._worker_thread = t
+            t.start()
+        except Exception as e:
+            with self._lock:
+                self._running = False
+                self._job_kind = ""
+            self._release_active_disk_mutex()
+            return {"ok": False, "error": str(e)}
         return {"ok": True}
 
     def toggle_pause(self) -> Dict[str, Any]:
         with self._lock:
             if not self._running or self._job_kind == "trim":
                 return {"ok": False, "paused": False}
-        if self._pause_event.is_set():
-            self._pause_event.clear()
-            with self._lock:
+            if self._pause_event.is_set():
+                self._pause_event.clear()
                 if self._pause_started_at is not None:
                     self._paused_accum_s += max(0.0, time.perf_counter() - self._pause_started_at)
                     self._pause_started_at = None
                 self._status = _tr(self._lang, "Pokračuji v operaci...", "Resuming operation...")
+                paused_now = False
+            else:
+                self._pause_event.set()
+                self._pause_started_at = time.perf_counter()
+                self._status = _tr(self._lang, "Pozastaveno uživatelem...", "Paused by user...")
+                paused_now = True
+        if paused_now:
+            self._emit_log(_tr(self._lang, "[PAUZA] Operace pozastavena (stiskni Pokračovat).\n", "[PAUSED] Operation paused (click Resume).\n"), "warn")
+        else:
             self._emit_log(_tr(self._lang, "[POKRAČOVÁNÍ] Operace obnovena.\n", "[RESUMED] Operation resumed.\n"), "info")
-            return {"ok": True, "paused": False}
-        self._pause_event.set()
-        with self._lock:
-            self._pause_started_at = time.perf_counter()
-            self._status = _tr(self._lang, "Pozastaveno uživatelem...", "Paused by user...")
-        self._emit_log(_tr(self._lang, "[PAUZA] Operace pozastavena (stiskni Pokračovat).\n", "[PAUSED] Operation paused (click Resume).\n"), "warn")
-        return {"ok": True, "paused": True}
+        return {"ok": True, "paused": paused_now}
 
     def stop_job(self) -> Dict[str, Any]:
         with self._lock:
@@ -3949,22 +4455,41 @@ class RefreshBackendAPI:
 
     def run_trim(self, target_path: str) -> Dict[str, Any]:
         with self._lock:
-            if self._running:
+            if self._running or self._starting or self._closing:
                 return {"ok": False, "error": _tr(self._lang, "Jiná operace už běží.", "Another operation is already running.")}
+            self._starting = True
+        try:
+            return self._run_trim_inner(target_path)
+        finally:
+            with self._lock:
+                self._starting = False
+
+    def _run_trim_inner(self, target_path: str) -> Dict[str, Any]:
         clean_t = str(target_path or "").strip()
-        drive = get_local_drive_letter(clean_t) if clean_t else None
-        if not drive:
+        if re.match(r"^[A-Za-z]:$", clean_t):
+            clean_t += "\\"
+        vol_info = resolve_volume_info(clean_t) if clean_t else {}
+        drive = get_local_drive_letter(vol_info.get("real_root") or clean_t) if clean_t else None
+        if not drive or vol_info.get("drive_type") == 4:
             return {
                 "ok": False,
                 "error": _tr(self._lang, "TRIM (defrag /L) vyžaduje lokální oddíl s písmenem disku (např. C:\\, nikoli UNC cestu).", "TRIM (defrag /L) requires a local volume with a drive letter (e.g. C:\\, not a UNC path)."),
+            }
+        fs_t = (vol_info.get("fs_type") or "").upper()
+        if fs_t and fs_t != "NTFS":
+            return {
+                "ok": False,
+                "error": _tr(self._lang, f"TRIM (defrag /L) vyžaduje souborový systém NTFS (zjištěno {fs_t}).", f"TRIM (defrag /L) requires NTFS filesystem (detected {fs_t})."),
             }
         if not self._admin_mode:
             return {
                 "ok": False,
                 "error": _tr(self._lang, "Příkaz defrag /L vyžaduje spuštění programu jako Správce.", "defrag /L requires running the program as Administrator."),
             }
-        phys_num = get_physical_drive_number(drive + "\\")
-        h_disk_mutex, lock_ok = acquire_physical_disk_mutex(phys_num)
+        phys_nums = vol_info.get("phys_nums") or ([get_physical_drive_number(drive + "\\")] if drive else [])
+        phys_nums = [p for p in phys_nums if p is not None]
+        phys_num = phys_nums[0] if phys_nums else None
+        h_disk_mutex, lock_ok, _busy_p = acquire_physical_disk_mutexes(phys_nums)
         if not lock_ok:
             return {
                 "ok": False,
@@ -4024,12 +4549,16 @@ class RefreshBackendAPI:
         return payload
 
     def get_history(self, limit: int = 400) -> Dict[str, Any]:
-        rows: List[Dict[str, Any]] = []
         total = 0
         if not os.path.exists(self._log_path):
             return {"ok": True, "rows": [], "total": 0, "exists": False}
         try:
-            with open(self._log_path, "r", encoding="utf-8") as f:
+            lim = max(1, min(5000, int(limit)))
+        except (ValueError, TypeError):
+            lim = 400
+        tail: "deque[Dict[str, Any]]" = deque(maxlen=lim)
+        try:
+            with open(self._log_path, "r", encoding="utf-8-sig") as f:
                 for line in f:
                     line = line.strip()
                     if not line:
@@ -4039,30 +4568,27 @@ class RefreshBackendAPI:
                         if not isinstance(rec, dict):
                             continue
                         total += 1
-                        rows.append(rec)
+                        tail.append(rec)
                     except (ValueError, TypeError):
                         continue
+            rows = list(tail)
             rows.reverse()
-            try:
-                lim = max(1, int(limit))
-            except (ValueError, TypeError):
-                lim = 400
-            return {"ok": True, "rows": rows[:lim], "total": total, "exists": True}
+            return {"ok": True, "rows": rows, "total": total, "exists": True}
         except OSError as e:
             return {"ok": False, "error": str(e), "rows": [], "total": 0, "exists": True}
 
     def delete_history(self) -> Dict[str, Any]:
         with self._lock:
-            if self._running:
+            if self._running or self._starting:
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze smazat historii.", "Cannot delete history while a job is running.")}
-        if not os.path.exists(self._log_path):
-            return {"ok": True, "message": _tr(self._lang, "Žádný .jsonl log neexistuje.", "No .jsonl log file exists.")}
-        try:
-            os.remove(self._log_path)
-            self._emit_log(_tr(self._lang, f"[LOG] Smazán soubor historie: {self._log_path}\n", f"[LOG] Deleted history file: {self._log_path}\n"), "warn")
-            return {"ok": True, "message": _tr(self._lang, "Historie obnovy byla smazána.", "Refresh history deleted.")}
-        except OSError as e:
-            return {"ok": False, "error": str(e)}
+            if not os.path.exists(self._log_path):
+                return {"ok": True, "message": _tr(self._lang, "Žádný .jsonl log neexistuje.", "No .jsonl log file exists.")}
+            try:
+                os.remove(self._log_path)
+            except OSError as e:
+                return {"ok": False, "error": str(e)}
+        self._emit_log(_tr(self._lang, f"[LOG] Smazán soubor historie: {self._log_path}\n", f"[LOG] Deleted history file: {self._log_path}\n"), "warn")
+        return {"ok": True, "message": _tr(self._lang, "Historie obnovy byla smazána.", "Refresh history deleted.")}
 
     def export_csv(self) -> Dict[str, Any]:
         with self._csv_lock:
@@ -4098,7 +4624,7 @@ class RefreshBackendAPI:
             return {"ok": False, "error": str(e)}
 
     def save_png_data(self, data_url: str) -> Dict[str, Any]:
-        if not isinstance(data_url, str) or not data_url.startswith("data:image/png;base64,"):
+        if not isinstance(data_url, str) or len(data_url) > 50 * 1024 * 1024 or not data_url.startswith("data:image/png;base64,"):
             return {"ok": False, "error": _tr(self._lang, "Neplatná data obrázku.", "Invalid image data.")}
         try:
             png_bytes = base64.b64decode(data_url.split(",", 1)[1], validate=True)
@@ -4134,15 +4660,36 @@ class RefreshBackendAPI:
     def _worker_trim(self, drive: str) -> None:
         self._emit_log("\n" + "=" * 86 + "\n", "header")
         lang = self._lang
-        self._emit_log(_tr(lang, f"Spouštím TRIM: defrag {drive} /L /U /V\n", f"Running TRIM: defrag {drive} /L /U /V\n"), "header")
+        final_txt = ""
+        rc: Optional[int] = None
+        proc: Optional[subprocess.Popen] = None
+        if self._stop_event.is_set() or self._closing:
+            with self._lock:
+                self._running = False
+                self._job_kind = ""
+                self._status = _tr(lang, "TRIM přerušen.", "TRIM cancelled.")
+            self._release_active_disk_mutex()
+            return
+        sys_root = os.environ.get("SystemRoot", "C:\\Windows")
+        defrag_exe = os.path.join(sys_root, "Sysnative", "defrag.exe")
+        if not os.path.exists(defrag_exe):
+            defrag_exe = os.path.join(sys_root, "System32", "defrag.exe")
+        if not os.path.exists(defrag_exe):
+            defrag_exe = shutil.which("defrag") or "defrag"
+        self._emit_log(_tr(lang, f"Spouštím TRIM: {defrag_exe} {drive} /L /U /V\n", f"Running TRIM: {defrag_exe} {drive} /L /U /V\n"), "header")
         set_prevent_sleep(True)
         try:
-            oem_cp_num = kernel32.GetOEMCP()
+            oem_cp_num = kernel32.GetOEMCP() if kernel32 is not None else 65001
             oem_cp = "utf-8" if oem_cp_num == 65001 else f"cp{oem_cp_num}"
+            try:
+                codecs.lookup(oem_cp)
+            except LookupError:
+                oem_cp = "utf-8"
             proc = subprocess.Popen(
-                ["defrag", drive, "/L", "/U", "/V"],
+                [defrag_exe, drive, "/L", "/U", "/V"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
                 creationflags=CREATE_NO_WINDOW,
             )
             with self._trim_lock:
@@ -4167,6 +4714,21 @@ class RefreshBackendAPI:
             self._emit_log(_tr(lang, f"[TRIM CHYBA] {e}\n", f"[TRIM ERROR] {e}\n"), "err")
             final_txt = _tr(lang, f"Chyba TRIM: {e}", f"TRIM error: {e}")
         finally:
+            if proc is not None:
+                try:
+                    if proc.poll() is None:
+                        proc.terminate()
+                        proc.wait(timeout=2.0)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                try:
+                    if proc.stdout is not None:
+                        proc.stdout.close()
+                except Exception:
+                    pass
             with self._trim_lock:
                 self._active_trim_proc = None
             set_prevent_sleep(False)
@@ -4337,6 +4899,8 @@ class RefreshBackendAPI:
                 self._progress["cur_file_pct"] = None
                 self._progress["cur_phase"] = _tr(lang, "Chlazení", "Cooling")
             set_status(_tr(lang, f"Chlazení SSD ({temp_c} °C → ≤ {thermal_resume_c} °C)...", f"Cooling SSD ({temp_c} °C → ≤ {thermal_resume_c} °C)..."), cur_file, stats)
+            cool_deadline = time.perf_counter() + 900.0
+            none_streak = 0
             try:
                 while True:
                     for _ in range(int(THERMAL_POLL_SLEEP_S * 5)):
@@ -4344,15 +4908,27 @@ class RefreshBackendAPI:
                         time.sleep(0.2)
                     tel2 = query_drive_telemetry(target_drive_letter + "\\")
                     t2 = tel2.get("temp_c")
-                    if t2 is None or t2 <= thermal_resume_c:
+                    if t2 is None:
+                        none_streak += 1
+                        if none_streak < 3:
+                            continue
+                        emit(_tr(lang, "[TEPELNÁ POJISTKA] Senzor teploty nedostupný (3× po sobě) — pokračuji.\n", "[THERMAL GUARD] Temperature sensor unavailable (3× in a row) — resuming.\n"), "warn")
+                        last_thermal_check_t = time.perf_counter()
+                        return
+                    none_streak = 0
+                    if t2 <= thermal_resume_c:
                         emit(
                             _tr(
                                 lang,
-                                f"[TEPELNÁ POJISTKA] SSD vychladlo na {t2 if t2 is not None else '—'} °C — pokračuji.\n",
-                                f"[THERMAL GUARD] SSD cooled to {t2 if t2 is not None else '—'} °C — resuming.\n",
+                                f"[TEPELNÁ POJISTKA] SSD vychladlo na {t2} °C — pokračuji.\n",
+                                f"[THERMAL GUARD] SSD cooled to {t2} °C — resuming.\n",
                             ),
                             "ok",
                         )
+                        last_thermal_check_t = time.perf_counter()
+                        return
+                    if time.perf_counter() >= cool_deadline:
+                        emit(_tr(lang, f"[TEPELNÁ POJISTKA] Vypršel limit chlazení 15 min ({t2} °C) — pokračuji.\n", f"[THERMAL GUARD] 15 min cooldown cap reached ({t2} °C) — resuming.\n"), "warn")
                         last_thermal_check_t = time.perf_counter()
                         return
                     set_status(_tr(lang, f"Chlazení SSD ({t2} °C → ≤ {thermal_resume_c} °C)...", f"Cooling SSD ({t2} °C → ≤ {thermal_resume_c} °C)..."), cur_file, stats)
@@ -4549,7 +5125,16 @@ class RefreshBackendAPI:
                 drive = get_local_drive_letter(target_path)
                 if not drive:
                     raise RuntimeError(_tr(lang, "Metoda NTFS Move vyžaduje lokální oddíl s písmenem jednotky (např. C:\\).", "NTFS Move requires a local volume with a drive letter (e.g. C:\\)."))
-                vol_ctx = VolumeMoveContext(drive, block_size, lang=lang)
+                try:
+                    vol_ctx = VolumeMoveContext(drive, block_size, lang=lang)
+                except (OSError, RuntimeError) as ve:
+                    if method == "hybrid":
+                        emit(_tr(lang, f"[HYBRID -> v6] NTFS Move nedostupný ({ve}) — pokračuji bezpečným v6 přepisem.\n", f"[HYBRID -> v6] NTFS Move unavailable ({ve}) — falling back to safe v6 Replace.\n"), "warn")
+                        method = "replace"
+                        allow_hardlinks = False
+                        vol_ctx = None
+                    else:
+                        raise
                 emit(
                     _tr(
                         lang,
@@ -5478,6 +6063,7 @@ class RefreshBackendAPI:
                                     done_dry_indices.add(item_idx)
                             else:
                                 set_status(_tr(lang, "Přepisuji + SHA-256 (v6)", "Rewriting + SHA-256 (v6)"), clean_path, stats)
+                                written_acc = [0]
                                 try:
                                     after_mb, sha_hex, rec_warn = refresh_single_file_replace(
                                         win_path,
@@ -5490,6 +6076,8 @@ class RefreshBackendAPI:
                                         use_backup_semantics=use_backup_semantics,
                                         progress_cb=apply_file_cb,
                                         lang=lang,
+                                        fs_type=cfg.get("fs_type", "NTFS"),
+                                        written_out=written_acc,
                                     )
                                     stats["refreshed_files"] += 1
                                     stats["replaced_files"] += 1
@@ -5576,7 +6164,15 @@ class RefreshBackendAPI:
                                             ),
                                             "ok",
                                         )
-                                except (OSError, RuntimeError) as e:
+                                except (OSError, RuntimeError, StopRequested) as e:
+                                    if isinstance(e, StopRequested):
+                                        if written_acc[0] > 0:
+                                            stats["refreshed_bytes"] += written_acc[0]
+                                            bytes_since_cooldown += written_acc[0]
+                                        raise
+                                    if written_acc[0] > 0:
+                                        stats["refreshed_bytes"] += written_acc[0]
+                                        bytes_since_cooldown += written_acc[0]
                                     can_fallback = (
                                         method == "hybrid"
                                         and vol_ctx is not None
@@ -5863,13 +6459,18 @@ class RefreshBackendAPI:
                             "count": len(dry_candidates),
                             "total_bytes": sum(int(c.get("size", 0)) for c in dry_candidates),
                         }
-                    else:
+                    elif not stopped_by_user:
                         self._last_dry_candidates = []
                         self._last_dry_meta = None
                     self._save_dry_queue_locked()
                     self._dry_queue_ver += 1
 
-            if launch_auto_trim_drive and not self._closing:
+            do_auto_trim = False
+            if launch_auto_trim_drive:
+                with self._lock:
+                    if not self._closing and not self._stop_event.is_set():
+                        do_auto_trim = True
+            if do_auto_trim:
                 with self._lock:
                     self._stats = dict(stats)
                     self._running = True
@@ -5917,7 +6518,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v9.13</title>
+<title>SSD Gentle Refresh v9.14</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -6012,7 +6613,7 @@ HTML_UI = r"""<!DOCTYPE html>
 
   /* Header */
   .topbar {
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px;
     padding: 5px 12px; border-radius: var(--radius-md);
     background: var(--surface); border: 1px solid var(--border);
     box-shadow: var(--shadow);
@@ -6093,8 +6694,8 @@ HTML_UI = r"""<!DOCTYPE html>
     background: var(--green-soft); color: var(--green); border: 1px solid rgba(52,211,153,0.25);
   }
   .drive-tip {
-    position: fixed; z-index: 9999; pointer-events: none; display: none;
-    min-width: 260px; max-width: 360px; padding: 10px 12px;
+    position: fixed; z-index: 40; pointer-events: none; display: none;
+    min-width: 260px; max-width: min(360px, calc(100vw - 20px)); max-height: calc(100vh - 20px); overflow: auto; padding: 10px 12px;
     border-radius: var(--radius-md); background: var(--surface);
     border: 1px solid var(--border-strong); box-shadow: 0 14px 36px rgba(0,0,0,0.42);
     font-size: 11px; color: var(--text); line-height: 1.38;
@@ -6129,7 +6730,7 @@ HTML_UI = r"""<!DOCTYPE html>
     box-shadow: 0 0 0 1px var(--accent) inset, 0 6px 18px rgba(14,165,233,0.14);
   }
   .drive-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  .drive-letter { font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; min-width: 0; }
+  .drive-letter { font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; overflow: hidden; }
   .drive-tag {
     font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 99px;
     background: var(--accent-soft); color: var(--accent); letter-spacing: 0.02em; white-space: nowrap;
@@ -6515,8 +7116,8 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.13</span></div>
-        <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditovaný Win32 engine v8.6 · ReplaceFileW &amp; NTFS Defrag API · 4Kn / 512e</div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.14</span></div>
+        <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno k verzi v9.14 · ReplaceFileW &amp; NTFS Defrag API · 4Kn / 512e</div>
       </div>
     </div>
     <div class="top-actions">
@@ -6572,8 +7173,8 @@ HTML_UI = r"""<!DOCTYPE html>
         </div>
 
         <div>
-          <div class="sec-title"><span data-i18n="secPresets">Rychlé profily</span><button id="btnSaveProfile" class="mini-link adv-only" onclick="saveCurrentProfile()" data-i18n="btnSaveProf" data-i18n-hint="hintSaveProf" data-hint="">+ Uložit</button></div>
-          <div class="preset-grid">
+          <div class="sec-title adv-only"><span data-i18n="secPresets">Rychlé profily</span><button id="btnSaveProfile" class="mini-link adv-only" onclick="saveCurrentProfile()" data-i18n="btnSaveProf" data-i18n-hint="hintSaveProf" data-hint="">+ Uložit</button></div>
+          <div class="preset-grid adv-only">
             <button class="preset-chip" id="preG5" onclick="applyPreset(3500,8,'replace',false,false,null,null)" data-i18n-hint="hintPreG5" data-hint="">Gen5</button>
             <button class="preset-chip" id="preG4" onclick="applyPreset(2500,8,'replace',false,false,null,null)" data-i18n-hint="hintPreG4" data-hint="">Gen4</button>
             <button class="preset-chip" id="preG3" onclick="applyPreset(1500,8,'replace',false,false,null,null)" data-i18n-hint="hintPreG3" data-hint="">Gen3</button>
@@ -6897,7 +7498,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <script>
 const I18N = {
   cs: {
-    brandSub: "Auditovaný Win32 engine v8.6 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
+    brandSub: "Auditováno k verzi v9.14 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
     checkingRights: "Kontroluji práva...",
     admin: "Správce",
     stdUser: "Standardní uživatel",
@@ -7213,8 +7814,9 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Novinky v9.6–v9.13 WebView</h3>
+        <h3>Novinky v9.6–v9.14 WebView</h3>
         <ul>
+          <li><strong>Kompletní audit stability a kompatibility (v9.14):</strong> detekce souborového systému (<code>NTFS</code>/<code>ReFS</code>/<code>exFAT</code>/<code>FAT32</code>), bezpečné <code>hybrid</code> → <code>replace</code> bez Správce/na ne-NTFS, <code>SetErrorMode</code>, zpřísněné IOCTL sondy řadičů + ATA status a <code>GENERIC_READ|WRITE</code> pro SATA/USB SMART jako Správce, oprava <code>Global\</code> mutex DACL a timeoutu, fallback do <code>%LOCALAPPDATA%</code> při read-only složce, izolovaná WebView2 složka pro více instancí, <code>MessageBoxW</code> při chybějícím WebView2, <code>EnumWindows</code> dle PID, odstranění <code>WRITE_THROUGH</code> bouří na USB, ochrana proti symlink TOCTOU, cloudovým souborům a <code>Infinity</code> smyčce v grafu.</li>
           <li><strong>EZ / Pro režim + vylepšení (v9.13):</strong> přepínač <code>EZ | Pro</code> v horní liště (uložen v <code>config.json</code>), automatický návrh profilu po kliknutí na kartu disku v režimu <code>EZ</code>, instantní stylovaný S.M.A.R.T. tooltip místo pomalého Windows <code>title</code>, skutečný jádrový mutex <code>Global\\SSDGentleRefresh_Disk_&lt;N&gt;</code> (<code>CreateMutexW</code> s fallbackem <code>Local\\</code>) a varování při S.M.A.R.T. problémech před <code>APPLY</code>.</li>
           <li><strong>Oprava vypnutí tepelné pojistky (v9.12):</strong> opraven HTML5 bug v řádku <em>Tepelná pojistka</em> (dva <code>&lt;input&gt;</code> elementy uvnitř jednoho <code>&lt;label&gt;</code> způsobovaly, že kliknutí na přepínač i text vždy přesměrovalo fokus do políčka teploty <code>70</code> místo přepnutí pojistky). Při vypnuté pojistce teď log a status ukazují čistě <code>SLC pauza</code>.</li>
           <li><strong>S.M.A.R.T. zdraví a statistiky (v9.11):</strong> na každé kartě disku je zobrazen barevný štítek zdraví (<code>♥ %</code>) a po najetí myši přehled celkového čtení/zápisu (<code>TB</code>), provozních hodin, zapnutí, nečekaných vypnutí, rezervy a chyb médií (NVMe Log <code>0x02</code> + vybrané SATA/USB atributy).</li>
@@ -7227,7 +7829,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v9.13</h3>
+        <h3>Co na živém C:\\ nepřesune ani v9.14</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -7236,7 +7838,7 @@ const I18N = {
       </div>`,
   },
   en: {
-    brandSub: "Audited Win32 engine v8.6 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
+    brandSub: "Audited as of v9.14 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
     checkingRights: "Checking rights...",
     admin: "Administrator",
     stdUser: "Standard user",
@@ -7552,8 +8154,9 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>New in v9.6–v9.13 WebView</h3>
+        <h3>New in v9.6–v9.14 WebView</h3>
         <ul>
+          <li><strong>Full stability &amp; compatibility audit (v9.14):</strong> filesystem detection (<code>NTFS</code>/<code>ReFS</code>/<code>exFAT</code>/<code>FAT32</code>), safe <code>hybrid</code> → <code>replace</code> fallback without Admin/on non-NTFS, <code>SetErrorMode</code>, stricter controller IOCTL probes + ATA status checks + Admin <code>GENERIC_READ|WRITE</code> for SATA/USB SMART, <code>Global\</code> mutex DACL &amp; timeout fix, read-only install fallback to <code>%LOCALAPPDATA%</code>, per-instance WebView2 folder, <code>MessageBoxW</code> if WebView2 Runtime is missing, PID-scoped <code>EnumWindows</code>, dropped per-chunk <code>WRITE_THROUGH</code> FUA storms, symlink TOCTOU/cloud/ReFS guards, and graph <code>Infinity</code> loop protection.</li>
           <li><strong>EZ / Pro mode &amp; upgrades (v9.13):</strong> top-bar <code>EZ | Pro</code> switcher (persisted in <code>config.json</code>), auto-profile on drive-card click in <code>EZ</code> mode, instant styled S.M.A.R.T. hover popover replacing slow native Windows <code>title</code>, true kernel <code>Global\\SSDGentleRefresh_Disk_&lt;N&gt;</code> mutex (<code>CreateMutexW</code> with <code>Local\\</code> fallback), and S.M.A.R.T. health warnings before <code>APPLY</code>.</li>
           <li><strong>Thermal guard toggle fix (v9.12):</strong> fixed an HTML5 bug on the <em>Thermal guard</em> row (two <code>&lt;input&gt;</code> elements inside one implicit <code>&lt;label&gt;</code> routed clicks on the switch and text to the <code>70</code> °C box instead of toggling the switch). When turned off, status now reads purely <code>SLC pause</code>.</li>
           <li><strong>S.M.A.R.T. health &amp; stats (v9.11):</strong> each drive card shows a color-coded health pill (<code>♥ %</code>) and hovering displays total read/written (<code>TB</code>), power-on hours, power cycles, unsafe shutdowns, spare %, and media errors (NVMe Log <code>0x02</code> + selected SATA/USB attributes).</li>
@@ -7566,7 +8169,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v9.13 cannot move on live C:\\</h3>
+        <h3>What even v9.14 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -7632,7 +8235,7 @@ function numLoc() { return state.lang === "en" ? "en-US" : "cs-CZ"; }
 function $(id) { return document.getElementById(id); }
 
 function escapeHtml(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function shortenPath(p, maxLen = 56) {
@@ -7641,7 +8244,7 @@ function shortenPath(p, maxLen = 56) {
 }
 
 function niceStep(maxVal, targetTicks = 6) {
-  if (maxVal <= 0) return 100;
+  if (!Number.isFinite(maxVal) || maxVal <= 0) return 100;
   const raw = maxVal / Math.max(1, targetTicks);
   const mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const norm = raw / mag;
@@ -7762,6 +8365,7 @@ function showToast(msg, kind = "ok") {
 }
 
 function openModal(title, body, confirmText = null, danger = false) {
+  hideDriveTip();
   if (state.modalResolve) { const prev = state.modalResolve; state.modalResolve = null; prev(false); }
   return new Promise(resolve => {
     state.modalResolve = resolve;
@@ -7776,6 +8380,7 @@ function openModal(title, body, confirmText = null, danger = false) {
 }
 
 function openInputModal(title, body, placeholder = "") {
+  hideDriveTip();
   if (state.modalResolve) { const prev = state.modalResolve; state.modalResolve = null; prev(null); }
   return new Promise(resolve => {
     state.modalResolve = ok => resolve(ok ? $("modalInput").value.trim() : null);
@@ -7946,6 +8551,7 @@ async function persistQueueSelection(sortMode = "keep") {
 }
 
 async function onQueueItemCheck(path, checked) {
+  if (state.running) { renderQueueTable(); return; }
   const it = state.queueItems.find(x => x.path === path);
   if (it) it.enabled = !!checked;
   renderQueueTable();
@@ -8155,6 +8761,7 @@ function setControlsDisabled(disabled) {
     "btnStart", "btnTrim"
   ];
   ids.forEach(id => { const el = $(id); if (el) el.disabled = disabled; });
+  document.querySelectorAll("#queueBody input[type=checkbox]").forEach(cb => { cb.disabled = disabled; });
   $("btnStop").disabled = !disabled;
   $("btnPause").disabled = !disabled;
 }
@@ -8163,11 +8770,11 @@ function renderDrives(drives) {
   state.lastDrives = drives || [];
   const strip = $("drivesStrip");
   if (!drives || !drives.length) {
-    strip.innerHTML = "";
+    strip.innerHTML = `<div style="padding:10px 14px;color:var(--text-dim);font-size:12px;">${escapeHtml(state.lang === "en" ? "No local fixed drives detected." : "Žádné lokální pevné disky nebyly nalezeny.")}</div>`;
     return;
   }
-  const activeVal = $("targetInput").value.trim().toUpperCase();
-  strip.innerHTML = drives.map(d => {
+  const activeVal = normDriveVal($("targetInput").value);
+  strip.innerHTML = drives.map((d, dIdx) => {
     const isAct = normDriveVal(activeVal).startsWith(d.drive.toUpperCase());
     let tempCls = "";
     let tempTxt = "— °C";
@@ -8197,11 +8804,12 @@ function renderDrives(drives) {
       ? `<span class="drive-tag ${d.sector_fmt === "4Kn" ? "fmt4kn" : "fmt512"}">${escapeHtml(d.sector_fmt)}</span>`
       : "";
     const hddTag = d.media_type === "HDD" ? '<span class="drive-tag hdd">HDD</span>' : "";
+    const fsTag = (d.fs_type && d.fs_type.toUpperCase() !== "NTFS") ? `<span class="drive-tag warn">${escapeHtml(d.fs_type)}</span>` : "";
     const healthPct = (d.health_pct !== null && d.health_pct !== undefined)
       ? Math.max(0, Math.min(100, Math.round(Number(d.health_pct))))
       : ((d.pct_used !== null && d.pct_used !== undefined) ? Math.max(0, Math.min(100, 100 - Math.round(Number(d.pct_used)))) : null);
     const hasCrit = !!(d.crit_warning && d.crit_warning !== 0);
-    const hasNvmeErr = !!(d.media_errors && d.media_errors > 0 && d.bus_type === "NVMe");
+    const hasNvmeErr = !!(d.media_errors && d.media_errors > 0);
     const healthWarn = ((healthPct !== null && healthPct <= 10) || hasNvmeErr || hasCrit) ? '<span class="drive-tag warn">⚠</span>' : "";
     let healthPill = "";
     if (healthPct !== null) {
@@ -8212,9 +8820,9 @@ function renderDrives(drives) {
     const alignWarn = d.aligned === false ? `<span class="drive-tag warn" title="${escapeHtml(t("drvAlignWarnTitle"))}">${escapeHtml(t("drvAlignWarn"))}</span>` : "";
 
     return `
-      <div class="drive-card ${isAct ? "active" : ""}" data-drive="${escapeHtml(d.drive)}" data-didx="${drives.indexOf(d)}" onmouseenter="showDriveTip(event,Number(this.dataset.didx))" onmousemove="moveDriveTip(event)" onmouseleave="hideDriveTip()" onclick="selectDrive(this.dataset.drive)">
+      <div class="drive-card ${isAct ? "active" : ""}" tabindex="0" role="button" data-drive="${escapeHtml(d.drive)}" data-didx="${dIdx}" onmouseenter="showDriveTip(event,Number(this.dataset.didx))" onmousemove="moveDriveTip(event)" onmouseleave="hideDriveTip()" onfocus="showDriveTipEl(this,Number(this.dataset.didx))" onblur="hideDriveTip()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectDrive(this.dataset.drive);}" onclick="selectDrive(this.dataset.drive)">
         <div class="drive-top">
-          <div class="drive-letter">${escapeHtml(d.drive)}${d.is_system ? '<span class="drive-tag">OS</span>' : ""}${hddTag}${busTag}${genTag}${fmtTag}${healthWarn}${alignWarn}</div>
+          <div class="drive-letter">${escapeHtml(d.drive)}${d.is_system ? '<span class="drive-tag">OS</span>' : ""}${hddTag}${fsTag}${busTag}${genTag}${fmtTag}${healthWarn}${alignWarn}</div>
           <div class="drive-temp-wrap">
             ${extraSensors ? `<span class="drive-temp-sub">${escapeHtml(extraSensors)}</span>` : ""}
             <span class="drive-temp ${tempCls}">${tempTxt}</span>
@@ -8245,7 +8853,7 @@ function buildDriveTipHtml(d) {
     : ((d.pct_used !== null && d.pct_used !== undefined) ? Math.max(0, Math.min(100, 100 - Math.round(Number(d.pct_used)))) : null);
   const hasCrit = !!(d.crit_warning && d.crit_warning !== 0);
   const hasErr = !!(d.media_errors && d.media_errors > 0);
-  const hCls = (healthPct !== null && (healthPct < 50 || hasCrit)) ? "bad" : ((healthPct !== null && (healthPct < 80 || (hasErr && d.bus_type === "NVMe"))) ? "warn" : "good");
+  const hCls = (healthPct !== null && (healthPct < 50 || hasCrit)) ? "bad" : ((healthPct !== null && (healthPct < 80 || hasErr)) ? "warn" : "good");
   const hBadge = healthPct !== null ? `<span class="drive-health ${hCls}">${healthPct}%</span>` : "";
 
   const devRows = [];
@@ -8308,7 +8916,7 @@ function positionDriveTip(ev) {
   const th = tip.offsetHeight || 220;
   let x = ev.clientX + 14;
   let y = ev.clientY + 16;
-  if (x + tw + pad > window.innerWidth) x = Math.max(pad, window.innerWidth - tw - pad);
+  if (x + tw + pad > window.innerWidth) x = Math.max(pad, ev.clientX - tw - 14);
   if (y + th + pad > window.innerHeight) y = Math.max(pad, ev.clientY - th - 12);
   tip.style.left = x + "px";
   tip.style.top = y + "px";
@@ -8326,6 +8934,12 @@ function showDriveTip(ev, idx) {
 
 function moveDriveTip(ev) {
   positionDriveTip(ev);
+}
+
+function showDriveTipEl(el, idx) {
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  showDriveTip({ clientX: r.left + 40, clientY: r.bottom }, idx);
 }
 
 function hideDriveTip() {
@@ -8361,14 +8975,16 @@ function selectDrive(drive) {
         let prof = "Gen3";
         let thr = 1500;
         if (d.is_system) {
-          prof = "OS C:"; thr = 1000;
-        } else if (d.bus_type === "NVMe") {
-          const gen = d.pcie_cur_gen || d.pcie_max_gen || 0;
+          prof = "OS " + d.drive; thr = 1000;
+        } else if (d.bus_type === "NVMe" || d.bus_type === "NVMe-oF") {
+          const gen = (d.pcie_cur_gen && d.pcie_cur_gen >= 3) ? d.pcie_cur_gen : (d.pcie_max_gen || d.pcie_cur_gen || 0);
           if (gen >= 5) { prof = "Gen5"; thr = 3500; }
           else if (gen === 4) { prof = "Gen4"; thr = 2500; }
           else { prof = "Gen3"; thr = 1500; }
-        } else {
+        } else if (d.bus_type === "SATA" || d.bus_type === "ATA" || d.bus_type === "USB") {
           prof = "SATA"; thr = 250;
+        } else {
+          prof = "Auto"; thr = 1500;
         }
         $("thresholdInput").value = String(thr);
         updateP5();
@@ -8428,9 +9044,15 @@ async function openDiagnostics() {
 }
 
 async function refreshDrives() {
-  if (!state.ready) return;
-  const res = await window.pywebview.api.refresh_telemetry($("targetInput").value);
-  if (res && res.drives) renderDrives(res.drives);
+  if (!state.ready || state.telemetryInFlight || !window.pywebview?.api?.refresh_telemetry) return;
+  state.telemetryInFlight = true;
+  try {
+    const res = await window.pywebview.api.refresh_telemetry($("targetInput").value);
+    if (res && res.drives) renderDrives(res.drives);
+  } catch (_) {
+  } finally {
+    state.telemetryInFlight = false;
+  }
 }
 
 async function browseFolder() {
@@ -8455,7 +9077,7 @@ function syncThermalRowState() {
 
 function scheduleSaveConfig() {
   syncThermalRowState();
-  if (!state.ready || !window.pywebview?.api?.save_config) return;
+  if (!state.ready || state.uiMode === "ez" || !window.pywebview?.api?.save_config) return;
   clearTimeout(state.saveCfgTimer);
   state.saveCfgTimer = setTimeout(() => {
     window.pywebview.api.save_config(collectConfig(true));
@@ -8612,10 +9234,14 @@ async function onStartClick() {
     let modalBody = "";
     let btnText = t("applyBtn");
     const effTarget = (cfg.use_dry_queue && state.dryQueue?.target) ? state.dryQueue.target : cfg.target;
-    const drvInfo = (state.lastDrives || []).find(d => effTarget.toUpperCase().startsWith(String(d.drive || "").toUpperCase()));
+    const normEff = normDriveVal(effTarget);
+    const drvInfo = (state.lastDrives || []).find(d => d.drive && normEff.startsWith(String(d.drive).toUpperCase()));
     const devWarns = [];
     if (drvInfo && drvInfo.media_type === "HDD") devWarns.push(t("hddWarn", { d: drvInfo.drive }));
     if (drvInfo && drvInfo.bus_type === "USB") devWarns.push(t("usbWarn", { d: drvInfo.drive }));
+    if (drvInfo && drvInfo.fs_type && drvInfo.fs_type.toUpperCase() !== "NTFS") {
+      devWarns.push(state.lang === "en" ? `Filesystem note: ${drvInfo.drive} uses ${drvInfo.fs_type} (NTFS Move/TRIM disabled; safe v6 Replace only).` : `Poznámka k FS: ${drvInfo.drive} používá ${drvInfo.fs_type} (NTFS Move/TRIM nedostupné; jen bezpečný v6 Replace).`);
+    }
     if (drvInfo) {
       const hPct = (drvInfo.health_pct !== null && drvInfo.health_pct !== undefined)
         ? Number(drvInfo.health_pct)
@@ -8682,6 +9308,11 @@ async function onStartClick() {
   }
   state.running = true;
   state.paused = false;
+  clearTimeout(state.saveCfgTimer);
+  state.zoom = null;
+  state.dragZoom = null;
+  state.renderedPts = [];
+  if ($("chartTip")) $("chartTip").style.display = "none";
   state.graphVer = -1;
   state.points = [];
   setControlsDisabled(true);
@@ -8722,6 +9353,7 @@ async function runTrim() {
 }
 
 function switchTab(name) {
+  hideDriveTip();
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
   document.querySelectorAll(".tab-body").forEach(t => t.classList.toggle("active", t.id === "tab-" + name));
   if (name === "graph") {
@@ -8754,15 +9386,16 @@ function appendLogs(entries) {
   for (const e of entries) {
     state.logs.push(e);
     if (logMatchesFilter(e.l)) {
+      const safeLvl = ["header","ok","move","cold","jitter","warn","err","info"].includes(e.l) ? e.l : "info";
       const div = document.createElement("div");
-      div.className = "log-line log-" + (e.l || "info");
-      div.textContent = e.t.replace(/\n$/, "");
+      div.className = "log-line log-" + safeLvl;
+      div.textContent = String(e.t ?? "").replace(/\n$/, "");
       frag.appendChild(div);
     }
   }
-  if (state.logs.length > 5000) {
-    state.logs.splice(0, state.logs.length - 5000);
-    rebuildConsole();
+  if (state.logs.length > 5500) {
+    state.logs.splice(0, state.logs.length - 4500);
+    if ($("tab-console").classList.contains("active")) rebuildConsole();
     return;
   }
   box.appendChild(frag);
@@ -8776,9 +9409,10 @@ function rebuildConsole() {
   const frag = document.createDocumentFragment();
   for (const e of state.logs) {
     if (logMatchesFilter(e.l)) {
+      const safeLvl = ["header","ok","move","cold","jitter","warn","err","info"].includes(e.l) ? e.l : "info";
       const div = document.createElement("div");
-      div.className = "log-line log-" + (e.l || "info");
-      div.textContent = e.t.replace(/\n$/, "");
+      div.className = "log-line log-" + safeLvl;
+      div.textContent = String(e.t ?? "").replace(/\n$/, "");
       frag.appendChild(div);
     }
   }
@@ -8904,11 +9538,16 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
 
   const ys = [];
   for (const p of pts) {
-    if (showAvg && p.avg !== null && p.avg !== undefined) ys.push(p.avg);
-    if (showP5 && p.p5 !== null && p.p5 !== undefined) ys.push(p.p5);
-    if (showAfter && p.after_avg !== null && p.after_avg !== undefined) ys.push(p.after_avg);
+    if (showAvg && Number.isFinite(p.avg)) ys.push(p.avg);
+    if (showP5 && Number.isFinite(p.p5)) ys.push(p.p5);
+    if (showAfter && Number.isFinite(p.after_avg)) ys.push(p.after_avg);
   }
-  if (showThresh && state.threshold > 0) ys.push(state.threshold * 1.15);
+  if (state.compareData?.points) {
+    for (const bp of state.compareData.points) {
+      if (Number.isFinite(bp.avg)) ys.push(bp.avg);
+    }
+  }
+  if (showThresh && Number.isFinite(state.threshold) && state.threshold > 0) ys.push(state.threshold * 1.15);
   const rawMaxY = ys.length ? Math.max(...ys) : 1000;
   const yStep = niceStep(rawMaxY * 1.08, 5);
   const yMax = Math.max(yStep, Math.ceil((rawMaxY * 1.06) / yStep) * yStep);
@@ -8934,7 +9573,8 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   ctx.font = '11px "Cascadia Code", Consolas, monospace';
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
-  for (let yv = 0; yv <= yMax + 1e-6; yv += yStep) {
+  let yTicks = 0;
+  for (let yv = 0; yv <= yMax + 1e-6 && yTicks++ < 60; yv += yStep) {
     const py = mapY(yv);
     ctx.strokeStyle = pal.grid;
     ctx.beginPath(); ctx.moveTo(x0, py); ctx.lineTo(x1, py); ctx.stroke();
@@ -8947,13 +9587,14 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
 
   // Grid X
   const xStep = niceStep(xSpan, 7);
-  const xDec = useGib ? (xStep < 0.1 ? 2 : (xStep < 1 ? 1 : 0)) : 0;
+  const xDec = xStep < 0.1 ? 2 : (xStep < 1 ? 1 : 0);
   let xv = Math.ceil(xMin / xStep) * xStep;
   if (xv > xMax) xv = xMin;
   ctx.font = '11px "Cascadia Code", Consolas, monospace';
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  for (; xv <= xMax + 1e-9; xv += xStep) {
+  let xTicks = 0;
+  for (; xv <= xMax + 1e-9 && xTicks++ < 60; xv += xStep) {
     const px = mapX(xv);
     ctx.strokeStyle = pal.grid;
     ctx.beginPath(); ctx.moveTo(px, y0); ctx.lineTo(px, y1); ctx.stroke();
@@ -9137,7 +9778,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v9.13 WebView  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.14 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -9485,8 +10126,12 @@ async function pollLoop() {
       }
       state.prevJobKind = data.job_kind || "";
     }
-  } catch (_) {}
-  state.pollTimer = setTimeout(pollLoop, state.running ? 160 : 450);
+    state.pollErrCount = 0;
+  } catch (_) {
+    state.pollErrCount = (state.pollErrCount || 0) + 1;
+  }
+  const errBackoff = state.pollErrCount ? Math.min(3000, 450 * Math.pow(1.5, Math.min(state.pollErrCount, 5))) : 0;
+  state.pollTimer = setTimeout(pollLoop, errBackoff || (state.running ? 160 : 450));
 }
 
 async function initApp() {
@@ -9503,7 +10148,13 @@ async function initApp() {
     if (savedLang === "en" || savedLang === "cs") state.lang = savedLang;
   } catch (_) {}
 
-  const info = await window.pywebview.api.get_init_info();
+  let info = null;
+  try {
+    info = await window.pywebview.api.get_init_info();
+  } catch (e) {
+    showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
+    info = { version: "9.14 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+  }
   state.lastInitInfo = info;
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
   if (info.theme === "light" || info.theme === "dark") applyTheme(info.theme, false);
@@ -9538,7 +10189,8 @@ async function initApp() {
 
 $("modalBg").addEventListener("click", ev => { if (ev.target === $("modalBg")) closeModal(false); });
 $("modalInput").addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); closeModal(true); } });
-document.addEventListener("keydown", ev => { if (ev.key === "Escape" && $("modalBg").classList.contains("open")) closeModal(false); });
+document.addEventListener("keydown", ev => { hideDriveTip(); if (ev.key === "Escape" && $("modalBg").classList.contains("open")) closeModal(false); });
+if (window.pywebview && window.pywebview.api) initApp();
 window.addEventListener("pywebviewready", initApp);
 </script>
 </body>
@@ -9551,9 +10203,27 @@ def main() -> None:
         print("Tento program je určen výhradně pro Windows. / This program runs on Windows only.")
         sys.exit(1)
 
-    wv2_dir = os.path.join(tempfile.gettempdir(), "SSDGentleRefresh_WebView2_v913")
-    os.makedirs(wv2_dir, exist_ok=True)
-    os.environ["WEBVIEW2_USER_DATA_FOLDER"] = wv2_dir
+    try:
+        kernel32.SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX)
+    except Exception:
+        pass
+
+    wv2_dir = ""
+    for _base in (tempfile.gettempdir(), os.environ.get("LOCALAPPDATA") or ""):
+        if not _base:
+            continue
+        try:
+            cand = os.path.join(_base, "SSDGentleRefresh_WebView2_v914", f"pid_{os.getpid()}")
+            os.makedirs(cand, exist_ok=True)
+            wv2_dir = cand
+            break
+        except OSError:
+            continue
+    if not wv2_dir:
+        try:
+            wv2_dir = tempfile.mkdtemp(prefix="SSDGentleRefresh_wv2_")
+        except OSError:
+            wv2_dir = ""
 
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
@@ -9561,7 +10231,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.13")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.14")
     except Exception:
         pass
 
@@ -9575,14 +10245,26 @@ def main() -> None:
     win_title = api._compute_window_title()
     api._win_title = win_title
 
+    win_w, win_h = 1280, 860
+    if user32 is not None:
+        try:
+            wa = (ctypes.c_long * 4)()
+            if user32.SystemParametersInfoW(0x0030, 0, wa, 0):  # SPI_GETWORKAREA
+                avail_w = max(800, int(wa[2] - wa[0]))
+                avail_h = max(600, int(wa[3] - wa[1]))
+                win_w = min(win_w, max(1020, avail_w - 24))
+                win_h = min(win_h, max(640, avail_h - 24))
+        except Exception:
+            pass
+    start_bg = "#f3f6fb" if api._theme == "light" else "#0c111b"
     window = webview.create_window(
         win_title,
         html=HTML_UI,
         js_api=api,
-        width=1280,
-        height=860,
-        min_size=(1020, 680),
-        background_color="#0c111b",
+        width=win_w,
+        height=win_h,
+        min_size=(min(1020, win_w), min(640, win_h)),
+        background_color=start_bg,
     )
     api._window = window
 
@@ -9595,15 +10277,41 @@ def main() -> None:
         pass
 
     threading.Thread(
-        target=apply_win11_frame_theme, args=(win_title, "dark", True), daemon=True
+        target=apply_win11_frame_theme, args=(win_title, api._theme, True), daemon=True
     ).start()
 
     try:
-        webview.start(gui="edgechromium", storage_path=wv2_dir, private_mode=False)
+        if wv2_dir:
+            webview.start(gui="edgechromium", storage_path=wv2_dir, private_mode=False)
+        else:
+            webview.start(gui="edgechromium")
     except TypeError:
-        webview.start(gui="edgechromium")
+        try:
+            if wv2_dir:
+                os.environ["WEBVIEW2_USER_DATA_FOLDER"] = wv2_dir
+            webview.start(gui="edgechromium")
+        except Exception as e2:
+            if user32 is not None:
+                user32.MessageBoxW(
+                    None,
+                    f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
+                    "SSD Gentle Refresh v9.14",
+                    0x10,
+                )
+            sys.exit(1)
+    except Exception as e:
+        if user32 is not None:
+            user32.MessageBoxW(
+                None,
+                f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
+                "SSD Gentle Refresh v9.14",
+                0x10,
+            )
+        sys.exit(1)
     finally:
         api._shutdown_graceful(timeout_s=4.0)
+        if wv2_dir and os.path.isdir(wv2_dir):
+            shutil.rmtree(wv2_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -1,14 +1,14 @@
 ================================================================================
-SSD GENTLE REFRESH v9.13 WEBVIEW (ENGLISH)
-Complete Technical Specification, User Guide & Full Changelog (v6.0–v9.13)
+SSD GENTLE REFRESH v9.14 WEBVIEW (ENGLISH)
+Complete Technical Specification, User Guide & Full Changelog (v6.0–v9.14)
 Selective Cold-Data Refresh for NVMe SSDs on Windows 10/11 (4Kn / 512e / 512n)
 ================================================================================
 
 This document consolidates every historical specification from prior readmes in
-C:\Tools (v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12) and
-documents the exact implementation of the bilingual v9.13 WebView release
+C:\Tools (v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12, v9.13) and
+documents the exact implementation of the bilingual v9.14 WebView release
 (CS / EN). The Czech version of this document is saved as
-`readme_pro_ssd_gentle_refresh_v9_13_cs.txt`.
+`readme_pro_ssd_gentle_refresh_v9_14_cs.txt`.
 
 Archive note:
 - Versions v6.0, v7.0, and v8.4 have no standalone readme in C:\Tools; their
@@ -21,8 +21,8 @@ Archive note:
 1. ABOUT & HOW IT WORKS
 ================================================================================
 SSD Gentle Refresh is a standalone Windows utility featuring a modern 100%
-offline GUI (Edge WebView2 via pywebview) layered over the audited Win32/NTFS
-engine from v8.6. It detects and selectively refreshes "cold" (slowed) files on
+offline GUI (Edge WebView2 via pywebview) layered over the Win32/NTFS engine
+audited as of v9.14 (building on the v8.6 core). It detects and selectively refreshes "cold" (slowed) files on
 SSDs.
 
 Over time, electrical charge inside rarely rewritten NAND flash cells drifts
@@ -346,7 +346,7 @@ Built-in profiles (3×2 grid):
 - Ignore history (.jsonl)
 
 Recommended workflow:
-1. For `C:\` and `TRIM`, run `SSDGentleRefresh_v9.13.exe` as Administrator.
+1. For `C:\` and `TRIM`, run `SSDGentleRefresh_v9.14.exe` as Administrator.
 2. Switch language (**`CS | EN`**) or theme in the top-right bar anytime.
 3. Pick a drive (or `Browse`), preset, or `Auto` threshold probe.
 4. Run **`DRY-RUN (read)`**, optionally filter/sort/uncheck items in the
@@ -357,7 +357,7 @@ Recommended workflow:
 
 
 ================================================================================
-4. WHAT EVEN v9.13 CANNOT MOVE ON LIVE C:\
+4. WHAT EVEN v9.14 CANNOT MOVE ON LIVE C:\
 ================================================================================
 - `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, NTFS metadata (`$MFT`,
   `$Boot`, `$LogFile`), Volume Shadow Copies (VSS),
@@ -367,10 +367,59 @@ Recommended workflow:
 
 
 ================================================================================
-5. COMPLETE CHANGELOG (ALL VERSIONS v6.0 – v9.13 WEBVIEW)
+5. COMPLETE CHANGELOG (ALL VERSIONS v6.0 – v9.14 WEBVIEW)
 ================================================================================
 
-v9.13 WebView (current — EZ / Pro mode, instant S.M.A.R.T. tooltip,
+v9.14 WebView (current — 2026-12-20, full 4-agent public-release audit)
+--------------------------------------------------------------------------------
+- In-app audit subtitle updated to "Audited as of v9.14" / "Auditováno k verzi v9.14".
+- Controllers & Telemetry: resolve_volume_info() (mount points, subst, Volume GUID,
+  fs_type, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS for Storage Spaces / spanned volumes),
+  SetErrorMode, empty removable slot skipping, sibling partition telemetry dedup, strict
+  bus-scoped IOCTL probing (NVMe Log 0x02/Identify on NVMe/NVMe-oF only, ATA on
+  SATA/ATA only, SAT-16 on fixed USB/SAS bridges only), Admin RW pass-through handles
+  for SATA/USB SMART, ATA error status & all-0x00/all-0xFF rejection, Attr 231 strict
+  SSD check, NVMe Log 0x02 descriptor checks (p_type==3, p_dtype==2, p_len bounds),
+  fixed double 273 K subtraction (allow_kelvin=False), 0–115 °C range, hardened WMI
+  PowerShell fallback (-NonInteractive, DEVNULL, 6 s timeout), and SetupAPI / CfgMgr32
+  DEVPROP_TYPE_UINT32 + bounds + per-device try/except guards.
+- Concurrency & Locking: Global\SSDGentleRefresh_Disk_<N> least-privilege DACL (SY/BA
+  full, AU SYNCHRONIZE|READ_CONTROL|MUTEX_MODIFY_STATE) + OpenMutexW fallback before
+  Local\, clean timeout cancellation (no leaked thread/mutex), and _MultiDiskMutexToken
+  rollback for multi-disk spanned volumes.
+- Engine & Data Integrity: FILE_ATTRIBUTE_INTEGRITY_STREAM (ReFS) in
+  UNSUPPORTED_ATTR_MASK, skipped SetEndOfFile pre-alloc on exFAT/FAT32, dropped
+  per-chunk FILE_FLAG_WRITE_THROUGH on .tmp (eliminates USB/DRAM-less FUA storms;
+  FlushFileBuffers + SHA-256 retained), _win32_path_state() preventing AV/access errors
+  from triggering os.replace fallback after ReplaceFileW, FILE_FLAG_OPEN_REPARSE_POINT,
+  live attribute re-check, symlink/hardlink .tmp guard, SeRestorePrivilege /
+  SeSecurityPrivilege best-effort, ERROR_HANDLE_DISK_FULL, UTF-16 tmp name length check,
+  ERROR_HANDLE_EOF, MIN_P5_BLOCK_BYTES scaling for < 4 MiB blocks, confirm_slow_zone
+  shrink guard, AlignedBuffer bounds + __del__, expanded cloud detection (Dropbox,
+  Google Drive, iCloud, Nextcloud, CLOUD_FILE_MASK), load_done_log BOM/finite/normpath,
+  and fsync + .tmp cleanup in _atomic_write_json.
+- Backend API & Portability: read-only install dir fallback to
+  %LOCALAPPDATA%\SSDGentleRefresh, _starting race guard on start_job/run_trim,
+  graceful hybrid -> v6 Replace fallback (non-Admin/UNC/non-NTFS/VolumeMoveContext
+  error), run_trim rejects non-NTFS/UNC + Sysnative/System32 defrag.exe with safe OEMCP
+  and proc cleanup, thermal guard requires 3 consecutive None readings + 15 min cap,
+  atomic toggle_pause & delete_history, bounded deque get_history, cached
+  _queue_persisted, DRY-RUN early-stop queue preservation, reveal_in_explorer isdir
+  guard, surrogate-safe clipboard, reserved profile-name guard, 50 MiB PNG cap, and
+  idempotent _shutdown_graceful.
+- UI, Startup & Security: per-PID WebView2 user-data folder + finally cleanup +
+  MessageBoxW when WebView2 Runtime is missing, PID-scoped EnumWindows replacing
+  FindWindowW (incl. language switch), Win10/11 DWM build guards, theme-matched bg,
+  SPI_GETWORKAREA window clamp, graph Infinity/NaN loop guards, EZ hides .preset-grid
+  without overwriting Pro config, ASPM-idle NVMe auto-profile fix, unified
+  media_errors > 0 badge + non-NTFS badge & warning, driveTip below modals / hidden on
+  Escape, tab & modal / keyboard accessible, 0-drive empty state, escapeHtml single
+  quote, console level allowlist + hysteresis, pollLoop error backoff, and queue
+  checkbox lock sync.
+- Unchanged invariants: P5 = 0.6 × threshold, 10 s SLC cooldown every 32 GiB,
+  PyInstaller build without --uac-admin.
+
+v9.13 WebView (EZ / Pro mode, instant S.M.A.R.T. tooltip,
 kernel Global\ mutex, EZ auto-profile & S.M.A.R.T. APPLY warnings)
   - Top-bar **`EZ | Pro`** switcher (beside `CS | EN`, persisted in
     `ssd_gentle_refresh_config.json` as `"ui_mode": "ez" | "advanced"`):
@@ -655,11 +704,11 @@ Recommended `.exe` build command:
 
   pyinstaller --onefile --console --hide-console hide-early --clean ^
     --icon=ssd_felcar.ico --add-data "ssd_felcar.ico;." ^
-    --name SSDGentleRefresh_v9.13 ssd_gentle_refresh_v9.13_webview.py
+    --name SSDGentleRefresh_v9.14 ssd_gentle_refresh_v9.14_webview.py
 
-Files in v9.13 WebView:
-- `SSDGentleRefresh_v9.13.exe`
-- `ssd_gentle_refresh_v9.13_webview.py`
+Files in v9.14 WebView:
+- `SSDGentleRefresh_v9.14.exe`
+- `ssd_gentle_refresh_v9.14_webview.py`
 - `readme_pro_ssd_gentle_refresh_v9_13_cs.txt` (Czech)
 - `readme_for_ssd_gentle_refresh_v9_13_en.txt` (English)
 - runtime sidecars: `ssd_gentle_refresh_log.jsonl`,
