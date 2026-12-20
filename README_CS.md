@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-9.18_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-9.19_WebView-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-100%25_offline-10b981" />
@@ -30,9 +30,13 @@
 
 ## Screenshoty
 
-| Režim Pro (`EN`, graf měření) | Instantní S.M.A.R.T. tooltip | Režim EZ (`CS`, tmavý motiv) |
+| Režim Pro (`EN`, graf měření) | Záložka Heatmapa (`CS`) | Nastavení SSD Lab (`CS`) |
 | :---: | :---: | :---: |
-| ![Pro Mode Screenshot](assets/screenshot_en_pro.png) | ![SMART Popover Screenshot](assets/screenshot_smart_popover.png) | ![EZ Mode Screenshot](assets/screenshot_cs_ez.png) |
+| ![Pro Mode Screenshot](assets/screenshot_en_pro.png) | ![Heatmap Screenshot](assets/screenshot_heatmap.png) | ![SSD Lab Settings](assets/screenshot_ssdlab_settings.png) |
+
+| Instantní S.M.A.R.T. tooltip | Historie a SMART (`EN`) | Režim EZ (`CS`, tmavý motiv) |
+| :---: | :---: | :---: |
+| ![SMART Popover Screenshot](assets/screenshot_smart_popover.png) | ![SSD Lab History](assets/screenshot_ssdlab_history.png) | ![EZ Mode Screenshot](assets/screenshot_cs_ez.png) |
 
 ---
 
@@ -48,8 +52,17 @@ U dlouho nepřepisovaných dat na NAND flash pamětech se jako běžná příči
 
 ---
 
-## Hlavní funkce (v9.18 WebView)
+## Hlavní funkce (v9.19 WebView)
 
+- **SSD Lab + samostatná záložka Heatmapa (v9.19)** — kompletní přehled s obrázky najdeš v [`CHANGELOG.md`](CHANGELOG.md):
+  - **Adaptivní práh rychlosti** (5 velikostních tříd, automatická kalibrace jako 50 % 75. percentilu po 5 platných vzorcích) a **skóre zpomalení 0–100** (AVG, P5, nejhorší blok, podíl pomalých bloků, historie, opakování, vytížení, teplota).
+  - **Selective Block Refresh *(experimentální)*** — přesun pouze opakovaně pomalých rozsahů clusterů přes `NTFS Move` (s kontrolou SHA-256 celého souboru).
+  - **Heatmapa 512 oblastí NTFS** (přesunuta hned vedle *Grafu měření*!) — barevná mapa logických clusterů, legenda, filtrování podle oblasti i cesty (`Enter`), vývoj měření souboru a export standalone `HTML` reportu.
+  - **SQLite databáze historie** (`sgr20.sqlite`) — historie podle disku a souboru, porovnání běhů/SSD, minimální odstup mezi obnovami a detekce nulového zlepšení.
+  - **Odložené ověřování (Delayed Verification)** — kontrola po `24 h`, `7 dnech` a volitelně po restartu (SHA-256 + rychlost).
+  - **Profil System Safe** (přísně jen `NTFS Move`, povinné SHA-256, Anti-jitter, tepelná i SMART kontrola, zákaz fallbacku na `Replace`) + **vlastní výluky** (`*.vhdx`, `*.pst`, složky, masky).
+  - **Hlídání vytížení disku**, **SMART Před / Po / Rozdíl** (zápis programu vs `Host Writes` v GiB, BitLocker), **transakční deník a obnova po přerušení** (`SSD Lab → Obnova`), **limit MB/s**, **nízká I/O priorita**, **pauza na baterii**, **plánovaný DRY-RUN**, **režim Jen diagnostika** a **odhad zápisu a času před APPLY**.
+  - **Ověření cílového souboru po výměně a vyloučení záložních složek**: uzavírá nálezy z auditu v9.18 (`changed_temp`, `retry_changed_temp`, `recovery_before_check`, `short_write`, `partial_scan_child_stat`, `backup_not_scan_target`).
 - **Izolovaná záloha a atomický úklid (v9.18)**:
   - Záloha `ReplaceFileW` se ukládá do exkluzivního podadresáře (`.ssdrefresh.bak.<pid>.<hex8>\backup.ssdrefresh.bak`) vytvořeného přes `os.mkdir` s opakováním při kolizi; metadata (`GetFileInformationByHandle`) i **SHA-256** primárního proudu se ověřují pod `GENERIC_READ | DELETE` + `FILE_SHARE_READ` a mazání probíhá přes `SetFileInformationByHandle(FileDispositionInfo)` na **témž otevřeném handle** před `CloseHandle` (bez okna mezi zavřením a smazáním, bez fallbacku na `os.remove`); kolize při recovery `1176`/`1177` zachová ověřený `.tmp`; bajty zapsané před konfliktem/chybou se do TBW započítají na jednom místě v `finally`; neúplný sken zachová uloženou frontu i při nových nálezech; selhání startu vlákna ručního/auto `TRIM` uvolní zámek i stav běhu.
 - **Kryptografická uzávěrka auditu (v9.17)**:
@@ -85,7 +98,7 @@ U dlouho nepřepisovaných dat na NAND flash pamětech se jako běžná příči
 ## Rychlé spuštění
 
 ### Možnost A — Předkompilované `.exe` (Releases)
-1. Stáhni `SSDGentleRefresh_v9.18.exe` ze sekce [Releases](../../releases).
+1. Stáhni `SSDGentleRefresh_v9.19.exe` ze sekce [Releases](../../releases).
 2. *(Volitelně)* Ověř kontrolní součet SHA-256 podle přiloženého `.sha256` souboru.
 3. Protože `.exe` není digitálně podepsané, může Windows SmartScreen zobrazit *„Systém Windows ochránil váš počítač“*: klikni **Další informace → Přesto spustit**. Podrobnosti najdeš v [`SECURITY.md`](SECURITY.md).
 4. Nejdřív spusť výchozí režim **`DRY-RUN (čtení)`**, teprve potom přepni na **`APPLY`**.
@@ -97,11 +110,11 @@ Požadavky: Windows 10/11 (64-bit) s Edge WebView2 Runtime, Python 3.11+.
 git clone https://github.com/Tarkin94-a11y/ssd-gentle-refresh.git
 cd ssd-gentle-refresh
 pip install -r requirements.txt
-pythonw src\ssd_gentle_refresh_v9.18_webview.py
+pythonw src\ssd_gentle_refresh_v9.19_webview.py
 ```
 
 ### Vlastní sestavení `.exe`
-Spusť `build.bat` (vytvoří `dist\SSDGentleRefresh_v9.18.exe`) nebo použij připravený GitHub Actions workflow v [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
+Spusť `build.bat` (vytvoří `dist\SSDGentleRefresh_v9.19.exe`) nebo použij připravený GitHub Actions workflow v [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
 
 ---
 

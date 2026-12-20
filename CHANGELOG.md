@@ -2,6 +2,133 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v9.19 WebView (2026-12-21)
+
+Major feature release integrating **SSD Lab** (diagnostics, SQLite history, safety profiles, crash recovery, scheduling, experimental selective cluster refresh), moving the **512-region NTFS Heatmap** into a dedicated main tab right next to *Measurement Graph*, and folding in the **post-replace destination verification** and **backup-directory exclusion** hardening from the v9.18 audit.
+
+> **Important notes:**
+> - Internal local data files remain `sgr20.sqlite` and `sgr20.options.json` for seamless compatibility with local pre-release builds.
+> - *Selective Block Refresh* is marked **experimental**.
+> - Observed `ReadFile` throughput cannot by itself prove physical NAND cell drift or physical NAND placement. Always back up important data before running `APPLY`.
+
+### 1. Smarter Degradation Detection
+
+#### Adaptive Speed Threshold *(off by default)*
+Instead of relying solely on one fixed threshold across all file sizes, SSD Gentle Refresh can auto-calibrate per file-size class from the current run on the same volume (up to 200 samples per class). After 5 valid measurements, the class threshold becomes **50 % of the 75th percentile** (`floor(0.75 × (n − 1))`); `P5` remains `0.6 × AVG`.
+
+| File size class | Illustrative reference speed | Example threshold (50 % of P75) |
+| --- | :---: | :---: |
+| `< 16 MiB` | `1,800 MB/s` | `900 MB/s` |
+| `16 – < 64 MiB` | `3,200 MB/s` | `1,600 MB/s` |
+| `64 – < 256 MiB` | `4,800 MB/s` | `2,400 MB/s` |
+| `256 – < 1,024 MiB` | `5,500 MB/s` | `2,750 MB/s` |
+| `≥ 1,024 MiB` | `6,000 MB/s` | `3,000 MB/s` |
+
+*Values above are illustrative; the app computes live thresholds from your own SSD measurements.*
+
+#### Slowdown Score (`0–100`)
+Each measured file receives a composite score (`0–100`) weighting **AVG drop** (`30`), **P5 drop** (`20`), **worst block** (`10`), **slow-block fraction** (`15`), and **regression vs previous run** (`15`), plus `+10` for repeated dips, `−10` under heavy disk load, and `−5` when starting at `≥ 60 °C`.
+
+| Score | Interpretation |
+| --- | --- |
+| `0–19` | No significant slowdown |
+| `20–39` | Mild slowdown |
+| `40–59` | Re-measurement recommended |
+| `60–79` | Refresh candidate |
+| `80–100` | Severe confirmed slowdown |
+
+### 2. Selective Block Refresh *(experimental)*
+For huge files (e.g. a `100 GiB` VM disk or game archive) where only a few zones read slowly, **Selective Block Refresh** merges repeatedly slow confirmed block ranges and moves only the affected NTFS clusters via `FSCTL_MOVE_FILE` — while still verifying file identity and full-file `SHA-256` before moving.
+
+```text
+100 GiB file (conceptual logical clusters)
+[G][G][G][G][G][R][G][G][G][G]
+[G][G][G][G][G][G][G][R][G][G]   G = fast regions
+[G][G][G][G][G][G][G][G][G][G]   R = repeatedly slow regions
+[G][G][R][G][G][G][G][G][G][G]
+```
+
+| Parameter | Full-file method | Selective method |
+| --- | :---: | :---: |
+| File size | `100 GiB` | `100 GiB` |
+| Slow regions | `7.5 GiB` | `7.5 GiB` |
+| Logically moved data | `100 GiB` | `7.5 GiB` |
+| Theoretical move reduction | — | `92.5 %` |
+
+*Note: Requires a completed `DRY-RUN` with identical mode and block size. Unconfirmed ranges skip the file; never silently falls back to full-file rewrite.*
+
+### 3. Dedicated NTFS Heatmap Tab (moved next to Measurement Graph)
+The **512-region NTFS logical cluster heatmap** (`Mapa a soubory`) has been moved out of the `SSD Lab` dialog into a first-class tab right next to **Measurement Graph** (`Graf měření | Heatmapa | Fronta | Výstup operací | Historie (.jsonl) | ? Nápověda`).
+
+- **Legend:** red (`< 60 %` of threshold), amber (`< threshold`), green (`≥ threshold`), grey (no data / unmeasured).
+- Click any region to filter files, search by path (with `Enter` key support), click a file path to inspect historical trend, and export standalone **HTML reports**.
+- Auto-refreshes on live `CS | EN` language switches and after runs complete.
+
+![NTFS Heatmap Tab](assets/screenshot_heatmap.png)
+
+### 4. SQLite Performance History Database (`sgr20.sqlite`)
+Complements CSV and JSONL logs with per-SSD and per-file history (`runs` up to 100, `files` up to 300 per view, `trend` up to 100 measurements per path/volume). Enables long-term slowdown tracking, repeat-refresh cooldown interval (days), zero-gain detection (`⚠`), and cross-SSD comparisons.
+
+### 5. Delayed Verification (`24 h`, `7 days`, optional post-reboot)
+Verifies whether a refresh actually held up after controller SLC/DRAM cache cooled down. Checks volume identity, size, `mtime`, `SHA-256`, and read speed after `24 hours`, `7 days`, and optionally after a reboot (detected when OS boot time shifts by > 2 min). Periodic `DRY-RUN` schedules run only while the app is open and never trigger `APPLY`.
+
+![SSD Lab Schedule & Delayed Verification](assets/screenshot_ssdlab_schedule.png)
+
+### 6. System Safe Profile & Custom Exclusions
+Hardened preset for live OS drives (`C:\`) plus user-editable exclusions (`*.vhdx`, `*.pst`, folder paths, masks):
+
+| Setting | System Safe value |
+| --- | --- |
+| Method | `NTFS Move` only (auto-fallback to `Replace` blocked) |
+| `SHA-256` & `Anti-jitter` | Mandatory |
+| Missing SHA / modified file / SMART failure | Skip / block protected write |
+| `Full Refresh` | Off |
+| `DRY-RUN` before `APPLY` | Mandatory (same mode & block size) |
+| Thermal guard & `OneDrive` skip | Mandatory |
+| `Auto-TRIM` | Separate opt-in toggle (off by default) |
+
+![SSD Lab Settings](assets/screenshot_ssdlab_settings.png)
+
+### 7. Disk Load Guard
+Monitors available `PhysicalDisk` performance counters (queue length `≥ 3`, or active time `≥ 90 %` combined with latency `≥ 15 ms` or writes `> 10 MB/s`). Waits up to `10 s` before skipping to reduce false-positive slow readings from background activity (e.g. Defender scans).
+
+### 8. Extended SMART Diagnostics (Before / After / Delta)
+Displays `SMART` metrics before and after runs alongside the delta, compares **program-written bytes (`GiB`)** against **device `Host Writes` delta (`GiB`)**, reports **BitLocker status** (`manage-bde -status`), and compares runs and SSDs side-by-side.
+
+![SSD Lab History & SMART](assets/screenshot_ssdlab_history.png)
+
+### 9. Transactional Journal & Crash Recovery
+Tracks operation phases in SQLite (`DISCOVERED → SCANNED → ... → FINAL_VERIFIED → COMPLETED`). After an interruption, **`SSD Lab → Recovery`** lets you inspect original/TMP/BAK paths, compare `SHA-256`, jump to `DRY-RUN`, or manually restore separate `.recovered-<id>` copies without ever deleting backups automatically.
+
+![SSD Lab Crash Recovery](assets/screenshot_ssdlab_recovery.png)
+
+### 10. Additional Practical Improvements
+- **Custom exclusions** (folders, extensions, wildcard masks)
+- **Rate limit (`MB/s`)** between blocks (`0` disables)
+- **Low / background I/O priority** for worker threads
+- **Pause on battery** (resumes on AC power)
+- **Scheduled `DRY-RUN`** (never auto-applies)
+- **Standalone HTML report export**
+- **Pre-`APPLY` write & time estimate** (from `DRY-RUN` queue)
+- **Multi-SSD run comparison**
+- **Diagnostics-only mode** (blocks `APPLY`, recovery restore writes, and `TRIM`)
+- **BitLocker volume status**
+- **Zero-gain refresh detection (`⚠`)**
+
+### Stability & Audit Hardening Included in v9.19
+- Post-replace verification of the **destination file** (closes `test_changed_temp` and `test_retry_changed_temp`).
+- `keep_tmp_on_error` set immediately upon `1176`/`1177` before path checks (closes `test_recovery_before_check`).
+- Incomplete-scan tracking for child `is_dir` / `os.lstat` failures (closes `test_partial_scan_child_stat`).
+- Short-write byte accounting before raising `IOError` (closes `test_short_write`).
+- `_inside_refresh_backup()` excludes `.ssdrefresh.bak.<pid>.<hex8>` directories from scanning and queueing (closes `test_backup_not_scan_target`).
+
+### Verification Summary
+- **Static audit:** `dup_top={}`, `api=38/38`, `missing=[]`, `i18n=301/301`, `diff=[]`, `synwarn=0`.
+- **Backend suite:** `57/57 passed` (live read-only `C:\`, `D:\`, `G:\` + isolated NTFS/exFAT `replace E2E` + cross-process `Global\` mutex).
+- **Heatmap & SSD Lab Edge CDP suite:** `13/13 passed`, `0 JS runtime exceptions`.
+- **Astra v9.18 `WindowsIO` regression checks:** all real `WindowsIO` tests pass — including all 6 previously failing `v9.18` scenarios (`test_changed_temp`, `test_retry_changed_temp`, `test_recovery_before_check`, `test_short_write`, `test_backup_not_scan_target`, `test_real_readonly`). *(6 mock-based `Audit` tests from `test_v918.py` differ due to the extra destination-handle read in `test_collision_retry` and mock `os` objects passed into `_inside_refresh_backup`.)*
+- **Local EXE:** `SSDGentleRefresh_v9.19.exe` (`13,917,359 B`, SHA-256 `3698BDE851B8FD76DA40DA06B09DD81D1247C4FACC860C9D1CED2752F93AC47E`, **0 bytecode diffs**, built without `--uac-admin`).
+
 ## v9.18 WebView (2026-12-20)
 Closes all **6 findings** from the extended GPT 6.3 Astra verification of v9.17 (**60/60 updated + new regression tests pass**, including `FILE_SHARE_READ` write-blocking proof, pre-existing backup-dir collision, `SourceModifiedError` TBW accounting, and real read-only file replace). In-app audit subtitle updated to **"Audited as of v9.18"** / **"Auditováno k verzi v9.18"**.
 - **#1 (`1176`/`1177` recovery collision keeps verified `.tmp`):** Added `keep_tmp_on_error` set at entry to recovery (and on missing-original failure after retries); generic `except BaseException:` cleanup never removes the verified copy once recovery is entered.

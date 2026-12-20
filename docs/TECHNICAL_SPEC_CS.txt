@@ -1,14 +1,16 @@
-================================================================================
-SSD GENTLE REFRESH v9.17 WEBVIEW (ČEŠTINA)
-Kompletní technická specifikace, návod k použití a souhrnný changelog (v6.0–v9.17)
+﻿================================================================================
+SSD GENTLE REFRESH v9.19 WEBVIEW (ČEŠTINA)
+Kompletní technická specifikace, návod k použití a souhrnný changelog (v6.0–v9.19)
 Selektivní obnova studených dat na NVMe SSD pro Windows 10/11 (4Kn / 512e / 512n)
 ================================================================================
 
-Tento dokument sjednocuje všechny informace ze starších readme v C:\Tools
-(v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12, v9.13, v9.14, v9.15, v9.16) a doplňuje
-je o přesnou technickou specifikaci aktuální dvojjazyčné verze v9.17 WebView
-(CS / EN) podle reálného kódu. Anglická verze tohoto dokumentu je uložena jako
-`readme_for_ssd_gentle_refresh_v9_17_en.txt`.
+Tento český návod navazuje na README verze 9.19 a popisuje zdrojovou verzi
+9.19 WebView s českým a anglickým rozhraním. Změny oproti 9.19 najdeš
+na začátku oddílu 5. Spuštění a obsah balíčku popisuje oddíl 6.
+
+Před prvním použitím vyzkoušej DRY-RUN ve složce s kopiemi souborů.
+Pokud program oznámí konflikt po výměně, pokračuj podle oddílu 3.
+Plošná obnova živého systémového disku nebyla v této verzi otestována.
 
 Poznámka k archivu readme:
 - Verze v6.0, v7.0 a v8.4 nemají v C:\Tools samostatný readme soubor; jejich
@@ -18,11 +20,67 @@ Poznámka k archivu readme:
 
 
 ================================================================================
+# SSD Gentle Refresh 9.19 WebView
+
+## První spuštění
+
+1. Rozbal ZIP do samostatné místní složky. Windows 10 nebo 11 x64 potřebuje Edge WebView2 Runtime. Pro EXE nepotřebuješ Python. U původní verze ponech její frontu a nastavení.
+2. Vyber složku s kopiemi souborů. V horní liště otevři **SSD Lab → Nastavení**, zapni **Jen diagnostika** a ulož. Volby ukládej před přepnutím záložky.
+3. Nech zapnutou historii a spusť **DRY-RUN**. V záložce **Heatmapa** (hned vedle **Grafu měření**) klikni na barevnou oblast, pak na soubor pro zobrazení vývoje. V **Historii a SMART** zvol běh a tlačítkem **HTML** vytvoř report. Program ukáže cestu k souboru.
+4. Pro obnovu nejdřív ověř nezávislou zálohu. Vypni diagnostiku, vyber ochrany, ulož je a spusť nový DRY-RUN. Projdi frontu. Teprve potom přepni na APPLY a zvol jen frontu. Zkontroluj skutečný cíl, odhad, limit zápisu a Auto-TRIM.
+
+**Pro živé C:\ doporučuji začít diagnostikou.** System Safe zapni samostatně v SSD Lab. Původní předvolba OS C: sama aktivuje jen Hybrid. Ani úspěšný test SHA nebo SMART nevylučuje poruchu, výpadek napájení či problém s právě používaným systémem. Při chybách čtení nebo varování disku má přednost záchrana dat. Plošný zápis na živé C:\ nebyl při auditu vyzkoušen.
+
+## Přepínače a přednost voleb
+
+- **Adaptivní práh** je vypnutý. Třídy jsou pod 16 MiB, 16 až pod 64, 64 až pod 256, 256 až pod 1024 a od 1024 MiB. Do pěti platných měření platí ruční práh. Pak se používá 50 % hodnoty na indexu floor(0,75 × (n − 1)) v seřazených rychlostech dané třídy. Vzorky pocházejí ze stejného svazku a aktuálního běhu, maximálně 200 na třídu. P5 má práh 60 % z AVG. Přesný práh souboru ukazuje mapa. Jedna čára v původním grafu je orientační.
+- **Skóre 0–100** hodnotí propad AVG, P5, nejhorší blok, podíl pomalých bloků a propad proti předchozímu měření stejné cesty a velikosti. Váhy jsou 30, 20, 10, 15 a 15 bodů. Opakování přidá 10, vytížení ubere 10 a počáteční teplota od 60 °C ubere 5. Vyšší skóre řadí soubor výše v mapě. O výběru rozhodují prahy a ověřovací čtení.
+- **System Safe** a **Selective Block Refresh** jsou volitelné. Každý z nich vynutí místní NTFS s písmenem, identifikovaným svazkem a jediným fyzickým diskem, Move, SHA-256, anti-jitter, vynechání OneDrive a tepelnou kontrolu. Vyžadují dokončený DRY-RUN ve stejném režimu a se stejnou velikostí bloku. Vypni Full Refresh. Pro APPLY potřebuješ správce. Při chybějící teplotě nebo nedostatečných údajích o zdraví se chráněný zápis blokuje. Stejně při kritickém varování, chybách média, vyčerpané rezervě, zdraví pod 70 % nebo opotřebení od 100 %. Chráněný Auto-TRIM má vlastní výchozí vypnutou volbu. Hlavní panel může stále ukazovat původní nastavení. Přednost mají uložené volby SSD Lab.
+- **System Safe** navíc vynechává vybrané databáze, virtuální disky, poštovní archivy, části registru, aktualizací a profilů prohlížečů podle názvů a cest. Seznam nemůže rozpoznat všechny aplikace. Zavři programy pracující s cílovými soubory.
+- **Selective Block Refresh je experimentální.** U pomalého souboru se vyberou pomalé bloky, znovu přečtou a sousední rozsahy spojí. Před přesunem se ověří identita, SHA a rychlost. Přesouvají se celé clustery včetně zaokrouhlení krajů. Nepotvrzený rozsah vyřadí soubor. Při neúspěchu se automaticky nepřepisuje celý soubor. I pro malý rozsah se kvůli SHA čte celý soubor. STOP může zanechat částečný přesun.
+- **Jen diagnostika** blokuje APPLY, ruční TRIM a vytvoření obnovené kopie. Aplikace dál zapisuje vlastní konfiguraci, měření, frontu a reporty. Přepínače SSD Lab platí pro celou aplikaci a přetrvají restart.
+- **Výluky** přijímají cestu ke složce, příponu nebo masku, například D:\Archiv, .pst nebo *.vhdx. Odděluj je řádky nebo středníkem. **Odstup** omezuje opakovaný APPLY podle svazku a cesty v historii. Původní JSONL filtr může soubor také přeskočit. Nula vypíná pouze nové omezení.
+- **MB/s** zpomaluje pracovní vlákno mezi bloky. Jde o orientační limit přenosu programu, krátké špičky jsou možné. Nula limit vypne. **Nízká priorita** žádá Windows o režim na pozadí. **Pauza na baterii** je zapnutá a čeká na napájení v kontrolních bodech.
+- **Hlídat vytížení** používá dostupné čítače PhysicalDisk. Čeká při frontě od 3 nebo při aktivitě od 90 % spolu s latencí od 15 ms či zápisem nad 10 MB/s. Po 10 s může soubor přeskočit. Měření zahrnuje i vlastní práci programu. Při nedostupných čítačích se pokračuje bez odkladu.
+
+## Mapa, srovnání a reporty
+
+Mapa má 512 oblastí podle logických clusterů NTFS v době skenu. Barva odpovídá nejpomalejšímu zaznamenanému bloku vůči jeho prahu. Šedá znamená chybějící data. Umístění v NAND ani skutečný přepis konkrétních buněk zjistit nelze. U APPLY z fronty se zobrazují oblasti ze skenu před přesunem. Pro aktuální mapu zopakuj DRY-RUN.
+
+Přehled ukazuje až 100 běhů a 300 odpovídajících souborů. HTML export zahrnuje všechny uložené řádky běhu. Kliknutí na soubor zobrazí až 100 měření téže cesty na svazku. Porovnávej podobné soubory a podmínky. AVG běhu je prostý průměr dostupných hodnot před obnovou. Při přímém APPLY se mohou objevit zvlášť sken i výsledek. Značka ⚠ u změny upozorňuje na nulové nebo záporné zlepšení. U Replace je rychlost po operaci odvozena z ověřovacího čtení kopie.
+
+Před APPLY z fronty se zobrazí orientační zápis a čas podle dvou čtení a jednoho přesunu při nastavené rychlosti nebo mediánu AVG. Odhad nezahrnuje všechny režie, čekání, zaokrouhlení ani dodatečná ověření. Po operaci rozlišuj zápis programu a změnu počítadla zařízení v GiB. SMART zahrnuje ostatní procesy. Chybějící hodnoty jsou označeny pomlčkou. Obecný údaj o zápisech NAND aplikace z NVMe Host Writes neodvozuje. BitLocker zobrazuje dostupný text příkazu manage-bde -status. Prázdný výsledek neurčuje stav šifrování.
+
+## Plánování
+
+V SSD Lab → Plánování zapni odloženou kontrolu pro příští úspěšně ověřené obnovy. Po 24 hodinách a 7 dnech, volitelně také po restartu, se zkontroluje svazek, velikost, čas změny a SHA-256 a změří se rychlost. Restart se odhaduje ze změny času spuštění systému o více než dvě minuty. Ruční spuštění předčasně vyřídí i budoucí kontroly první skupiny stejného cíle, disku a bloku. Změněné nebo nečitelné soubory mohou skončit s varováním.
+
+Periodický DRY-RUN uloží aktuální cíl a parametry. Každé uložení s aktivním plánem posune příští termín. Plánovač kontroluje termíny po spuštění aplikace a přibližně po minutě při volné aplikaci. Zavřenou aplikaci nespustí a počítač neprobudí. Plánovaný sken nezmění ruční frontu a nikdy sám nespustí APPLY. Výsledky hledej v historii.
+
+## Přerušení a konflikt
+
+SQLite (sgr20.sqlite; název zachován pro zpětnou kompatibilitu) eviduje fáze operace. Po přerušení otevři SSD Lab → Obnova. Zkontroluj původní cestu, TMP a BAK, porovnej SHA-256 a uchovej důležité kopie mimo disk. Shoda dvou otisků potvrzuje shodu obsahu, správnou verzi ověř podle vlastní zálohy. Zápis do deníku a operace NTFS nejsou jedna společná transakce.
+
+- Příkaz DRY-RUN předvyplní původní cíl pro nový sken. Zbývající frontu zkontroluj před dalším ručně potvrzeným APPLY. Chráněné režimy po zastaveném běhu mohou vyžadovat nový sken.
+- + TMP nebo + BAK po potvrzení vytvoří soubor s příponou .recovered-<id> vedle originálu a zkontroluje obsah proti zvolené kopii. Původní soubor i záloha zůstanou zachovány. Kopie může být neúplná. Tato funkce nekopíruje všechna metadata a další NTFS proudy. Při chybě se může objevit nedokončený výstup.
+- Uzavření záznamu ho skryje bez smazání souborů. Hledání zbytků v aktuálním cíli je omezené na 50 000 položek a 200 shod. Vynechá reparse a offline položky. Samostatně nalezené soubory neposuzuje jako důvěryhodné.
+- Po úspěšném běžném Replace se uklízí vlastní ověřená pracovní záloha. Po konfliktu vyhledej i podadresář .ssdrefresh.bak.<pid>.<hex8> se souborem backup.ssdrefresh.bak. Při chybách 1176 nebo 1177 může zbýt také .ssdrefresh.tmp.
+
+## Data a soukromí
+
+Vedle původních souborů vznikají sgr20.options.json, sgr20.sqlite a případně jeho soubory -wal a -shm, exporty sgr-report-*.html. Ukládají se v datové složce aplikace, typicky vedle EXE, při nedostupnosti v uživatelském profilu. Historie je výchozím nastavením zapnutá. Vypnutí omezí ukládání podrobných skenů, dřívější záznamy, souhrny, deník, fronta a evidence obnov zůstávají. Databáze nemá automatické promazávání. Pro přenos ji zálohuj po zavření všech instancí. Cesty, SMART, identifikátory a otisky mohou být soukromé. Před sdílením report zkontroluj.
+
+Text „auditováno GPT-6.3 Astra“ je zadaný popisek lišty. Rozsah provedených ověření popisuje AUDIT_920_cs.md. Nejde o nezávislou certifikaci.
+
+
+Následující popis základních funkcí platí bez zapnutých přepínačů SSD Lab.
+U chráněných režimů mají pravidla výše přednost před běžnými profily.
+
 1. O PROGRAMU A PRINCIPU FUNGOVÁNÍ
 ================================================================================
-SSD Gentle Refresh je samostatná Windows utilita s moderním offline grafickým
-rozhraním (Edge WebView2 přes pywebview) s enginem auditovaným k verzi v9.17
-(navazujícím na Win32/NTFS základ v8.6). Hledá a cíleně obnovuje tzv. studené (zpomalené) soubory na SSD.
+SSD Gentle Refresh je nástroj pro Windows s offline rozhraním Edge WebView2
+přes pywebview. Verze 9.19 navazuje na Win32/NTFS základ v8.6. Vyhledává
+soubory se zpomaleným čtením a umožňuje jejich selektivní obnovu.
 
 U dlouho nepřepisovaných dat na NAND flash pamětech se jako běžná hypotéza
 uvádí postupný pokles náboje v buňkách (data retention drift) a vyšší zátěž ECC.
@@ -33,9 +91,9 @@ nelze jednoznačně určit fyzickou příčinu propadu ani umístění dat uvnit
 Na rozdíl od klasických nástrojů, které přepisují celý povrch disku sektor po
 sektoru včetně zdravých dat a volného místa, SSD Gentle Refresh:
   - měří pozorovanou rychlost Win32 ReadFile mimo RAM cache Windows (FILE_FLAG_NO_BUFFERING),
-  - obnovuje jen skutečně zpomalené soubory (šetří TBW),
+  - v režimu měření vybírá soubory podle nastavených prahů,
   - nepřepisuje volné místo a zachovává funkční TRIM / FTL mapování,
-  - zvládá i živý systémový disk C:\ včetně C:\Windows, Program Files a WinSxS.
+  - umožňuje vybrat i živý systémový disk C:\ včetně C:\Windows, Program Files a WinSxS.
 
 Srovnání s ostatními nástroji:
 - DiskFresh:
@@ -45,26 +103,24 @@ Srovnání s ostatními nástroji:
   Placená funkce, přepisuje celý povrch bez selektivity, nelze na živém OS.
 - SpinRite 6.1:
   Běží pod FreeDOSem bez nativního NVMe ovladače a UEFI/Secure Boot.
-- SSD Gentle Refresh v9.18 WebView:
-  Nativní pro Windows 10/11 a NVMe, plně dvojjazyčný (CS / EN), měří reálnou
-  degradaci, šetří TBW, zachovává TRIM, ukládá trvalou interaktivní frontu
+- SSD Gentle Refresh v9.19 WebView:
+  Nástroj pro Windows 10/11 a NVMe s rozhraním CS / EN měří rychlost
+  čtení, umožňuje omezit objem zápisu a ukládá interaktivní frontu
   DRY-RUN -> APPLY bez dvojího skenu, hlídá teplotu NVMe i souběžný přístup na
   fyzický disk, porovnává dva DRY-RUN běhy, nabízí zoom v grafu, vlastní profily,
   návrh prahu (Auto), volitelný Auto-TRIM, zobrazuje živé teploty i formát
-  sektorů (4Kn/512e/512n) a díky NTFS Defrag API zvládne i běžící systémový
-  disk C:\.
+  sektorů (4Kn/512e/512n). Pro přesuny na NTFS používá NTFS Defrag API.
 
 Důležitá poznámka k rychlosti po obnově (SLC / DRAM cache):
 Rychlost zobrazená bezprostředně po přepisu nebo přesunu často částečně těží
 z toho, že čerstvě zapsaná data ještě leží v rychlé SLC nebo DRAM cache řadiče
-SSD. Data jsou přesto reálně přepsána do čerstvých NAND buněk a TRIM uvolní
-staré degradované stránky. Skutečný ustálený stav bez efektu cache si nejlépe
-ověříš dalším DRY-RUN měřením s odstupem (po TRIMu a restartu PC) a funkcí
-Porovnat CSV.
+SSD. O fyzickém umístění dat rozhoduje řadič. Z naměřené rychlosti nelze
+určit stav konkrétních buněk NAND. Pro srovnání spusť další DRY-RUN
+s odstupem a použij funkci Porovnat CSV.
 
 
 ================================================================================
-2. KOMPLETNÍ TECHNICKÁ SPECIFIKACE (v9.18 WEBVIEW)
+2. KOMPLETNÍ TECHNICKÁ SPECIFIKACE (v9.19 WEBVIEW)
 ================================================================================
 
 2.1 Rozhraní, architektura a přepínač jazyků CS / EN (100 % offline)
@@ -95,19 +151,21 @@ Porovnat CSV.
     * `DWMWA_CAPTION_COLOR = 35` (COLORREF `0x001B110C` dark / `0x00FBF6F3` light)
     * `DWMWA_TEXT_COLOR = 36` (COLORREF `0x00F5ECE6` dark / `0x00231914` light)
 - Okno: výchozí `1280×860 px`, minimum `1020×680 px`, DPI-aware
-  (`SetProcessDpiAwareness(1)`), AppUserModelID `SSDGentleRefresh.v9.17`.
-- Data WebView2: `%TEMP%\SSDGentleRefresh_WebView2_v917\pid_<pid>`.
-- 5 záložek (v pořadí zleva doprava):
+  (`SetProcessDpiAwareness(1)`), AppUserModelID `SSDGentleRefresh.v9.19`.
+- Data WebView2: `%TEMP%\SSDGentleRefresh_WebView2_v919\pid_<pid>`.
+- 6 záložek (v pořadí zleva doprava):
     1) Graf měření / Measurement Graph (HiDPI HTML5 Canvas bez matplotlib a bez
        Pillow, zoom kolečkem/tažením, kliknutí -> Průzkumník, baseline CSV)
-    2) Fronta (N) / Queue (N) (interaktivní správa perzistentní fronty
+    2) Heatmapa / Heatmap (přesunuto ze SSD Lab: 512 oblastí NTFS, filtrování
+       podle oblasti i cesty, tabulka souborů s vývojem měření a export HTML)
+    3) Fronta (N) / Queue (N) (interaktivní správa perzistentní fronty
        DRY-RUN -> APPLY: filtrování, řazení, výběr, odstranění nezaškrtnutých,
        kliknutí na cestu -> Průzkumník)
-    3) Výstup operací / Operation Log (barevný log, filtry Vše/Obnoveno/Varování/
+    4) Výstup operací / Operation Log (barevný log, filtry Vše/Obnoveno/Varování/
        Chyby, Auto-scroll, Kopírovat, Vyčistit)
-    4) Historie (.jsonl) / History (.jsonl) (vyhledávání + posledních 400
+    5) Historie (.jsonl) / History (.jsonl) (vyhledávání + posledních 400
        záznamů + Obnovit/Smazat)
-    5) Nápověda / Help
+    6) Nápověda / Help
 - 6 KPI karet: Proskenováno, Cílové / studené, Obnoveno (vč. Move),
   Jitter ušetřeno, Nepřesun. / přeskoč., Chyby.
 
@@ -164,22 +222,24 @@ A) `replace` — v6 Bezpečný přepis (`refresh_single_file_replace`):
       - Vytvoří exkluzivní podadresář `.ssdrefresh.bak.<pid>.<hex8>` přes
         `os.mkdir` (opakuje při kolizi) a jako `lpBackupFileName` předá
         `backup.ssdrefresh.bak` uvnitř něj.
-      - Po výměně se záloha otevře JEDNOU s `GENERIC_READ | DELETE` a
-        `FILE_SHARE_READ` (blokuje souběžný zápis/přejmenování/smazání), přes
-        `GetFileInformationByHandle` se ověří non-reparse, `nNumberOfLinks == 1`,
-        velikost a `mtime_ns`, dále SHA-256 primárního proudu proti `src_digest`
-        a smazání proběhne na TÉMŽ handle přes
-        `SetFileInformationByHandle(FileDispositionInfo)` před `CloseHandle`
-        (nikdy nevolá `os.remove`). Prázdný podadresář se uklidí přes
-        `os.rmdir`. Při neshodě, stavu `unknown` nebo neočekávaném `missing`
-        záloha zůstává na disku a vyvolá se `ReplaceConflictError` (CSV
-        `conflict_post_replace`, `errors += 1`). Poznámka: ověřuje se primární
-        nepojmenovaný `$DATA` proud (nikoli další ADS proudy).
-      - Pro `1176` / `1177` (originál už neexistuje) okamžitě nastaví
-        `keep_tmp_on_error = True` a provede záchranu přes `os.rename`
-        (`MoveFileW`, fail-closed při existenci cíle — nikdy nepřepíše nově
-        vzniklý soubor ani nesmaže ověřený `.tmp`) s hlasitým varováním v logu,
-        CSV (`refreshed_recovered`) i `.jsonl` (`"warning"`).
+      - Po výměně otevře program výsledný soubor pro čtení s FILE_SHARE_READ.
+        Ověří typ souboru, počet odkazů, velikost a SHA-256 hlavního datového
+        proudu proti původnímu obsahu. Jde o další čtení celého souboru.
+        Hodnota after_avg nadále pochází z ověření dočasné kopie v kroku 5.
+      - Výsledný soubor zůstane otevřený bez sdílení zápisu a mazání, zatímco
+        program kontroluje zálohu. U zálohy ověří také čas změny. Teprve po
+        úspěchu obou kontrol označí zálohu ke smazání přes stejný otevřený
+        handle pomocí SetFileInformationByHandle(FileDispositionInfo).
+        Prázdný adresář odstraní přes os.rmdir.
+      - Při neshodě nebo neúspěšném ověření ponechá dostupné kopie a ohlásí
+        ReplaceConflictError. CSV obsahuje stav conflict_post_replace.
+        Pokud nelze ověřenou zálohu smazat, program uvede varování a její
+        cestu. Kontrola SHA-256 nezahrnuje alternativní proudy NTFS (ADS).
+      - Při chybě 1176 nebo 1177 zapne ochranu .tmp ještě před kontrolou
+        původní cesty. Chybí-li cíl a existuje-li kopie, ověří ji před
+        přejmenováním přes os.rename a zkontroluje i výsledek po přejmenování.
+        Při kolizi nepřepíše soubor, který se mezitím objevil. Po úspěšné
+        záchraně najdeš varování v logu, CSV a záznamu .jsonl.
       - Pojistka v `except BaseException`: `.tmp` se maže VÝHRADNĚ tehdy, pokud
         ho vytvořil tento běh (`tmp_created_by_us`), `not keep_tmp_on_error` a
         originál existuje.
@@ -198,7 +258,7 @@ B) `move` — v7 Čistý NTFS Move (`VolumeMoveContext` + `move_file_via_ntfs`):
    - Volitelné SHA-256 před i po přesunu (`sha_status`: `ok`, `disabled`,
      `locked_source`, `locked_verify`, `modified_by_os`, `mismatch`, `partial`).
 
-C) `hybrid` — v7 Systémový hybrid (doporučeno pro `C:\`):
+C) `hybrid` — v7 Systémový hybrid (alternativa pro `C:\`):
    - `NTFS Move` pro hardlinky (deduplikováno podle `(st_dev, st_ino)`) a
      systémové prefixy na `SystemDrive` (`Windows\`, `WindowsApps\`,
      `Program Files\`, `Program Files (x86)\`, `ProgramData\`).
@@ -226,6 +286,9 @@ C) `hybrid` — v7 Systémový hybrid (doporučeno pro `C:\`):
 - Při `APPLY` se zapnutou kartou `Jen z DRY-RUN`: neskenuje disk znovu,
   znovu ověří existenci/`st_size`/`st_mtime_ns`/cloud/OneDrive/hardlinky/`.jsonl`,
   hotové položky vyřadí a TBW/chybové/zamčené/nezaškrtnuté ponechá.
+- Pokud nelze zjistit typ položky nebo načíst její metadata, sken se označí
+  jako neúplný a uložená fronta se nepřepíše. Položku, která mezitím zmizela,
+  program přeskočí. Vlastní záložní adresáře vynechá i ve starší frontě.
 
 2.6 Tepelná pojistka NVMe, 10s SLC pauza a zámek fyzického disku
 ----------------------------------------------------------------
@@ -321,15 +384,17 @@ C) `hybrid` — v7 Systémový hybrid (doporučeno pro `C:\`):
   `Config.Msi`, `MSOCache`, `PerfLogs`.
 - Vždy přeskakované soubory: `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`,
   `dumpstack.log.tmp`, `dumpstack.log`, `*.ssdrefresh.tmp`.
+- Adresáře .ssdrefresh.bak.<pid>.<hex8> jsou vyloučeny z výčtu, návrhu
+  prahu a obnovy z fronty. Nelze je vybrat ani jako přímý cíl.
 - Nepodporované atributy: `SPARSE_FILE`, `COMPRESSED`, `ENCRYPTED`, reparse.
 - Cloud/OneDrive ochrana, podpora `\\?\` cest > 260 znaků, `TBW` pojistka,
   ochrana proti uspání PC, přerušitelný `defrag /L`, validace `NaN/Inf`,
   `block_mb` `1–256 MiB`, `thermal_max_c` `45–95 °C`.
 - Soubory vedle `.exe`/`.py`: `ssd_gentle_refresh_log.jsonl`,
   `ssd_gentle_refresh_queue.json`, `ssd_gentle_refresh_config.json`.
-- Dočasné soubory v `%TEMP%`: `ssd_gentle_refresh_v917_scan_<pid>.csv`
+- Dočasné soubory v `%TEMP%`: `ssd_gentle_refresh_v919_scan_<pid>.csv`
   (UTF-8 BOM, `;`), `ssd_gentle_refresh_disk_<phys_num>.lock`,
-  `SSDGentleRefresh_WebView2_v917\pid_<pid>\`.
+  `SSDGentleRefresh_WebView2_v919\pid_<pid>\`.
 - Export PNG: `1600×860 px` přímo z HTML5 Canvasu (v jazyce aktivního UI).
 
 
@@ -356,18 +421,30 @@ Rychlé profily (mřížka 3×2):
 - Ignorovat historii (.jsonl)
 
 Doporučený postup:
-1. Pro `C:\` a `TRIM` spusť `SSDGentleRefresh_v9.17.exe` jako Správce.
+1. Spusť skript podle oddílu 6. Pro NTFS Move a TRIM jsou potřeba
+   oprávnění správce. Před APPLY zkontroluj nezávislou zálohu dat.
 2. Vpravo nahoře si můžeš kdykoli přepnout jazyk **`CS | EN`** i motiv.
 3. Vyber disk (nebo `Vybrat`), profil nebo `Auto` návrh prahu.
 4. Spusť **`DRY-RUN (čtení)`**, případně uprav výběr/řazení v záložce
    **`Fronta`** (2. záložka zleva).
 5. Zavři aplikace zapisující na disk, přepni na **`APPLY (obnova)`**, nech
    aktivní **`Jen z DRY-RUN`** a klikni **`▶ Obnovit z DRY-RUN`**.
-6. Po dokončení spusť **`TRIM (defrag /L)`** (nebo nech běžet `Auto-TRIM`).
+6. Zkontroluj výsledky a případné chyby. TRIM je volitelný.
+
+Jak postupovat při konfliktu po výměně
+---------------------------------------
+Zastav další obnovu dotčeného souboru. Pod původní cestou už může být jiná
+verze. V logu vyhledej cestu k záloze a uchovej všechny dostupné kopie.
+Záloha bývá ve složce .ssdrefresh.bak.<pid>.<hex8> vedle původního souboru
+pod názvem backup.ssdrefresh.bak. Po chybě 1176 nebo 1177 zkontroluj i .tmp.
+Hlášení může obsahovat očekávanou cestu k souboru, který už není dostupný.
+
+Program při konfliktu automaticky nevrací starou verzi. Porovnej obsah
+s nezávislou zálohou, než některou kopii nahradíš nebo odstraníš.
 
 
 ================================================================================
-4. CO NA ŽIVÉM SYSTÉMOVÉM DISKU C:\ NEPŘESUNE ANI v9.18
+4. CO NA ŽIVÉM SYSTÉMOVÉM DISKU C:\ NEPŘESUNE ANI v9.19
 ================================================================================
 - `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, metadata NTFS (`$MFT`,
   `$Boot`, `$LogFile`), stínové kopie (VSS),
@@ -377,10 +454,48 @@ Doporučený postup:
 
 
 ================================================================================
-5. KOMPLETNÍ CHANGELOG (HISTORIE VŠECH VERZÍ v6.0 – v9.18 WEBVIEW)
+5. KOMPLETNÍ CHANGELOG (HISTORIE VŠECH VERZÍ v6.0 – v9.19 WEBVIEW)
 ================================================================================
 
-v9.18 WebView (aktuální — 2026-12-20, izolovaná záloha a atomický úklid)
+v9.19 WebView (aktuální vydání, SSD Lab)
+- Adaptivní prahy po velikostních třídách a skóre zpomalení.
+- Experimentální selektivní přesun ověřených rozsahů NTFS.
+- Interaktivní mapa 512 oblastí a historie měření souborů v SQLite.
+- Plánované skeny a čtení s kontrolou SHA po 24 h, 7 dnech a restartu.
+- System Safe s kontrolou identity, teploty, SMART a bez přechodu na Replace.
+- Čítače zátěže, odklad práce, nízká priorita a pauza na baterii.
+- SMART před a po běhu, statistiky zápisů, informace BitLocker a HTML.
+- Deník operací, vyhledání TMP/BAK a ruční záchrana do samostatné kopie.
+- Vlastní výluky, rychlost, minimální odstup, odhady a čistá diagnostika.
+- Česká a anglická nápověda, nový podtitulek a rozšířené testy.
+- Rozsah auditu a omezení jsou v AUDIT_920_cs.md.
+
+v9.19 WebView (2026-12-20, ověření výsledného souboru)
+--------------------------------------------------------------------------------
+1. Replace po výměně ověří také výsledný soubor. Při změně .tmp po prvním
+   ověření, včetně opakování po WinError 32, ohlásí konflikt a ponechá zálohu.
+   Výsledný soubor zůstává chráněný proti zápisu po dobu kontroly zálohy
+   a rozhodování o jejím odstranění. Cena za tuto kontrolu je jedno další
+   čtení výsledného souboru. Metoda NTFS Move se tímto nemění.
+2. Při WinError 1176/1177 se dočasná kopie chrání okamžitě. Program kontroluje
+   obsah před záchranným přejmenováním i po něm. Pokud se cílový soubor
+   mezitím objeví, zůstane zachován.
+3. Neúspěšné zjištění typu položky nebo čtení metadat už nemůže změnit
+   neúplný sken na zdánlivě prázdný výsledek a vymazat uloženou frontu.
+4. Při krátkém zápisu se před ohlášením chyby započítají bajty potvrzené
+   funkcí WriteFile do rozpočtu TBW a počítadla pro SLC pauzu.
+5. Aplikace vynechává vlastní záložní adresáře při skenu, návrhu prahu
+   i zpracování staré fronty. Odmítá je také jako přímý cíl.
+
+Ověření verze 9.19
+- Windows, Python 3.13.17. Prošlo 68 regresních a 8 nových testů v Pythonu.
+- Prošlo 5 izolovaných kontrol JavaScriptu a kontrola syntaxe celého skriptu UI.
+- Souborové zkoušky používaly dočasné vzorky. Některé chyby a souběhy byly
+  simulované. Celé WebView, reálné přesuny clusterů, TRIM, teplotní chování
+  SSD a provoz na živém systémovém disku se netestovaly.
+- Profily pro C: a volba metody Hybrid zůstaly stejné jako ve verzi 9.18.
+
+v9.18 WebView (2026-12-20, izolovaná záloha a atomický úklid)
 --------------------------------------------------------------------------------
 - Podtitulek aplikace aktualizován na „Auditováno k verzi v9.18“ / „Audited as of v9.18“.
 - #1 (kolize při recovery 1176/1177): keep_tmp_on_error zabrání obecnému úklidu
@@ -818,22 +933,47 @@ v6.0 GUI — základní GUI (`tkinter`), `NO_BUFFERING`, `P5`, Anti-jitter,
 ================================================================================
 Požadavky:
 - Windows 10 / Windows 11 (64-bit) s Microsoft Edge WebView2 Runtime
-- Python 3.11+ (sestaveno na Python 3.13.17)
-- `pywebview 6+` (testováno na `6.2.1`; Pillow není potřeba)
-- `PyInstaller 6+` (sestaveno na `6.22.3`)
+- Python 3.11+ a pywebview 6+ pro spuštění zdrojového skriptu.
+- PyInstaller 6+ pouze pro vlastní sestavení EXE.
 
-Doporučený příkaz pro sestavení `.exe`:
+Spuštění ze složky s rozbalenými soubory
+
+  python ssd_gentle_refresh_v9.19_webview.py
+
+V jiné složce může program založit vlastní konfiguraci, historii a frontu.
+Při spuštění vedle starší verze může načíst její nastavení. Před APPLY
+proto vždy zkontroluj cíl, metodu a obsah fronty.
+
+Opakování testů v Pythonu
+
+  python -X utf8 test_v919.py
+
+Testy ověřují otisk zdrojového souboru a vyžadují původní skript 9.19
+ve stejné složce. Pro testy použij Python 3.13 na Windows.
+
+Volitelné sestavení v příkazovém řádku Windows (cmd.exe)
 
   pyinstaller --onefile --console --hide-console hide-early --clean ^
-    --icon=ssd_felcar.ico --add-data "ssd_felcar.ico;." ^
-    --name SSDGentleRefresh_v9.18 ssd_gentle_refresh_v9.18_webview.py
+    --name SSDGentleRefresh_v9.19 ssd_gentle_refresh_v9.19_webview.py
 
-Soubory verze v9.18 WebView:
-- `SSDGentleRefresh_v9.18.exe`
-- `ssd_gentle_refresh_v9.18_webview.py`
-- `readme_pro_ssd_gentle_refresh_v9_18_cs.txt` (tento dokument)
-- `readme_for_ssd_gentle_refresh_v9_18_en.txt` (anglická verze)
-- za běhu: `ssd_gentle_refresh_log.jsonl`, `ssd_gentle_refresh_queue.json`,
+Pokud máš ikonu ssd_felcar.ico, můžeš před --name přidat obě volby
+--icon=ssd_felcar.ico --add-data "ssd_felcar.ico;."
+EXE je součástí balíčku. Samostatnou ikonu pro vlastní sestavení přidej podle potřeby.
+
+Obsah SSD_Gentle_Refresh_9.19.zip
+- SSDGentleRefresh_v9.19.exe — sestavení pro Windows x64
+- AUDIT_920_cs.md — rozsah ověření
+- SHA256SUMS_920.txt — kontrolní součty
+- test_ui_920.py — spouští testy WebView2 pomocí python -X utf8 test_ui_920.py
+- ssd_gentle_refresh_v9.19_webview.py — aplikační skript
+- readme_pro_ssd_gentle_refresh_v9_20_cs.txt — tento dokument
+- README_920_cs.md — stručný průvodce změnami a postupem při konfliktu
+- test_v919.py — regresní testy v Pythonu
+- test_ui_920.js — izolované kontroly logiky rozhraní
+- protokol_920.txt — výsledky testů
+
+Soubory vytvářené za běhu
+- `ssd_gentle_refresh_log.jsonl`, `ssd_gentle_refresh_queue.json`,
   `ssd_gentle_refresh_config.json`
 
 Licence a upozornění:
