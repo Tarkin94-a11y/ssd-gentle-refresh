@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-9.17_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-9.18_WebView-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-100%25_offline-10b981" />
@@ -48,8 +48,10 @@ U dlouho nepřepisovaných dat na NAND flash pamětech se jako běžná příči
 
 ---
 
-## Hlavní funkce (v9.17 WebView)
+## Hlavní funkce (v9.18 WebView)
 
+- **Izolovaná záloha a atomický úklid (v9.18)**:
+  - Záloha `ReplaceFileW` se ukládá do exkluzivního podadresáře (`.ssdrefresh.bak.<pid>.<hex8>\backup.ssdrefresh.bak`) vytvořeného přes `os.mkdir` s opakováním při kolizi; metadata (`GetFileInformationByHandle`) i **SHA-256** primárního proudu se ověřují pod `GENERIC_READ | DELETE` + `FILE_SHARE_READ` a mazání probíhá přes `SetFileInformationByHandle(FileDispositionInfo)` na **témž otevřeném handle** před `CloseHandle` (bez okna mezi zavřením a smazáním, bez fallbacku na `os.remove`); kolize při recovery `1176`/`1177` zachová ověřený `.tmp`; bajty zapsané před konfliktem/chybou se do TBW započítají na jednom místě v `finally`; neúplný sken zachová uloženou frontu i při nových nálezech; selhání startu vlákna ručního/auto `TRIM` uvolní zámek i stav běhu.
 - **Kryptografická uzávěrka auditu (v9.17)**:
   - Záloha `.ssdrefresh.bak` po `ReplaceFileW` se před smazáním ověřuje přes **SHA-256** (pod `FILE_SHARE_READ`); stav `unknown`/`missing` nebo nesoulad zachová obě verze a ohlásí `ReplaceConflictError` (`conflict_post_replace`); recovery pro `1176`/`1177` používá `os.rename` (nepřepíše mezitím vzniklý soubor); publikace a start workeru i `TRIM` probíhají pod jedním zámkem s kontrolou `_closing` (a `_shutdown_graceful` čeká i na `_starting`); nečitelné podsložky chrání uloženou frontu před vymazáním.
 - **Uzávěrka auditu (v9.16)**:
@@ -83,7 +85,7 @@ U dlouho nepřepisovaných dat na NAND flash pamětech se jako běžná příči
 ## Rychlé spuštění
 
 ### Možnost A — Předkompilované `.exe` (Releases)
-1. Stáhni `SSDGentleRefresh_v9.17.exe` ze sekce [Releases](../../releases).
+1. Stáhni `SSDGentleRefresh_v9.18.exe` ze sekce [Releases](../../releases).
 2. *(Volitelně)* Ověř kontrolní součet SHA-256 podle přiloženého `.sha256` souboru.
 3. Protože `.exe` není digitálně podepsané, může Windows SmartScreen zobrazit *„Systém Windows ochránil váš počítač“*: klikni **Další informace → Přesto spustit**. Podrobnosti najdeš v [`SECURITY.md`](SECURITY.md).
 4. Nejdřív spusť výchozí režim **`DRY-RUN (čtení)`**, teprve potom přepni na **`APPLY`**.
@@ -95,11 +97,11 @@ Požadavky: Windows 10/11 (64-bit) s Edge WebView2 Runtime, Python 3.11+.
 git clone https://github.com/Tarkin94-a11y/ssd-gentle-refresh.git
 cd ssd-gentle-refresh
 pip install -r requirements.txt
-pythonw src\ssd_gentle_refresh_v9.17_webview.py
+pythonw src\ssd_gentle_refresh_v9.18_webview.py
 ```
 
 ### Vlastní sestavení `.exe`
-Spusť `build.bat` (vytvoří `dist\SSDGentleRefresh_v9.17.exe`) nebo použij připravený GitHub Actions workflow v [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
+Spusť `build.bat` (vytvoří `dist\SSDGentleRefresh_v9.18.exe`) nebo použij připravený GitHub Actions workflow v [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
 
 ---
 

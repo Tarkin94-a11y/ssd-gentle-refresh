@@ -45,7 +45,7 @@ Srovnání s ostatními nástroji:
   Placená funkce, přepisuje celý povrch bez selektivity, nelze na živém OS.
 - SpinRite 6.1:
   Běží pod FreeDOSem bez nativního NVMe ovladače a UEFI/Secure Boot.
-- SSD Gentle Refresh v9.17 WebView:
+- SSD Gentle Refresh v9.18 WebView:
   Nativní pro Windows 10/11 a NVMe, plně dvojjazyčný (CS / EN), měří reálnou
   degradaci, šetří TBW, zachovává TRIM, ukládá trvalou interaktivní frontu
   DRY-RUN -> APPLY bez dvojího skenu, hlídá teplotu NVMe i souběžný přístup na
@@ -64,7 +64,7 @@ Porovnat CSV.
 
 
 ================================================================================
-2. KOMPLETNÍ TECHNICKÁ SPECIFIKACE (v9.17 WEBVIEW)
+2. KOMPLETNÍ TECHNICKÁ SPECIFIKACE (v9.18 WEBVIEW)
 ================================================================================
 
 2.1 Rozhraní, architektura a přepínač jazyků CS / EN (100 % offline)
@@ -161,18 +161,28 @@ A) `replace` — v6 Bezpečný přepis (`refresh_single_file_replace`):
    8. Atomické `ReplaceFileW(..., win_bak, REPLACEFILE_IGNORE_MERGE_ERRORS)`:
       - Retry (až 5×) pouze pro `5`, `32`, `33` a `1175` (a jen pokud existují
         oba soubory a originál stále odpovídá `orig_st`).
-      - Po výměně se unikátní záloha `.ssdrefresh.bak` smaže jen tehdy, pokud
-        její stav je `"exists"`, sedí `st_size`/`st_mtime_ns` a SHA-256
-        primárního proudu pod handle `FILE_SHARE_READ` odpovídá `src_digest`.
-        Při neshodě, stavu `unknown` nebo neočekávaném `missing` záloha zůstává
-        na disku a vyvolá se `ReplaceConflictError` (CSV
+      - Vytvoří exkluzivní podadresář `.ssdrefresh.bak.<pid>.<hex8>` přes
+        `os.mkdir` (opakuje při kolizi) a jako `lpBackupFileName` předá
+        `backup.ssdrefresh.bak` uvnitř něj.
+      - Po výměně se záloha otevře JEDNOU s `GENERIC_READ | DELETE` a
+        `FILE_SHARE_READ` (blokuje souběžný zápis/přejmenování/smazání), přes
+        `GetFileInformationByHandle` se ověří non-reparse, `nNumberOfLinks == 1`,
+        velikost a `mtime_ns`, dále SHA-256 primárního proudu proti `src_digest`
+        a smazání proběhne na TÉMŽ handle přes
+        `SetFileInformationByHandle(FileDispositionInfo)` před `CloseHandle`
+        (nikdy nevolá `os.remove`). Prázdný podadresář se uklidí přes
+        `os.rmdir`. Při neshodě, stavu `unknown` nebo neočekávaném `missing`
+        záloha zůstává na disku a vyvolá se `ReplaceConflictError` (CSV
         `conflict_post_replace`, `errors += 1`). Poznámka: ověřuje se primární
         nepojmenovaný `$DATA` proud (nikoli další ADS proudy).
-      - Pro `1176` / `1177` (originál už neexistuje) záchrana přes `os.rename` (`MoveFileW`,
-        fail-closed při existenci cíle — nikdy nepřepíše nově vzniklý soubor) s hlasitým varováním v logu, CSV (`refreshed_recovered`)
-        i `.jsonl` (`"warning"`).
+      - Pro `1176` / `1177` (originál už neexistuje) okamžitě nastaví
+        `keep_tmp_on_error = True` a provede záchranu přes `os.rename`
+        (`MoveFileW`, fail-closed při existenci cíle — nikdy nepřepíše nově
+        vzniklý soubor ani nesmaže ověřený `.tmp`) s hlasitým varováním v logu,
+        CSV (`refreshed_recovered`) i `.jsonl` (`"warning"`).
       - Pojistka v `except BaseException`: `.tmp` se maže VÝHRADNĚ tehdy, pokud
-        ho vytvořil tento běh (`tmp_created_by_us`) a originál existuje.
+        ho vytvořil tento běh (`tmp_created_by_us`), `not keep_tmp_on_error` a
+        originál existuje.
    9. Po výměně obnova časových razítek a poté kombinace základních
       (`READONLY`, `HIDDEN`, `SYSTEM`, `ARCHIVE`) a rozšířených atributů
       (`TEMPORARY`, `NOT_CONTENT_INDEXED`, `NO_SCRUB_DATA`, `PINNED`, `UNPINNED`).
@@ -357,7 +367,7 @@ Doporučený postup:
 
 
 ================================================================================
-4. CO NA ŽIVÉM SYSTÉMOVÉM DISKU C:\ NEPŘESUNE ANI v9.17
+4. CO NA ŽIVÉM SYSTÉMOVÉM DISKU C:\ NEPŘESUNE ANI v9.18
 ================================================================================
 - `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, metadata NTFS (`$MFT`,
   `$Boot`, `$LogFile`), stínové kopie (VSS),
@@ -367,10 +377,37 @@ Doporučený postup:
 
 
 ================================================================================
-5. KOMPLETNÍ CHANGELOG (HISTORIE VŠECH VERZÍ v6.0 – v9.17 WEBVIEW)
+5. KOMPLETNÍ CHANGELOG (HISTORIE VŠECH VERZÍ v6.0 – v9.18 WEBVIEW)
 ================================================================================
 
-v9.17 WebView (aktuální — 2026-12-20, kryptografická uzávěrka auditu GPT 6.3 Astra)
+v9.18 WebView (aktuální — 2026-12-20, izolovaná záloha a atomický úklid)
+--------------------------------------------------------------------------------
+- Podtitulek aplikace aktualizován na „Auditováno k verzi v9.18“ / „Audited as of v9.18“.
+- #1 (kolize při recovery 1176/1177): keep_tmp_on_error zabrání obecnému úklidu
+  smazat ověřený .tmp po vstupu do záchranné větve (i při chybějícím originálu).
+- #2 (TBW účtování při konfliktech): vnořené try/finally kolem
+  refresh_single_file_replace() započítá written_out/file_size právě jednou pro
+  každý odchod (úspěch, ReplaceConflictError, SourceModifiedError, OSError,
+  RuntimeError, StopRequested) bez navyšování refreshed_files.
+- #3 (exkluzivní adresář pro zálohu): os.mkdir vytvoří nový podadresář
+  .ssdrefresh.bak.<pid>.<hex8> (retry až 8× při kolizi) pro backup.ssdrefresh.bak;
+  maže se pouze prázdný přes os.rmdir.
+- #4 (konec okna mezi zavřením a smazáním): záloha se otevře jednou s
+  GENERIC_READ | DELETE + FILE_SHARE_READ, ověří přes GetFileInformationByHandle
+  a SHA-256 primárního proudu a smaže na témž handle přes
+  SetFileInformationByHandle(FileDispositionInfo) před CloseHandle (bez os.remove).
+- #5 (neúplný sken s novými nálezy): uložení/vymazání DRY-RUN fronty i souhrnný
+  log vyžadují not root_blocked_onedrive and not unreadable_dirs and
+  (scan_completed_ok or stopped_by_user).
+- #6 (selhání startu vlákna TRIM/Auto-TRIM): bezpečně vrátí stav do klidu,
+  vymaže _worker_thread, uvolní diskový mutex i prevenci spánku a ohlásí chybu.
+- Ověřeno: 60/60 aktualizovaných + nových testů (vč. reálného blokování zápisu
+  přes FILE_SHARE_READ, kolize bak_dir, TBW při SourceModifiedError a read-only
+  souboru), 57/57 backend, 17/17 Edge UI (0 JS chyb), 0 bytecode rozdílů.
+- Poznámka k neupravenému testu v9.17: 9 mock/layout rozdílů odpovídá dvěma
+  záměrným bezpečnostním změnám (podadresář bak_dir a mazání přes handle).
+
+v9.17 WebView (2026-12-20, kryptografická uzávěrka auditu GPT 6.3 Astra)
 --------------------------------------------------------------------------------
 - Podtitulek aplikace aktualizován na „Auditováno k verzi v9.17“ / „Audited as of v9.17“.
 - #1 (stejná velikost i mtime): před smazáním zálohy .ssdrefresh.bak po ReplaceFileW
@@ -789,13 +826,13 @@ Doporučený příkaz pro sestavení `.exe`:
 
   pyinstaller --onefile --console --hide-console hide-early --clean ^
     --icon=ssd_felcar.ico --add-data "ssd_felcar.ico;." ^
-    --name SSDGentleRefresh_v9.17 ssd_gentle_refresh_v9.17_webview.py
+    --name SSDGentleRefresh_v9.18 ssd_gentle_refresh_v9.18_webview.py
 
-Soubory verze v9.17 WebView:
-- `SSDGentleRefresh_v9.17.exe`
-- `ssd_gentle_refresh_v9.17_webview.py`
-- `readme_pro_ssd_gentle_refresh_v9_17_cs.txt` (tento dokument)
-- `readme_for_ssd_gentle_refresh_v9_17_en.txt` (anglická verze)
+Soubory verze v9.18 WebView:
+- `SSDGentleRefresh_v9.18.exe`
+- `ssd_gentle_refresh_v9.18_webview.py`
+- `readme_pro_ssd_gentle_refresh_v9_18_cs.txt` (tento dokument)
+- `readme_for_ssd_gentle_refresh_v9_18_en.txt` (anglická verze)
 - za běhu: `ssd_gentle_refresh_log.jsonl`, `ssd_gentle_refresh_queue.json`,
   `ssd_gentle_refresh_config.json`
 
