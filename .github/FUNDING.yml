@@ -1,8 +1,8 @@
-# Enable the "Sponsor" button on GitHub:
+# Enable the "Sponsor" button on GitHub (both Ko-fi and PayPal.me):
 ko_fi: tarkin94
+custom: ["https://paypal.me/Tarkin94"]
 
 # Optional future platforms:
 # github: Tarkin94-a11y
 # buy_me_a_coffee: your-bmc-username
 # patreon: your-patreon-username
-# custom: ["https://www.paypal.me/your-username"]

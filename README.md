@@ -23,6 +23,7 @@
   <img alt="Offline" src="https://img.shields.io/badge/network-100%25_offline-10b981" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green" />
   <a href="https://ko-fi.com/tarkin94"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support_me-ff5e5b?logo=ko-fi&logoColor=white" /></a>
+  <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
 ---
@@ -102,9 +103,10 @@ Run `build.bat` (outputs `dist\SSDGentleRefresh_v9.13.exe`), or inspect the auto
 ## Support the Project
 
 If **SSD Gentle Refresh** saved you time or revived your SSD, you can support future development:
-- **Buy me a coffee on [Ko-fi](https://ko-fi.com/tarkin94)** (0% platform fee, one-time voluntary tips):
+- **Buy me a coffee on [Ko-fi](https://ko-fi.com/tarkin94)** (0% platform fee) or **support via [PayPal.me](https://paypal.me/Tarkin94)** (voluntary one-time tip):
   <br />
   <a href="https://ko-fi.com/tarkin94"><img src="https://img.shields.io/badge/Support_on-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support on Ko-fi" /></a>
+  <a href="https://paypal.me/Tarkin94"><img src="https://img.shields.io/badge/Donate_via-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="Donate via PayPal" /></a>
 - Star ⭐ this repository and share feedback in [Issues](../../issues).
 
 ---

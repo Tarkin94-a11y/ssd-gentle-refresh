@@ -23,6 +23,7 @@
   <img alt="Offline" src="https://img.shields.io/badge/síť-100%25_offline-10b981" />
   <img alt="Licence" src="https://img.shields.io/badge/licence-MIT-green" />
   <a href="https://ko-fi.com/tarkin94"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Podpořit-ff5e5b?logo=ko-fi&logoColor=white" /></a>
+  <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
 ---
@@ -102,9 +103,10 @@ Spusť `build.bat` (vytvoří `dist\SSDGentleRefresh_v9.13.exe`) nebo použij p�
 ## Jak projekt podpořit
 
 Pokud ti **SSD Gentle Refresh** pomohl nebo ušetřil čas:
-- **Můžeš mě podpořit na [Ko-fi](https://ko-fi.com/tarkin94)** (0 % poplatek platformy, dobrovolný jednorázový příspěvek):
+- **Můžeš mě podpořit na [Ko-fi](https://ko-fi.com/tarkin94)** (0 % poplatek platformy) nebo přes **[PayPal.me](https://paypal.me/Tarkin94)** (dobrovolný jednorázový příspěvek):
   <br />
   <a href="https://ko-fi.com/tarkin94"><img src="https://img.shields.io/badge/Podpořit_na-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Podpořit na Ko-fi" /></a>
+  <a href="https://paypal.me/Tarkin94"><img src="https://img.shields.io/badge/Podpořit_přes-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="Podpořit přes PayPal" /></a>
 - Dej repozitáři hvězdičku ⭐ a poděl se o zpětnou vazbu v [Issues](../../issues).
 
 ---
