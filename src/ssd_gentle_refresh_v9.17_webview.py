@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "9.16 WebView"
+VERSION = "9.17 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -530,6 +530,10 @@ class ImmovableFileError(Exception):
 
 class SourceModifiedError(Exception):
     pass
+
+
+class ReplaceConflictError(SourceModifiedError):
+    """Post-ReplaceFileW backup conflict or unverifiable backup state (both versions kept)."""
 
 
 class InsufficientSpaceError(RuntimeError):
@@ -2673,6 +2677,7 @@ def iter_eligible_files(
     stats: Dict[str, int],
     stop_event: threading.Event,
     pause_event: threading.Event,
+    unreadable_dirs: Optional[List[str]] = None,
 ) -> Iterator[Tuple[str, int, int, int, int, int]]:
     skip_dirs = set(ALWAYS_SKIP_DIR_NAMES)
     if not include_system:
@@ -2698,6 +2703,8 @@ def iter_eligible_files(
         except OSError:
             if current_dir == root_win:
                 raise
+            if unreadable_dirs is not None:
+                unreadable_dirs.append(display_path(current_dir))
             continue
 
         dir_items: List[Tuple[str, bool]] = []
@@ -2713,6 +2720,8 @@ def iter_eligible_files(
         except OSError:
             if current_dir == root_win:
                 raise
+            if unreadable_dirs is not None:
+                unreadable_dirs.append(display_path(current_dir))
             continue
 
         for entry_name, is_dir in dir_items:
@@ -3196,34 +3205,82 @@ def refresh_single_file_replace(
             )
             if ok:
                 last_err = None
-                # Atomically verify the exact file replaced (stored in win_bak by NTFS) matches orig_st.
-                if _win32_path_state(win_bak) == "exists":
+                # Atomically verify the exact file replaced (stored in win_bak by NTFS):
+                # state MUST be 'exists', metadata AND primary-stream SHA-256 must match src_digest
+                # (opened with FILE_SHARE_READ so no concurrent writer can modify it while hashing).
+                bak_state = _win32_path_state(win_bak)
+                if bak_state != "exists":
+                    raise ReplaceConflictError(
+                        _tr(
+                            lang,
+                            f"NEOVĚŘENÁ ZÁLOHA ({bak_state}): ReplaceFileW proběhl, ale stav zálohy nelze ověřit. "
+                            f"Ponechány všechny dostupné kopie, zkontroluj: {display_path(win_bak)}",
+                            f"UNVERIFIED BACKUP ({bak_state}): ReplaceFileW succeeded, but backup state could not be verified. "
+                            f"All available copies kept, inspect: {display_path(win_bak)}",
+                        )
+                    )
+                bak_matches = False
+                try:
+                    bak_st = os.lstat(win_bak)
+                    if bak_st.st_size == orig_st.st_size and bak_st.st_mtime_ns == orig_st.st_mtime_ns:
+                        h_bak = kernel32.CreateFileW(
+                            win_bak,
+                            GENERIC_READ,
+                            FILE_SHARE_READ,
+                            None,
+                            OPEN_EXISTING,
+                            FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT,
+                            None,
+                        )
+                        if is_valid_handle(h_bak):
+                            try:
+                                bak_hasher = hashlib.sha256()
+                                bak_buf_sz = min(max(65536, block_size), 4 * 1024 * 1024)
+                                bak_buf = ctypes.create_string_buffer(bak_buf_sz)
+                                bak_read = wt.DWORD(0)
+                                bak_total = 0
+                                bak_ok = True
+                                while True:
+                                    if not kernel32.ReadFile(h_bak, bak_buf, bak_buf_sz, ctypes.byref(bak_read), None):
+                                        err_bk = ctypes.get_last_error()
+                                        if err_bk == ERROR_HANDLE_EOF:
+                                            break
+                                        bak_ok = False
+                                        break
+                                    bn = bak_read.value
+                                    if bn == 0:
+                                        break
+                                    bak_hasher.update(memoryview(bak_buf)[:bn])
+                                    bak_total += bn
+                                    if bak_total > orig_st.st_size:
+                                        bak_ok = False
+                                        break
+                                    if bn < bak_buf_sz:
+                                        break
+                                bak_matches = (
+                                    bak_ok
+                                    and bak_total == file_size
+                                    and bak_hasher.hexdigest() == src_digest
+                                )
+                            finally:
+                                kernel32.CloseHandle(h_bak)
+                except OSError:
                     bak_matches = False
+                if bak_matches:
                     try:
-                        bak_st = os.lstat(win_bak)
-                        bak_matches = (
-                            bak_st.st_size == orig_st.st_size
-                            and bak_st.st_mtime_ns == orig_st.st_mtime_ns
-                        )
+                        os.remove(win_bak)
                     except OSError:
-                        bak_matches = False
-                    if bak_matches:
-                        try:
-                            os.remove(win_bak)
-                        except OSError:
-                            pass
-                    else:
-                        # A concurrent edit landed between the final lstat and ReplaceFileW!
-                        # Preserve BOTH versions on disk (win_bak holds the exact newer edit).
-                        raise SourceModifiedError(
-                            _tr(
-                                lang,
-                                f"KONFLIKT: soubor se změnil v posledním okamžiku před ReplaceFileW. "
-                                f"Obě verze byly ZACHOVÁNY — nahrazená verze je uložena v: {display_path(win_bak)}",
-                                f"CONFLICT: file changed in the final window before ReplaceFileW. "
-                                f"BOTH versions were PRESERVED — replaced version kept at: {display_path(win_bak)}",
-                            )
+                        pass
+                else:
+                    raise ReplaceConflictError(
+                        _tr(
+                            lang,
+                            f"KONFLIKT: obsah nebo metadata zálohy neodpovídají SHA-256 originálu. "
+                            f"Obě verze byly ZACHOVÁNY — nahrazená verze je uložena v: {display_path(win_bak)}",
+                            f"CONFLICT: backup content or metadata does not match original SHA-256. "
+                            f"BOTH versions were PRESERVED — replaced version kept at: {display_path(win_bak)}",
                         )
+                    )
                 break
             last_err = ctypes.get_last_error()
 
@@ -3233,9 +3290,23 @@ def refresh_single_file_replace(
                     rec_err: Optional[OSError] = None
                     for rec_try in range(3):
                         try:
-                            os.replace(win_tmp, win_orig)
+                            # Use os.rename (MoveFileW) so recovery FAILS atomically instead of overwriting
+                            # a newly arrived file at win_orig!
+                            os.rename(win_tmp, win_orig)
                             recovered = True
                             break
+                        except FileExistsError:
+                            raise RuntimeError(
+                                _tr(
+                                    lang,
+                                    f"KOLIZE OBNOVY: pod původním názvem se mezitím objevil jiný soubor. "
+                                    f"OBĚ kopie byly ponechány nedotčené — cíl: {display_path(win_orig)} | "
+                                    f"ověřená kopie: {display_path(win_tmp)}",
+                                    f"RECOVERY COLLISION: another file appeared at the original path. "
+                                    f"BOTH copies were left untouched — target: {display_path(win_orig)} | "
+                                    f"verified copy: {display_path(win_tmp)}",
+                                )
+                            )
                         except OSError as e_rec:
                             rec_err = e_rec
                             time.sleep(0.25 * (rec_try + 1))
@@ -3243,17 +3314,17 @@ def refresh_single_file_replace(
                         if last_err == ERROR_UNABLE_TO_MOVE_REPLACEMENT:
                             recovery_warning = _tr(
                                 lang,
-                                "ReplaceFileW vrátil 1176 — data zachráněna přes os.replace "
+                                "ReplaceFileW vrátil 1176 — data zachráněna přes os.rename "
                                 "(zkontroluj ACL / ADS / Object ID)",
-                                "ReplaceFileW returned 1176 — data recovered via os.replace "
+                                "ReplaceFileW returned 1176 — data recovered via os.rename "
                                 "(check ACL / ADS / Object ID)",
                             )
                         else:
                             recovery_warning = _tr(
                                 lang,
-                                "ReplaceFileW vrátil 1177 — data zachráněna přes os.replace "
+                                "ReplaceFileW vrátil 1177 — data zachráněna přes os.rename "
                                 "(zkontroluj ACL / ADS / Object ID a případný ~RF*.tmp)",
-                                "ReplaceFileW returned 1177 — data recovered via os.replace "
+                                "ReplaceFileW returned 1177 — data recovered via os.rename "
                                 "(check ACL / ADS / Object ID and stray ~RF*.tmp)",
                             )
                         last_err = None
@@ -3262,10 +3333,10 @@ def refresh_single_file_replace(
                         _tr(
                             lang,
                             f"KRITICKÉ VAROVÁNÍ: ReplaceFileW selhalo (WinError {last_err}) a originál už neexistuje. "
-                            f"Obnova přes os.replace selhala ({rec_err}). "
+                            f"Obnova přes os.rename selhala ({rec_err}). "
                             f"Ověřená kopie dat byla PONECHÁNA na disku (nesmazána): {display_path(win_tmp)}",
                             f"CRITICAL WARNING: ReplaceFileW failed (WinError {last_err}) and the original no longer exists. "
-                            f"Recovery via os.replace failed ({rec_err}). "
+                            f"Recovery via os.rename failed ({rec_err}). "
                             f"Verified copy was KEPT on disk (not deleted): {display_path(win_tmp)}",
                         )
                     )
@@ -3360,7 +3431,7 @@ class RefreshBackendAPI:
         self._config_path = os.path.join(base_dir, "ssd_gentle_refresh_config.json")
         self._queue_persisted = False
         self._tmp_csv_path = os.path.join(
-            tempfile.gettempdir(), f"ssd_gentle_refresh_v916_scan_{os.getpid()}.csv"
+            tempfile.gettempdir(), f"ssd_gentle_refresh_v917_scan_{os.getpid()}.csv"
         )
         self._active_disk_mutex: Optional[Any] = None
         self._active_disk_phys: Optional[int] = None
@@ -3791,7 +3862,8 @@ class RefreshBackendAPI:
         while True:
             with self._lock:
                 t = self._worker_thread
-            if t is None or not t.is_alive():
+                starting_now = self._starting
+            if (t is None or not t.is_alive()) and not starting_now:
                 break
             if time.perf_counter() >= deadline:
                 break
@@ -3802,12 +3874,14 @@ class RefreshBackendAPI:
         set_prevent_sleep(False)
         with self._lock:
             still_alive = self._worker_thread is not None and self._worker_thread.is_alive()
-            if not still_alive:
+            still_starting = self._starting
+            can_finalize = (not still_alive) and (not still_starting)
+            if can_finalize:
                 self._shutdown_done = True
-        if not still_alive:
+        if can_finalize:
             self._release_active_disk_mutex()
             self._cleanup_temp()
-        return not still_alive
+        return can_finalize
 
     # ---------------- Veřejné JS API metody ----------------
 
@@ -4473,8 +4547,6 @@ class RefreshBackendAPI:
             elif "target" in raw_cfg:
                 self._config_data.setdefault("last", {})["target"] = raw_cfg.get("target")
             self._save_config_file_locked()
-        self._stop_event.clear()
-        self._pause_event.clear()
         graph_thresh = (
             float(dry_meta_snapshot.get("threshold", threshold))
             if (use_dry_queue and dry_meta_snapshot)
@@ -4483,9 +4555,22 @@ class RefreshBackendAPI:
         self._reset_graph(graph_thresh, abs_target)
 
         try:
-            t = threading.Thread(target=self._worker_run, args=(cfg,), daemon=True)
-            self._worker_thread = t
-            t.start()
+            aborted_closing = False
+            with self._lock:
+                if self._closing:
+                    self._running = False
+                    self._job_kind = ""
+                    self._active_disk_mutex = None
+                    aborted_closing = True
+                else:
+                    self._stop_event.clear()
+                    self._pause_event.clear()
+                    t = threading.Thread(target=self._worker_run, args=(cfg,), daemon=True)
+                    self._worker_thread = t
+                    t.start()
+            if aborted_closing:
+                release_physical_disk_mutex(h_disk_mutex)
+                return {"ok": False, "error": _tr(self._lang, "Aplikace se právě ukončuje.", "Application is shutting down.")}
         except Exception as e:
             with self._lock:
                 self._running = False
@@ -4589,11 +4674,17 @@ class RefreshBackendAPI:
             self._current_file = f"defrag {drive} /L /U /V"
             self._progress = self._empty_progress()
             self._progress["mode"] = "indeterminate"
-        self._stop_event.clear()
-        self._pause_event.clear()
-        t = threading.Thread(target=self._worker_trim, args=(drive,), daemon=True)
-        self._worker_thread = t
-        t.start()
+            if self._closing:
+                self._running = False
+                self._job_kind = ""
+                release_physical_disk_mutex(h_disk_mutex)
+                self._active_disk_mutex = None
+                return {"ok": False, "error": _tr(self._lang, "Aplikace se právě ukončuje.", "Application is shutting down.")}
+            self._stop_event.clear()
+            self._pause_event.clear()
+            t = threading.Thread(target=self._worker_trim, args=(drive,), daemon=True)
+            self._worker_thread = t
+            t.start()
         return {"ok": True, "drive": drive}
 
     def poll_state(self, last_graph_ver: int = -1) -> Dict[str, Any]:
@@ -5050,7 +5141,7 @@ class RefreshBackendAPI:
 
         yes_no = lambda b: _tr(lang, "ANO" if b else "NE", "YES" if b else "NO")
         emit("=" * 86 + "\n", "header")
-        emit(_tr(lang, f"SSD Gentle Refresh v{VERSION} (auditováno k verzi v9.16)\n", f"SSD Gentle Refresh v{VERSION} (audited as of v9.16)\n"), "header")
+        emit(_tr(lang, f"SSD Gentle Refresh v{VERSION} (auditováno k verzi v9.17)\n", f"SSD Gentle Refresh v{VERSION} (audited as of v9.17)\n"), "header")
         emit(_tr(lang, f"Režim:           {mode_str}\n", f"Mode:            {mode_str}\n"), "header")
         emit(_tr(lang, f"Metoda:          {METHOD_LABELS_I18N[lang][method]}\n", f"Method:          {METHOD_LABELS_I18N[lang][method]}\n"), "header")
         emit(_tr(lang, f"Cíl:             {target_path}\n", f"Target:          {target_path}\n"), "header")
@@ -5096,6 +5187,7 @@ class RefreshBackendAPI:
         stats = self._empty_stats()
         launch_auto_trim_drive: Optional[str] = None
         dry_candidates: List[Dict[str, Any]] = []
+        unreadable_dirs: List[str] = []
         scan_completed_ok = False
         root_blocked_onedrive = False
         done_dry_indices: Set[int] = set()
@@ -5620,6 +5712,7 @@ class RefreshBackendAPI:
                             stats,
                             self._stop_event,
                             self._pause_event,
+                            unreadable_dirs=unreadable_dirs,
                         ))
 
                     update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
@@ -6389,6 +6482,17 @@ class RefreshBackendAPI:
                         except StopRequested:
                             item_accounted = False
                             raise
+                        except ReplaceConflictError as e:
+                            stats["errors"] += 1
+                            if cur_pt_id is not None:
+                                self._patch_graph_point(cur_pt_id, {"status": "error", "engine": _tr(lang, "Konflikt zálohy", "Backup conflict")})
+                            if not file_csv_written:
+                                row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
+                                write_csv_row(
+                                    row_id, cum_gib, size_mib,
+                                    avg_mb, p5_mb, None, "conflict_post_replace", "v6 Replace", clean_path,
+                                )
+                            emit(_tr(lang, f"[KONFLIKT PO VÝMĚNĚ] {clean_path} ({e})\n", f"[POST-REPLACE CONFLICT] {clean_path} ({e})\n"), "err")
                         except SourceModifiedError as e:
                             stats["modified_skipped"] += 1
                             if use_dry_queue:
@@ -6439,7 +6543,11 @@ class RefreshBackendAPI:
                                 prog_files_done += 1
                             update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
 
-                    if not root_blocked_onedrive:
+                    if unreadable_dirs:
+                        sample_u = ", ".join(unreadable_dirs[:10])
+                        more_u = f" (+{len(unreadable_dirs) - 10})" if len(unreadable_dirs) > 10 else ""
+                        emit(_tr(lang, f"[VAROVÁNÍ SKENU] Nečitelné podsložky ({len(unreadable_dirs)}): {sample_u}{more_u} — uložená fronta zůstane zachována.\n", f"[SCAN WARNING] Unreadable subfolders ({len(unreadable_dirs)}): {sample_u}{more_u} — saved queue preserved.\n"), "warn")
+                    if not root_blocked_onedrive and not unreadable_dirs:
                         scan_completed_ok = True
                 except StopRequested:
                     stopped_by_user = True
@@ -6619,7 +6727,7 @@ class RefreshBackendAPI:
                         }
                         self._save_dry_queue_locked()
                         self._dry_queue_ver += 1
-                    elif scan_completed_ok and not root_blocked_onedrive and not stopped_by_user:
+                    elif scan_completed_ok and not root_blocked_onedrive and not unreadable_dirs and not stopped_by_user:
                         self._last_dry_candidates = []
                         self._last_dry_meta = None
                         self._save_dry_queue_locked()
@@ -6678,7 +6786,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v9.16</title>
+<title>SSD Gentle Refresh v9.17</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -7276,8 +7384,8 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.16</span></div>
-        <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno k verzi v9.16 · ReplaceFileW &amp; NTFS Defrag API · 4Kn / 512e</div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.17</span></div>
+        <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno k verzi v9.17 · ReplaceFileW &amp; NTFS Defrag API · 4Kn / 512e</div>
       </div>
     </div>
     <div class="top-actions">
@@ -7658,7 +7766,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <script>
 const I18N = {
   cs: {
-    brandSub: "Auditováno k verzi v9.16 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
+    brandSub: "Auditováno k verzi v9.17 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
     checkingRights: "Kontroluji práva...",
     admin: "Správce",
     stdUser: "Standardní uživatel",
@@ -7974,8 +8082,9 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Novinky v9.6–v9.16 WebView</h3>
+        <h3>Novinky v9.6–v9.17 WebView</h3>
         <ul>
+          <li><strong>Kryptografická uzávěrka auditu (v9.17):</strong> před smazáním zálohy <code>.ssdrefresh.bak</code> po <code>ReplaceFileW</code> se její obsah ověří přes <code>SHA-256</code> proti originálu (při zamčeném <code>FILE_SHARE_READ</code>); stav <code>unknown</code>/<code>missing</code> či nesoulad zachová obě verze a ohlásí <code>ReplaceConflictError</code> (CSV <code>conflict_post_replace</code>); recovery pro chyby <code>1176</code>/<code>1177</code> používá <code>os.rename</code> (nepřepíše mezitím vzniklý soubor); publikace a start workeru i <code>TRIM</code> probíhají pod jedním zámkem s kontrolou <code>_closing</code> (a <code>_shutdown_graceful</code> čeká i na <code>_starting</code>); nečitelné podsložky se evidují a chrání uloženou frontu před vymazáním.</li>
           <li><strong>Finální uzávěrka auditu (v9.16):</strong> přidána konstanta <code>ERROR_FILE_EXISTS = 80</code>, unikátní záloha <code>lpBackupFileName</code> v <code>ReplaceFileW</code> (zachová i úpravu z posledního okna před výměnou a při konfliktu ji ponechá na disku), zarovnání TBW rozpočtu na velikost clusteru i pro přímý <code>NTFS Move</code>, ochrana před spuštěním <code>Move</code>/<code>TRIM</code>/teploty na hostitelském disku při připojení svazku do složky, opětovná kontrola <code>_closing</code> pod zámkem před startem workeru (zavření okna se odloží při živém vlákně), oprava dvojitého započtení SLC pauzy u částečného <code>Move</code> a propagace chyby <code>os.scandir</code> kořene pro ochranu uložené fronty.</li>
           <li><strong>Regresní audit P0–P2 (v9.15):</strong> unikátní <code>.tmp</code> s <code>CREATE_NEW</code> (nikdy nepřepíše ani nesmaže cizí <code>.tmp</code>), opětovná kontrola identity/velikosti/odkazů zdroje před každým pokusem <code>ReplaceFileW</code>, přepočet TBW před hybridním fallbackem, oddělení post-Replace <code>lstat</code> od výměny, jednotné písmeno disku z <code>real_root</code> pro Move/teplotu/Auto-TRIM, oprava <code>_shutdown_done</code> při živém workeru, průběžné SLC/tepelné pauzy uvnitř velkých souborů, zachování uložené cesty v UI, oprava <code>vol_ctx=None</code> logu, ochrana fronty při OneDrive skipu či chybě skenu, účtování přesunutých bajtů při Stop během post-Move SHA, ochrana <code>OverflowError</code> u TBW limitu a přesnější text u <code>ReplaceFileW 1177</code> i stopnutí <code>TRIM</code>.</li>
           <li><strong>Kompletní audit stability a kompatibility (v9.14):</strong> detekce souborového systému (<code>NTFS</code>/<code>ReFS</code>/<code>exFAT</code>/<code>FAT32</code>), bezpečné <code>hybrid</code> → <code>replace</code> bez Správce/na ne-NTFS, <code>SetErrorMode</code>, zpřísněné IOCTL sondy řadičů + ATA status a <code>GENERIC_READ|WRITE</code> pro SATA/USB SMART jako Správce, oprava <code>Global\</code> mutex DACL a timeoutu, fallback do <code>%LOCALAPPDATA%</code> při read-only složce, izolovaná WebView2 složka pro více instancí, <code>MessageBoxW</code> při chybějícím WebView2, <code>EnumWindows</code> dle PID, odstranění <code>WRITE_THROUGH</code> bouří na USB, ochrana proti symlink TOCTOU, cloudovým souborům a <code>Infinity</code> smyčce v grafu.</li>
@@ -7991,7 +8100,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v9.16</h3>
+        <h3>Co na živém C:\\ nepřesune ani v9.17</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -8000,7 +8109,7 @@ const I18N = {
       </div>`,
   },
   en: {
-    brandSub: "Audited as of v9.16 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
+    brandSub: "Audited as of v9.17 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
     checkingRights: "Checking rights...",
     admin: "Administrator",
     stdUser: "Standard user",
@@ -8316,8 +8425,9 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>New in v9.6–v9.16 WebView</h3>
+        <h3>New in v9.6–v9.17 WebView</h3>
         <ul>
+          <li><strong>Cryptographic audit closure (v9.17):</strong> before deleting the <code>.ssdrefresh.bak</code> backup after <code>ReplaceFileW</code>, its contents are verified via <code>SHA-256</code> under a <code>FILE_SHARE_READ</code> handle; <code>unknown</code>/<code>missing</code> backup state or mismatch keeps both versions and raises <code>ReplaceConflictError</code> (CSV <code>conflict_post_replace</code>); <code>1176</code>/<code>1177</code> recovery uses <code>os.rename</code> (never overwrites a newly created target); worker &amp; <code>TRIM</code> publication/start execute under a single lock checking <code>_closing</code> (while <code>_shutdown_graceful</code> also waits on <code>_starting</code>); unreadable child folders are tracked to prevent wiping saved queues.</li>
           <li><strong>Audit closure (v9.16):</strong> defined <code>ERROR_FILE_EXISTS = 80</code>, unique <code>lpBackupFileName</code> passed to <code>ReplaceFileW</code> (preserves even last-window concurrent edits on disk and reports conflict), cluster-aligned TBW budget check on direct <code>NTFS Move</code>, folder-mount volume guard preventing host-drive <code>Move</code>/<code>TRIM</code>/telemetry, <code>_closing</code> re-check under lock before spawning worker (and deferred close while worker alive), fixed double-counted cooldown on partial <code>Move</code>, and propagated root <code>os.scandir</code> errors so saved queues are never wiped.</li>
           <li><strong>Regression audit P0–P2 (v9.15):</strong> unique <code>.tmp</code> with <code>CREATE_NEW</code> (never overwrites or deletes foreign <code>.tmp</code>), re-check source identity/size/links before every <code>ReplaceFileW</code> attempt, recompute TBW before hybrid fallback, separate post-Replace <code>lstat</code> from replacement, unified drive letter from <code>real_root</code> for Move/thermal/Auto-TRIM, keep <code>_shutdown_done</code> false while worker is alive, mid-file SLC/thermal pauses on huge files, preserve saved target path on startup, fix <code>vol_ctx=None</code> log crash, guard queue against OneDrive skip / scan errors, count moved bytes on Stop during post-Move SHA, guard <code>OverflowError</code> on TBW limits, and refine <code>ReplaceFileW 1177</code> / <code>TRIM</code> stop messages.</li>
           <li><strong>Full stability &amp; compatibility audit (v9.14):</strong> filesystem detection (<code>NTFS</code>/<code>ReFS</code>/<code>exFAT</code>/<code>FAT32</code>), safe <code>hybrid</code> → <code>replace</code> fallback without Admin/on non-NTFS, <code>SetErrorMode</code>, stricter controller IOCTL probes + ATA status checks + Admin <code>GENERIC_READ|WRITE</code> for SATA/USB SMART, <code>Global\</code> mutex DACL &amp; timeout fix, read-only install fallback to <code>%LOCALAPPDATA%</code>, per-instance WebView2 folder, <code>MessageBoxW</code> if WebView2 Runtime is missing, PID-scoped <code>EnumWindows</code>, dropped per-chunk <code>WRITE_THROUGH</code> FUA storms, symlink TOCTOU/cloud/ReFS guards, and graph <code>Infinity</code> loop protection.</li>
@@ -8333,7 +8443,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v9.16 cannot move on live C:\\</h3>
+        <h3>What even v9.17 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -9942,7 +10052,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.16 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.17 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -10317,7 +10427,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "9.16 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "9.17 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
@@ -10377,7 +10487,7 @@ def main() -> None:
         if not _base:
             continue
         try:
-            cand = os.path.join(_base, "SSDGentleRefresh_WebView2_v916", f"pid_{os.getpid()}")
+            cand = os.path.join(_base, "SSDGentleRefresh_WebView2_v917", f"pid_{os.getpid()}")
             os.makedirs(cand, exist_ok=True)
             wv2_dir = cand
             break
@@ -10395,7 +10505,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.16")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.17")
     except Exception:
         pass
 
@@ -10460,7 +10570,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v9.16",
+                    "SSD Gentle Refresh v9.17",
                     0x10,
                 )
             sys.exit(1)
@@ -10469,7 +10579,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v9.16",
+                "SSD Gentle Refresh v9.17",
                 0x10,
             )
         sys.exit(1)

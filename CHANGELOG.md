@@ -2,6 +2,15 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v9.17 WebView (2026-12-20)
+Closes all **5 findings** from the extended GPT 6.3 Astra verification of v9.16 (all 10 real `WindowsIO` tests pass; 44/45 on the unmodified v9.16 test script where the sole mock difference `test_collision_retry` reflects the new 5th `CreateFileW` call verifying backup SHA-256). In-app audit subtitle updated to **"Audited as of v9.17"** / **"Auditováno k verzi v9.17"**.
+- **#1 (same-size, same-mtime late edit):** Before deleting `.ssdrefresh.bak` after `ReplaceFileW`, verify its primary-stream **SHA-256** against `src_digest` under a `FILE_SHARE_READ` handle (no concurrent writer allowed while hashing). Mismatch or read failure keeps `.ssdrefresh.bak` on disk and raises dedicated `ReplaceConflictError` (logged as CSV `conflict_post_replace`, `errors += 1`, NOT `skipped_modified`).
+- **#2 (reappearing target during `1176`/`1177` recovery):** Switched recovery from `os.replace` to `os.rename` (`MoveFileW`), which fails atomically with `FileExistsError` instead of overwriting a newly created file; stops retrying immediately and keeps both paths untouched.
+- **#3 (`unknown` / `missing` backup state):** Explicitly handle `_win32_path_state(win_bak) != "exists"` by raising `ReplaceConflictError` naming `win_bak` (never reports silent success).
+- **#4 (close race at thread publication):** Perform final `_closing` check, `_stop_event.clear()`, `_worker_thread = t`, and `t.start()` under one `self._lock` in both `_start_job_inner` and `_run_trim_inner` (releasing mutex cleanly outside the lock if closing). `_shutdown_graceful()` now also waits on `self._starting` before finalizing or returning `True`.
+- **#5 (unreadable child folders):** `iter_eligible_files()` records unreadable subfolders in `unreadable_dirs`; `_worker_run` logs them and leaves the prior saved `DRY-RUN` queue untouched when a scan is incomplete.
+- Updated technical specs section 2.3 A (unique `.tmp` name, `CREATE_NEW`, no foreign `.tmp` attribute changes, no `WRITE_THROUGH`, `lpBackupFileName` SHA-256 check, `os.rename` recovery).
+
 ## v9.16 WebView (2026-12-20)
 Closes all **7 remaining / new items** from the extended GPT 6.3 Astra verification of v9.15 (**35/35 regression tests now pass**). In-app audit subtitle updated to **"Audited as of v9.16"** / **"Auditováno k verzi v9.16"**.
 - **#01 (last-window concurrent edit):** Pass unique `lpBackupFileName` (`.<base>.<pid>.<hex8>.ssdrefresh.bak`) to `ReplaceFileW`; verify replaced file metadata against `orig_st` atomically afterwards — clean up backup when unchanged, or preserve BOTH versions on disk and raise `SourceModifiedError` naming the backup when a concurrent edit landed in the final window.

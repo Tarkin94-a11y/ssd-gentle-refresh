@@ -1,14 +1,14 @@
 ================================================================================
-SSD GENTLE REFRESH v9.16 WEBVIEW (ENGLISH)
-Complete Technical Specification, User Guide & Full Changelog (v6.0–v9.16)
+SSD GENTLE REFRESH v9.17 WEBVIEW (ENGLISH)
+Complete Technical Specification, User Guide & Full Changelog (v6.0–v9.17)
 Selective Cold-Data Refresh for NVMe SSDs on Windows 10/11 (4Kn / 512e / 512n)
 ================================================================================
 
 This document consolidates every historical specification from prior readmes in
-C:\Tools (v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12, v9.13, v9.14, v9.15) and
-documents the exact implementation of the bilingual v9.16 WebView release
+C:\Tools (v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12, v9.13, v9.14, v9.15, v9.16) and
+documents the exact implementation of the bilingual v9.17 WebView release
 (CS / EN). The Czech version of this document is saved as
-`readme_pro_ssd_gentle_refresh_v9_16_cs.txt`.
+`readme_pro_ssd_gentle_refresh_v9_17_cs.txt`.
 
 Archive note:
 - Versions v6.0, v7.0, and v8.4 have no standalone readme in C:\Tools; their
@@ -22,7 +22,7 @@ Archive note:
 ================================================================================
 SSD Gentle Refresh is a standalone Windows utility featuring a modern 100%
 offline GUI (Edge WebView2 via pywebview) layered over the Win32/NTFS engine
-audited as of v9.16 (building on the v8.6 core). It detects and selectively refreshes "cold" (slowed) files on
+audited as of v9.17 (building on the v8.6 core). It detects and selectively refreshes "cold" (slowed) files on
 SSDs.
 
 Over time, electrical charge inside rarely rewritten NAND flash cells is commonly
@@ -48,7 +48,7 @@ Comparison with other tools:
   a live OS volume.
 - SpinRite 6.1:
   Runs under FreeDOS without native NVMe drivers or UEFI/Secure Boot support.
-- SSD Gentle Refresh v9.16 WebView:
+- SSD Gentle Refresh v9.17 WebView:
   Native for Windows 10/11 and NVMe, fully bilingual (CS / EN), measures actual
   read degradation, saves TBW, preserves TRIM, persists an interactive
   DRY-RUN -> APPLY queue (no double scan), guards NVMe temperature and
@@ -66,7 +66,7 @@ run another DRY-RUN later (after TRIM and a reboot) and use Compare CSV.
 
 
 ================================================================================
-2. COMPLETE TECHNICAL SPECIFICATION (v9.16 WEBVIEW)
+2. COMPLETE TECHNICAL SPECIFICATION (v9.17 WEBVIEW)
 ================================================================================
 
 2.1 Interface, Architecture & Live CS / EN Language Switcher (100% offline)
@@ -100,8 +100,8 @@ run another DRY-RUN later (after TRIM and a reboot) and use Compare CSV.
     * `DWMWA_CAPTION_COLOR = 35` (COLORREF `0x001B110C` dark / `0x00FBF6F3` light)
     * `DWMWA_TEXT_COLOR = 36` (COLORREF `0x00F5ECE6` dark / `0x00231914` light)
 - Window: default `1280×860 px`, minimum `1020×680 px`, DPI-aware
-  (`SetProcessDpiAwareness(1)`), AppUserModelID `SSDGentleRefresh.v9.16`.
-- WebView2 profile folder: `%TEMP%\SSDGentleRefresh_WebView2_v916\pid_<pid>`.
+  (`SetProcessDpiAwareness(1)`), AppUserModelID `SSDGentleRefresh.v9.17`.
+- WebView2 profile folder: `%TEMP%\SSDGentleRefresh_WebView2_v917\pid_<pid>`.
 - 5 tabs (left to right):
     1) Measurement Graph / Graf měření (HiDPI HTML5 Canvas, zero matplotlib /
        Pillow, wheel/drag zoom, click point -> Explorer, Baseline CSV overlay)
@@ -152,25 +152,36 @@ run another DRY-RUN later (after TRIM and a reboot) and use Compare CSV.
 A) `replace` — v6 Safe Replace (`refresh_single_file_replace`):
    1. Checks free space: `free >= file_size + FREE_SPACE_RESERVE (512 MiB)`
       (raises `InsufficientSpaceError` otherwise).
-   2. Builds temp copy name `.<name>.ssdrefresh.tmp`; for filenames > 235 chars
-      uses shortened `.<sha1[:16]>.ssdrefresh.tmp`.
-   3. Clears `READONLY | HIDDEN | SYSTEM` on an orphaned `.tmp` only if the
-      original exists.
-   4. Reads source with `FILE_FLAG_NO_BUFFERING`, preallocates `.tmp`, writes
-      with `FILE_FLAG_WRITE_THROUGH`, hashes source SHA-256, flushes buffers.
+   2. Builds unique temp copy name `.<name>.<pid>.<hex8>.ssdrefresh.tmp`
+      (shortened to `.<sha1[:16]>.<pid>.<hex8>.ssdrefresh.tmp` when over the
+      UTF-16 filename limit).
+   3. Opens exclusively via `CREATE_NEW` — any foreign/pre-existing
+      `.ssdrefresh.tmp` is never modified, overwritten, or deleted.
+   4. Reads source with `FILE_FLAG_NO_BUFFERING`, preallocates `.tmp` on NTFS,
+      writes with `FILE_FLAG_SEQUENTIAL_SCAN` (no per-chunk `WRITE_THROUGH`),
+      hashes source SHA-256, and finishes with `FlushFileBuffers`.
    5. Re-opens `.tmp` with `FILE_FLAG_NO_BUFFERING`, reads back entire file,
       records `after_avg`, verifies exact size and SHA-256 digest.
    6. Sets timestamps (`set_file_times`) and runs TOCTOU check on original
       (`st_size`, `mtime_ns`, `st_ino` -> `SourceModifiedError`).
    7. Temporarily clears `READONLY` while preserving all other attributes.
-   8. Atomic swap via `ReplaceFileW(..., REPLACEFILE_IGNORE_MERGE_ERRORS)`:
+   8. Atomic swap via `ReplaceFileW(..., win_bak, REPLACEFILE_IGNORE_MERGE_ERRORS)`:
       - Retries (up to 5×) only for `5`, `32`, `33`, and `1175` (and only when
-        both files exist).
-      - For `1176` / `1177` (original already gone), attempts recovery via
-        `os.replace` (up to 3×) with a loud warning in the log, CSV
-        (`refreshed_recovered`), and `.jsonl` (`"warning"`).
-      - `except BaseException` guard: `.tmp` is deleted ONLY when the original
-        is verified to exist.
+        both files exist and the original matches `orig_st`).
+      - After swap, verifies the unique `.ssdrefresh.bak` backup state is
+        `"exists"`, matches `st_size`/`st_mtime_ns`, and matches primary-stream
+        SHA-256 against `src_digest` under a `FILE_SHARE_READ` handle before
+        deleting it; any mismatch, `unknown`, or unexpected `missing` state
+        keeps `.ssdrefresh.bak` on disk and raises `ReplaceConflictError`
+        (CSV `conflict_post_replace`, `errors += 1`). Note: verifies the
+        primary unnamed `$DATA` stream (not extra ADS streams).
+      - For `1176` / `1177` (original already gone), attempts fail-closed
+        recovery via `os.rename` (`MoveFileW`, up to 3×; stops immediately on
+        `FileExistsError` so a newly created file is never overwritten) with a
+        loud warning in the log, CSV (`refreshed_recovered`), and `.jsonl`
+        (`"warning"`).
+      - `except BaseException` guard: `.tmp` is deleted ONLY when created by
+        this run (`tmp_created_by_us`) and the original is verified to exist.
    9. Restores timestamps first, then combined basic (`READONLY`, `HIDDEN`,
       `SYSTEM`, `ARCHIVE`) and extra NTFS attributes (`TEMPORARY`,
       `NOT_CONTENT_INDEXED`, `NO_SCRUB_DATA`, `PINNED`, `UNPINNED`).
@@ -319,9 +330,9 @@ C) `hybrid` — v7 System Hybrid (recommended for `C:\`):
   `1–256 MiB`, `thermal_max_c` `45–95 °C`.
 - Sidecar files beside `.exe`/`.py`: `ssd_gentle_refresh_log.jsonl`,
   `ssd_gentle_refresh_queue.json`, `ssd_gentle_refresh_config.json`.
-- Temp files in `%TEMP%`: `ssd_gentle_refresh_v916_scan_<pid>.csv` (UTF-8 BOM,
+- Temp files in `%TEMP%`: `ssd_gentle_refresh_v917_scan_<pid>.csv` (UTF-8 BOM,
   `;`), `ssd_gentle_refresh_disk_<phys_num>.lock`,
-  `SSDGentleRefresh_WebView2_v916\pid_<pid>\`.
+  `SSDGentleRefresh_WebView2_v917\pid_<pid>\`.
 - PNG export: `1600×860 px` straight from HTML5 Canvas (in active UI language).
 
 
@@ -348,7 +359,7 @@ Built-in profiles (3×2 grid):
 - Ignore history (.jsonl)
 
 Recommended workflow:
-1. For `C:\` and `TRIM`, run `SSDGentleRefresh_v9.16.exe` as Administrator.
+1. For `C:\` and `TRIM`, run `SSDGentleRefresh_v9.17.exe` as Administrator.
 2. Switch language (**`CS | EN`**) or theme in the top-right bar anytime.
 3. Pick a drive (or `Browse`), preset, or `Auto` threshold probe.
 4. Run **`DRY-RUN (read)`**, optionally filter/sort/uncheck items in the
@@ -359,7 +370,7 @@ Recommended workflow:
 
 
 ================================================================================
-4. WHAT EVEN v9.16 CANNOT MOVE ON LIVE C:\
+4. WHAT EVEN v9.17 CANNOT MOVE ON LIVE C:\
 ================================================================================
 - `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, NTFS metadata (`$MFT`,
   `$Boot`, `$LogFile`), Volume Shadow Copies (VSS),
@@ -369,10 +380,36 @@ Recommended workflow:
 
 
 ================================================================================
-5. COMPLETE CHANGELOG (ALL VERSIONS v6.0 – v9.16 WEBVIEW)
+5. COMPLETE CHANGELOG (ALL VERSIONS v6.0 – v9.17 WEBVIEW)
 ================================================================================
 
-v9.16 WebView (current — 2026-12-20, closes all 35/35 GPT 6.3 Astra tests)
+v9.17 WebView (current — 2026-12-20, cryptographic audit closure)
+--------------------------------------------------------------------------------
+- In-app audit subtitle updated to "Audited as of v9.17" / "Auditováno k verzi v9.17".
+- #1 (same-size, same-mtime late edit): verify .ssdrefresh.bak primary-stream
+  SHA-256 against src_digest under a FILE_SHARE_READ handle before removal; keep
+  backup and raise ReplaceConflictError (CSV conflict_post_replace, errors += 1)
+  on any mismatch or read failure.
+- #2 (reappearing target during 1176/1177 recovery): switched from os.replace to
+  os.rename (MoveFileW), failing atomically on FileExistsError and keeping both files.
+- #3 (unknown/missing backup state): explicitly raise ReplaceConflictError naming
+  the backup path; never report silent success.
+- #4 (close race at thread publication): final _closing check, _stop_event.clear(),
+  _worker_thread assignment, and t.start() run under one self._lock (in both
+  start_job and run_trim; mutex released outside the lock on cancel).
+  _shutdown_graceful() also waits on self._starting.
+- #5 (unreadable subfolders): iter_eligible_files collects unreadable child folders
+  in unreadable_dirs; _worker_run logs them and preserves the saved DRY-RUN queue.
+- Updated section 2.3 A (unique .tmp, CREATE_NEW, no WRITE_THROUGH, backup SHA-256
+  check, os.rename recovery).
+- Verified: 10/10 real WindowsIO tests in Astra's test_v916.py (44/45 overall;
+  sole difference test_collision_retry reflects obsolete 4-call mock before the
+  5th CreateFileW backup SHA-256 check), 57/57 backend, 17/17 Edge UI (0 JS errors),
+  verified conflict_post_replace CSV & collision+SHA retry, 0 bytecode diffs.
+- Unchanged invariants: P5 = 0.6 × threshold, 10 s SLC cooldown every 32 GiB,
+  PyInstaller build without --uac-admin.
+
+v9.16 WebView (2026-12-20, second round of GPT 6.3 Astra fixes)
 --------------------------------------------------------------------------------
 - In-app audit subtitle updated to "Audited as of v9.16" / "Auditováno k verzi v9.16".
 - #01 (last-window concurrent edit): ReplaceFileW receives a unique lpBackupFileName
@@ -769,13 +806,13 @@ Recommended `.exe` build command:
 
   pyinstaller --onefile --console --hide-console hide-early --clean ^
     --icon=ssd_felcar.ico --add-data "ssd_felcar.ico;." ^
-    --name SSDGentleRefresh_v9.16 ssd_gentle_refresh_v9.16_webview.py
+    --name SSDGentleRefresh_v9.17 ssd_gentle_refresh_v9.17_webview.py
 
-Files in v9.16 WebView:
-- `SSDGentleRefresh_v9.16.exe`
-- `ssd_gentle_refresh_v9.16_webview.py`
-- `readme_pro_ssd_gentle_refresh_v9_13_cs.txt` (Czech)
-- `readme_for_ssd_gentle_refresh_v9_13_en.txt` (English)
+Files in v9.17 WebView:
+- `SSDGentleRefresh_v9.17.exe`
+- `ssd_gentle_refresh_v9.17_webview.py`
+- `readme_pro_ssd_gentle_refresh_v9_17_cs.txt` (Czech)
+- `readme_for_ssd_gentle_refresh_v9_17_en.txt` (English)
 - runtime sidecars: `ssd_gentle_refresh_log.jsonl`,
   `ssd_gentle_refresh_queue.json`, `ssd_gentle_refresh_config.json`
 

@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-9.16_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-9.17_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-100%25_offline-10b981" />
@@ -48,8 +48,10 @@ Over time, electrical charge in rarely rewritten NAND flash cells is commonly hy
 
 ---
 
-## Key Features (v9.16 WebView)
+## Key Features (v9.17 WebView)
 
+- **Cryptographic Audit Closure (v9.17)**:
+  - Post-`ReplaceFileW` `.ssdrefresh.bak` backup is verified via **SHA-256** under a `FILE_SHARE_READ` handle before removal; `unknown`/`missing` state or mismatch keeps both versions and raises `ReplaceConflictError` (`conflict_post_replace`); `1176`/`1177` recovery uses `os.rename` (never overwrites a newly created file); single-lock worker & `TRIM` publication checking `_closing` (while `_shutdown_graceful` also waits on `_starting`); unreadable child directories are tracked to protect saved queues.
 - **Audit Closure (v9.16)**:
   - Atomic unique backup (`lpBackupFileName`) in `ReplaceFileW` preserves even last-nanosecond concurrent edits on disk and reports conflict; `ERROR_FILE_EXISTS = 80` defined; cluster-aligned TBW check on direct `NTFS Move`; folder-mount volume guard blocks host-drive `Move`/`TRIM`/telemetry; `_closing` re-check under lock + deferred close while worker alive; fixed partial `Move` cooldown double-count; propagated root `os.scandir` errors to protect saved queues.
 - **Hardened Data-Loss & Regression Fixes (v9.15)**:
@@ -81,7 +83,7 @@ Over time, electrical charge in rarely rewritten NAND flash cells is commonly hy
 ## Quick Start
 
 ### Option A — Prebuilt Windows EXE (Releases)
-1. Download `SSDGentleRefresh_v9.16.exe` from the [Releases](../../releases) page.
+1. Download `SSDGentleRefresh_v9.17.exe` from the [Releases](../../releases) page.
 2. *(Optional)* Verify the SHA-256 checksum against the attached `.sha256` file.
 3. Because the binary is currently unsigned, Windows SmartScreen may show *"Windows protected your PC"*: click **More info → Run anyway**. See [`SECURITY.md`](SECURITY.md) for details.
 4. Keep the default **`DRY-RUN (read)`** mode first to inspect slow files safely before switching to **`APPLY`**.
@@ -93,11 +95,11 @@ Requirements: Windows 10/11 (64-bit) with Edge WebView2 Runtime, Python 3.11+.
 git clone https://github.com/Tarkin94-a11y/ssd-gentle-refresh.git
 cd ssd-gentle-refresh
 pip install -r requirements.txt
-pythonw src\ssd_gentle_refresh_v9.16_webview.py
+pythonw src\ssd_gentle_refresh_v9.17_webview.py
 ```
 
 ### Build `.exe` Locally
-Run `build.bat` (outputs `dist\SSDGentleRefresh_v9.16.exe`), or inspect the automated GitHub Actions build workflow in [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
+Run `build.bat` (outputs `dist\SSDGentleRefresh_v9.17.exe`), or inspect the automated GitHub Actions build workflow in [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
 
 ---
 
