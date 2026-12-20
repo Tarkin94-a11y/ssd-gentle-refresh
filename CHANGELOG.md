@@ -2,6 +2,26 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v9.15 WebView (2026-12-20)
+Fixes all **12 findings** from the independent GPT 6.3 Astra regression audit (24/24 regression tests now pass) plus wording clarifications. In-app audit notice updated to **"Audited as of v9.15"** / **"Auditováno k verzi v9.15"**.
+- **P0 Data-Loss Fixes:**
+  - **#01:** Re-verify source `st_size`, `st_mtime_ns`, `st_ino`, `st_nlink <= 1`, and `StopRequested` before **every** `ReplaceFileW` retry attempt so a concurrent edit during retry backoff is never overwritten.
+  - **#02:** Allocate unique per-attempt `.tmp` filenames (`.<base>.<pid>.<hex8>.ssdrefresh.tmp`) strictly with `CREATE_NEW` and track `tmp_created_by_us` — never touch, chmod, overwrite, or delete pre-existing `.ssdrefresh.tmp` files.
+- **P1 High-Priority Fixes:**
+  - **#03:** Recompute remaining TBW budget (aligned up to cluster size) before `hybrid` → `NTFS Move` fallback; leave the item in queue if budget is exhausted.
+  - **#04:** Separate `refresh_single_file_replace()` success from post-Replace `os.lstat()` metadata logging so a metadata `WinError 5` never double-counts bytes or triggers a bogus fallback `Move`.
+  - **#05:** Derive `target_drive_letter` uniformly from `real_root` / `final_target` across `VolumeMoveContext`, thermal guard, and `Auto-TRIM` (plus NTFS check on `Auto-TRIM` matching manual `run_trim`).
+  - **#06:** Only set `_shutdown_done = True` once the worker thread has actually exited so subsequent `_shutdown_graceful()` calls continue waiting and cleaning up.
+  - **#07:** Invoke mid-file `chunk_cb` inside both `refresh_single_file_replace()` and `move_file_via_ntfs()` so huge single files (e.g. `80 GiB`) trigger thermal checks and `32 GiB` / `10 s` SLC pauses mid-file while preserving remainder bytes.
+  - **#08:** Normalize `/` → `\` in `normDriveVal()` and only auto-select `drives[0]` on startup when the saved target path is empty (preserving UNC paths, disconnected drives, and `D:/Folder`).
+- **P2 & Polish Fixes:**
+  - **#09:** Move `[NTFS API] ... cluster_size` log inside the `try:` block so `hybrid` → `replace` fallback never crashes with `AttributeError` when `vol_ctx` is `None`.
+  - **#10:** Track `scan_completed_ok` so a `OneDrive`-blocked root or enumeration error never wipes the previous saved `DRY-RUN` queue.
+  - **#11:** Account `effective_bytes` immediately after `move_file_via_ntfs()` succeeds (and log `moved_verify_stopped` if `StopRequested` interrupts post-Move SHA-256).
+  - **#12:** Guard float-to-int `OverflowError` on `max_write_gb` / `min_size_mb` (e.g. `1e300`) before acquiring the disk mutex or setting `_running = True`.
+  - Refined `ReplaceFileW 1177` recovery warning text (`check ACL / ADS / Object ID and stray ~RF*.tmp`) and `stop_job()` status wording during `TRIM`.
+  - Updated READMEs to separate observed `ReadFile` throughput from the NAND charge-drift hypothesis, fix stray `9.13` references and temp filenames, and clarify that live language switches apply immediately to UI and new jobs.
+
 ## v9.14 WebView (2026-12-20)
 Full 4-agent stability, controller-compatibility, data-integrity, and UI audit preparing **SSD Gentle Refresh** for public release. In-app audit notice updated to **"Audited as of v9.14"** / **"Auditováno k verzi v9.14"**.
 - **Controller & Telemetry Compatibility:** Added `resolve_volume_info()` (mount points, `subst`, volume GUIDs, `fs_type`, `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS` for Storage Spaces/spanned volumes), `SetErrorMode` + empty removable slot skipping + sibling partition dedup, strict bus-scoped IOCTL probing (NVMe Log `0x02`/Identify only on `NVMe`/`NVMe-oF`, ATA only on `SATA`/`ATA`, SAT-16 only on fixed `USB`/`SAS`), Admin `GENERIC_READ|GENERIC_WRITE` pass-through handles for SATA/USB SMART, ATA error status & all-`0x00`/`0xFF` rejection, Attr `231` strictly `media_type == "SSD"`, NVMe Log `0x02` descriptor validation (`p_type==3`, `p_dtype==2`, `p_len` bounds, non-clobber retry), fixed double-273 K subtraction (`allow_kelvin=False`), `0–115 °C` support, `SetupAPI`/`CfgMgr32` per-device bounds & `DEVPROP_TYPE_UINT32` checks, and hardened WMI PowerShell fallback (`-NonInteractive`, `DEVNULL`, 6 s timeout).

@@ -8,6 +8,7 @@ import atexit
 import codecs
 from collections import deque
 import re
+import uuid
 import base64
 import csv
 import ctypes
@@ -27,7 +28,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "9.14 WebView"
+VERSION = "9.15 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -65,6 +66,7 @@ FILE_SHARE_READ = 0x00000001
 FILE_SHARE_WRITE = 0x00000002
 FILE_SHARE_DELETE = 0x00000004
 
+CREATE_NEW = 1
 CREATE_ALWAYS = 2
 OPEN_EXISTING = 3
 
@@ -2540,6 +2542,7 @@ def move_file_via_ntfs(
     moved_bytes_out: Optional[List[int]] = None,
     progress_cb=None,
     lang: str = DEFAULT_LANG,
+    chunk_cb=None,
 ) -> Tuple[int, bool]:
     h_file = kernel32.CreateFileW(
         win_path,
@@ -2601,8 +2604,11 @@ def move_file_via_ntfs(
                     )
                     if ok:
                         moved_clusters += got_clusters
+                        delta_b = got_clusters * vol_ctx.cluster_size
                         if moved_bytes_out is not None:
                             moved_bytes_out[0] = moved_clusters * vol_ctx.cluster_size
+                        if chunk_cb is not None and delta_b > 0:
+                            chunk_cb(delta_b)
                         if progress_cb is not None and total_clusters > 0:
                             now_cb = time.perf_counter()
                             if moved_clusters >= total_clusters or (now_cb - last_cb_t) >= 0.1:
@@ -2934,6 +2940,7 @@ def refresh_single_file_replace(
     lang: str = DEFAULT_LANG,
     fs_type: str = "NTFS",
     written_out: Optional[List[int]] = None,
+    chunk_cb=None,
 ) -> Tuple[float, str, Optional[str]]:
     parent_dir = os.path.dirname(win_orig)
     base_name = os.path.basename(win_orig)
@@ -2950,12 +2957,18 @@ def refresh_single_file_replace(
             )
         )
 
-    if len(base_name.encode("utf-16-le")) // 2 > 235:
-        short_hash = hashlib.sha1(base_name.encode("utf-8", errors="surrogatepass")).hexdigest()[:16]
-        tmp_name = f".{short_hash}.ssdrefresh.tmp"
-    else:
-        tmp_name = f".{base_name}.ssdrefresh.tmp"
-    win_tmp = os.path.join(parent_dir, tmp_name)
+    def _make_unique_tmp_path() -> str:
+        suffix = f".{os.getpid()}.{uuid.uuid4().hex[:8]}.ssdrefresh.tmp"
+        max_base_u16 = max(16, 250 - len(suffix))
+        if len(base_name.encode("utf-16-le")) // 2 + 1 > max_base_u16:
+            short_hash = hashlib.sha1(base_name.encode("utf-8", errors="surrogatepass")).hexdigest()[:16]
+            tname = f".{short_hash}{suffix}"
+        else:
+            tname = f".{base_name}{suffix}"
+        return os.path.join(parent_dir, tname)
+
+    win_tmp = _make_unique_tmp_path()
+    tmp_created_by_us = False
     orig_st = os.lstat(win_orig)
     if orig_st.st_size != file_size:
         raise SourceModifiedError(
@@ -2993,30 +3006,28 @@ def refresh_single_file_replace(
                 if (live_attrs & FILE_ATTRIBUTE_REPARSE_POINT) or (live_attrs & UNSUPPORTED_ATTR_MASK) or (live_attrs & (FILE_ATTRIBUTE_OFFLINE | CLOUD_FILE_MASK)):
                     raise SourceModifiedError(_tr(lang, "Atributy souboru se změnily na nepodporovaný/cloud/reparse typ.", "File attributes changed to unsupported/cloud/reparse type."))
                 orig_attrs = live_attrs
-            if _win32_path_state(win_tmp) == "exists" and _win32_path_state(win_orig) == "exists":
-                try:
-                    tst = os.lstat(win_tmp)
-                    if getattr(tst, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT or getattr(tst, "st_nlink", 1) > 1:
-                        os.unlink(win_tmp)
-                except OSError:
-                    pass
-                stale_attrs = kernel32.GetFileAttributesW(win_tmp)
-                if stale_attrs != INVALID_FILE_ATTRIBUTES and (
-                    stale_attrs & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
-                ):
-                    kernel32.SetFileAttributesW(win_tmp, FILE_ATTRIBUTE_NORMAL)
-
-            h_tmp = kernel32.CreateFileW(
-                win_tmp,
-                GENERIC_WRITE,
-                0,
-                None,
-                CREATE_ALWAYS,
-                FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT,
-                None,
-            )
+            # Never touch/unlink/chmod any pre-existing .tmp file; always allocate a brand-new unique file via CREATE_NEW.
+            last_create_err = 0
+            for _c_try in range(4):
+                h_tmp = kernel32.CreateFileW(
+                    win_tmp,
+                    GENERIC_WRITE,
+                    0,
+                    None,
+                    CREATE_NEW,
+                    FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT,
+                    None,
+                )
+                if is_valid_handle(h_tmp):
+                    tmp_created_by_us = True
+                    break
+                last_create_err = ctypes.get_last_error()
+                if last_create_err in (ERROR_FILE_EXISTS, ERROR_ALREADY_EXISTS):
+                    win_tmp = _make_unique_tmp_path()
+                    continue
+                break
             if not is_valid_handle(h_tmp):
-                raise ctypes.WinError(ctypes.get_last_error())
+                raise ctypes.WinError(last_create_err)
 
             # Skip SetEndOfFile pre-alloc on exFAT/FAT32 (avoids synchronous zero-fill doubling SSD wear!)
             if (fs_type or "NTFS").upper() == "NTFS":
@@ -3057,6 +3068,8 @@ def refresh_single_file_replace(
                 copied_total += n
                 if written_out is not None:
                     written_out[0] = copied_total
+                if chunk_cb is not None and n > 0:
+                    chunk_cb(n)
                 if progress_cb is not None and file_size > 0:
                     now_cb = time.perf_counter()
                     if copied_total >= file_size or (now_cb - last_cb_t) >= 0.1:
@@ -3156,6 +3169,21 @@ def refresh_single_file_replace(
 
         last_err = None
         for attempt in range(5):
+            check_pause_and_stop(stop_event, pause_event)
+            cur_st_try = os.lstat(win_orig)
+            if (
+                cur_st_try.st_size != orig_st.st_size
+                or cur_st_try.st_mtime_ns != orig_st.st_mtime_ns
+                or (orig_st.st_ino and cur_st_try.st_ino != orig_st.st_ino)
+                or getattr(cur_st_try, "st_nlink", 1) > 1
+            ):
+                raise SourceModifiedError(
+                    _tr(
+                        lang,
+                        "Soubor se změnil jiným procesem před výměnou — přeskakuji (originál/novější úprava zachována).",
+                        "File modified by another process before replacement — skipping (original/newer edit preserved).",
+                    )
+                )
             ok = kernel32.ReplaceFileW(
                 win_orig, win_tmp, None, REPLACEFILE_IGNORE_MERGE_ERRORS, None, None
             )
@@ -3189,9 +3217,9 @@ def refresh_single_file_replace(
                             recovery_warning = _tr(
                                 lang,
                                 "ReplaceFileW vrátil 1177 — data zachráněna přes os.replace "
-                                "(atributy/streamy zůstaly, zkontroluj případný ~RF*.tmp)",
+                                "(zkontroluj ACL / ADS / Object ID a případný ~RF*.tmp)",
                                 "ReplaceFileW returned 1177 — data recovered via os.replace "
-                                "(attributes/streams kept, check for stray ~RF*.tmp)",
+                                "(check ACL / ADS / Object ID and stray ~RF*.tmp)",
                             )
                         last_err = None
                         break
@@ -3215,8 +3243,8 @@ def refresh_single_file_replace(
                     ERROR_LOCK_VIOLATION,
                     ERROR_UNABLE_TO_REMOVE_REPLACED,
                 )
-                and os.path.exists(win_orig)
-                and os.path.exists(win_tmp)
+                and _win32_path_state(win_orig) == "exists"
+                and _win32_path_state(win_tmp) == "exists"
             ):
                 time.sleep(0.3 * (attempt + 1))
                 continue
@@ -3255,7 +3283,7 @@ def refresh_single_file_replace(
             except OSError:
                 pass
         try:
-            if _win32_path_state(win_tmp) == "exists" and _win32_path_state(win_orig) == "exists":
+            if tmp_created_by_us and _win32_path_state(win_tmp) == "exists" and _win32_path_state(win_orig) == "exists":
                 os.remove(win_tmp)
         except OSError:
             pass
@@ -3297,7 +3325,7 @@ class RefreshBackendAPI:
         self._config_path = os.path.join(base_dir, "ssd_gentle_refresh_config.json")
         self._queue_persisted = False
         self._tmp_csv_path = os.path.join(
-            tempfile.gettempdir(), f"ssd_gentle_refresh_v914_scan_{os.getpid()}.csv"
+            tempfile.gettempdir(), f"ssd_gentle_refresh_v915_scan_{os.getpid()}.csv"
         )
         self._active_disk_mutex: Optional[Any] = None
         self._active_disk_phys: Optional[int] = None
@@ -3739,7 +3767,8 @@ class RefreshBackendAPI:
         set_prevent_sleep(False)
         with self._lock:
             still_alive = self._worker_thread is not None and self._worker_thread.is_alive()
-            self._shutdown_done = True
+            if not still_alive:
+                self._shutdown_done = True
         if not still_alive:
             self._release_active_disk_mutex()
             self._cleanup_temp()
@@ -4284,7 +4313,15 @@ class RefreshBackendAPI:
                     "ok": False,
                     "error": _tr(self._lang, "Teplotní pojistka musí být celé číslo v rozsahu 45–95 °C.", "Thermal guard must be an integer between 45 and 95 °C."),
                 }
-        except ValueError:
+            max_write_bytes_chk = max_write_gb * (1024 ** 3)
+            min_size_bytes_chk = min_size_mb * (1024 * 1024)
+            if not (math.isfinite(max_write_bytes_chk) and math.isfinite(min_size_bytes_chk)):
+                raise OverflowError("numeric overflow")
+            if max_write_gb > 1_000_000 or min_size_mb > 1_000_000_000:
+                raise OverflowError("numeric limit exceeded")
+            _ = int(max_write_bytes_chk)
+            _ = int(min_size_bytes_chk)
+        except (ValueError, OverflowError):
             return {
                 "ok": False,
                 "error": _tr(self._lang, "Zkontroluj číselné hodnoty (práh, min. velikost, TBW limit, blok, teplota — nesmí být NaN/Inf ani záporné).", "Check numeric inputs (threshold, min size, TBW limit, block, temp — no NaN/Inf or negative values)."),
@@ -4447,7 +4484,10 @@ class RefreshBackendAPI:
             if self._pause_started_at is not None:
                 self._paused_accum_s += max(0.0, time.perf_counter() - self._pause_started_at)
                 self._pause_started_at = None
-            self._status = _tr(self._lang, "Zastavuji bezpečně po dokončení aktuální operace...", "Stopping safely after current operation...")
+            if self._job_kind == "trim":
+                self._status = _tr(self._lang, "Zastavuji TRIM (čekám na odpověď systému)...", "Stopping TRIM (waiting for OS response)...")
+            else:
+                self._status = _tr(self._lang, "Zastavuji bezpečně po dokončení aktuální operace...", "Stopping safely after current operation...")
         self._stop_event.set()
         self._pause_event.clear()
         self._terminate_active_trim(force_kill=False)
@@ -4764,7 +4804,8 @@ class RefreshBackendAPI:
         thermal_max_c = int(cfg.get("thermal_max_c", THERMAL_DEFAULT_MAX_C))
         thermal_resume_c = max(30, thermal_max_c - THERMAL_HYSTERESIS_C)
         last_thermal_check_t = 0.0
-        target_drive_letter = get_local_drive_letter(target_path)
+        effective_vol_root = cfg.get("real_root") or cfg.get("final_target") or target_path
+        target_drive_letter = get_local_drive_letter(effective_vol_root)
         method = cfg["method"]
         threshold = cfg["threshold"]
         p5_threshold = threshold * 0.6
@@ -4958,7 +4999,7 @@ class RefreshBackendAPI:
 
         yes_no = lambda b: _tr(lang, "ANO" if b else "NE", "YES" if b else "NO")
         emit("=" * 86 + "\n", "header")
-        emit(_tr(lang, f"SSD Gentle Refresh v{VERSION} (auditovaný engine v8.6)\n", f"SSD Gentle Refresh v{VERSION} (audited engine v8.6)\n"), "header")
+        emit(_tr(lang, f"SSD Gentle Refresh v{VERSION} (auditováno k verzi v9.15)\n", f"SSD Gentle Refresh v{VERSION} (audited as of v9.15)\n"), "header")
         emit(_tr(lang, f"Režim:           {mode_str}\n", f"Mode:            {mode_str}\n"), "header")
         emit(_tr(lang, f"Metoda:          {METHOD_LABELS_I18N[lang][method]}\n", f"Method:          {METHOD_LABELS_I18N[lang][method]}\n"), "header")
         emit(_tr(lang, f"Cíl:             {target_path}\n", f"Target:          {target_path}\n"), "header")
@@ -5004,6 +5045,8 @@ class RefreshBackendAPI:
         stats = self._empty_stats()
         launch_auto_trim_drive: Optional[str] = None
         dry_candidates: List[Dict[str, Any]] = []
+        scan_completed_ok = False
+        root_blocked_onedrive = False
         done_dry_indices: Set[int] = set()
         dry_queue_started = False
         slowest_heap: List[Tuple[float, float, int, Dict[str, Any]]] = []
@@ -5122,11 +5165,21 @@ class RefreshBackendAPI:
                 csv_writer = None
 
             if apply_mode and method in ("hybrid", "move"):
-                drive = get_local_drive_letter(target_path)
+                drive = target_drive_letter
                 if not drive:
                     raise RuntimeError(_tr(lang, "Metoda NTFS Move vyžaduje lokální oddíl s písmenem jednotky (např. C:\\).", "NTFS Move requires a local volume with a drive letter (e.g. C:\\)."))
                 try:
                     vol_ctx = VolumeMoveContext(drive, block_size, lang=lang)
+                    emit(
+                        _tr(
+                            lang,
+                            f"[NTFS API] Oddíl {drive} otevřen: cluster {vol_ctx.cluster_size} B, "
+                            f"celkem {vol_ctx.total_clusters:,} clusterů.\n",
+                            f"[NTFS API] Volume {drive} opened: cluster {vol_ctx.cluster_size} B, "
+                            f"{vol_ctx.total_clusters:,} clusters total.\n",
+                        ),
+                        "ok",
+                    )
                 except (OSError, RuntimeError) as ve:
                     if method == "hybrid":
                         emit(_tr(lang, f"[HYBRID -> v6] NTFS Move nedostupný ({ve}) — pokračuji bezpečným v6 přepisem.\n", f"[HYBRID -> v6] NTFS Move unavailable ({ve}) — falling back to safe v6 Replace.\n"), "warn")
@@ -5135,16 +5188,48 @@ class RefreshBackendAPI:
                         vol_ctx = None
                     else:
                         raise
-                emit(
-                    _tr(
-                        lang,
-                        f"[NTFS API] Oddíl {drive} otevřen: cluster {vol_ctx.cluster_size} B, "
-                        f"celkem {vol_ctx.total_clusters:,} clusterů.\n",
-                        f"[NTFS API] Volume {drive} opened: cluster {vol_ctx.cluster_size} B, "
-                        f"{vol_ctx.total_clusters:,} clusters total.\n",
-                    ),
-                    "ok",
-                )
+
+            def run_slc_pause_and_thermal(cur_p: str) -> None:
+                nonlocal bytes_since_cooldown
+                while bytes_since_cooldown >= COOLDOWN_BYTES:
+                    emit(
+                        _tr(
+                            lang,
+                            f"[PAUZA SLC] Zapsáno/přesunuto {bytes_since_cooldown / (1024**3):.1f} GiB "
+                            f"- {COOLDOWN_SECONDS}s pauza pro SLC cache a chlazení...\n",
+                            f"[SLC PAUSE] Written/moved {bytes_since_cooldown / (1024**3):.1f} GiB "
+                            f"- {COOLDOWN_SECONDS}s pause for SLC cache and cooling...\n",
+                        ),
+                        "warn",
+                    )
+                    slc_start = time.perf_counter()
+                    with self._lock:
+                        slc_prev_paused = self._paused_accum_s
+                        self._progress["cur_file_pct"] = None
+                        self._progress["cur_phase"] = _tr(lang, "SLC pauza", "SLC pause")
+                    slc_lbl = _tr(lang, f"SLC / teplotní pauza ({COOLDOWN_SECONDS} s)...", f"SLC / thermal pause ({COOLDOWN_SECONDS} s)...") if thermal_guard else _tr(lang, f"SLC pauza ({COOLDOWN_SECONDS} s)...", f"SLC pause ({COOLDOWN_SECONDS} s)...")
+                    set_status(slc_lbl, cur_p, stats)
+                    try:
+                        for _ in range(COOLDOWN_SECONDS * 10):
+                            check_pause_and_stop(self._stop_event, self._pause_event)
+                            time.sleep(0.1)
+                    finally:
+                        with self._lock:
+                            up_slc = max(0.0, self._paused_accum_s - slc_prev_paused)
+                            self._paused_accum_s += max(0.0, (time.perf_counter() - slc_start) - up_slc)
+                    check_thermal_guard(cur_p, force_now=True)
+                    bytes_since_cooldown -= COOLDOWN_BYTES
+
+            def make_write_chunk_cb(cur_p: str, acc_ref: List[int]):
+                def _on_chunk(delta_b: int) -> None:
+                    nonlocal bytes_since_cooldown
+                    acc_ref[0] += delta_b
+                    bytes_since_cooldown += delta_b
+                    if bytes_since_cooldown >= COOLDOWN_BYTES:
+                        run_slc_pause_and_thermal(cur_p)
+                    else:
+                        check_thermal_guard(cur_p)
+                return _on_chunk
 
             def execute_ntfs_move(
                 win_p: str,
@@ -5190,6 +5275,7 @@ class RefreshBackendAPI:
                 set_status(_tr(lang, "NTFS Move (jádro)", "NTFS Move (kernel)"), clean_p, stats)
                 size_mib = fsize / (1024 * 1024)
                 moved_acc = [0]
+                mv_chunk_acc = [0]
                 try:
                     mv_lo = 0.25 if (verify_move_sha and pre_sha is not None) else 0.0
                     mv_hi = 0.75 if (verify_move_sha and pre_sha is not None) else 1.0
@@ -5197,6 +5283,7 @@ class RefreshBackendAPI:
                         win_p, vol_ctx, self._stop_event, self._pause_event, moved_acc,
                         progress_cb=_sub_cb(mv_lo, mv_hi, "NTFS Move"),
                         lang=lang,
+                        chunk_cb=make_write_chunk_cb(clean_p, mv_chunk_acc),
                     )
                 except BaseException:
                     partial_bytes = moved_acc[0]
@@ -5256,6 +5343,11 @@ class RefreshBackendAPI:
                 sha_status = "disabled"
                 sha_mismatch = False
 
+                effective_bytes = max(moved_bytes, fsize)
+                stats["refreshed_bytes"] += effective_bytes
+                rem_mv_cd = max(0, effective_bytes - mv_chunk_acc[0])
+                bytes_since_cooldown += rem_mv_cd
+
                 if verify_move_sha and pre_sha is not None:
                     try:
                         after_avg, _, _, _, post_sha = scan_file_blocks(
@@ -5280,6 +5372,19 @@ class RefreshBackendAPI:
                                 sha_status = "mismatch"
                                 sha_mismatch = True
                     except StopRequested:
+                        write_jsonl_record({
+                            "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+                            "status": "moved_verify_stopped",
+                            "engine": "ntfs_move",
+                            "path": clean_p,
+                            "size": fsize,
+                            "moved_bytes": effective_bytes,
+                            "mtime_ns": orig_mtime_ns,
+                            "sha256": "",
+                            "sha_verified": False,
+                            "sha_status": "verify_stopped",
+                        })
+                        emit(_tr(lang, f"[NTFS MOVE] Přesun ({effective_bytes / (1024**2):.1f} MiB) dokončen, post-SHA zastavena uživatelem | {clean_p}\n", f"[NTFS MOVE] Move ({effective_bytes / (1024**2):.1f} MiB) completed, post-SHA stopped by user | {clean_p}\n"), "warn")
                         raise
                     except OSError:
                         sha_note = _tr(lang, "zamčeno pro ověření — bez SHA", "locked for verify — no SHA")
@@ -5291,9 +5396,6 @@ class RefreshBackendAPI:
                     sha_note = _tr(lang, "zamčený OS soubor — bez SHA", "locked OS file — no SHA")
                     sha_status = "locked_source"
 
-                effective_bytes = max(moved_bytes, fsize)
-                bytes_since_cooldown += effective_bytes
-
                 try:
                     new_st = os.lstat(win_p)
                     new_mtime = new_st.st_mtime_ns
@@ -5302,7 +5404,6 @@ class RefreshBackendAPI:
 
                 if sha_mismatch:
                     stats["errors"] += 1
-                    stats["refreshed_bytes"] += effective_bytes
                     write_jsonl_record({
                         "ts": datetime.datetime.now().isoformat(timespec="seconds"),
                         "status": "sha_mismatch",
@@ -5351,7 +5452,6 @@ class RefreshBackendAPI:
 
                 stats["refreshed_files"] += 1
                 stats["moved_files"] += 1
-                stats["refreshed_bytes"] += effective_bytes
                 if verify_move_sha and not sha_verified:
                     stats["moved_unverified"] += 1
 
@@ -5453,6 +5553,7 @@ class RefreshBackendAPI:
 
                     seen_queue_inodes: Set[Tuple[int, int]] = set()
                     queued_cum_bytes = 0
+                    scan_completed_ok = False
                     if root_blocked_onedrive:
                         work_items: Any = ()
                     elif use_dry_queue:
@@ -6064,6 +6165,11 @@ class RefreshBackendAPI:
                             else:
                                 set_status(_tr(lang, "Přepisuji + SHA-256 (v6)", "Rewriting + SHA-256 (v6)"), clean_path, stats)
                                 written_acc = [0]
+                                rep_chunk_acc = [0]
+                                replace_succeeded = False
+                                after_mb = 0.0
+                                sha_hex = ""
+                                rec_warn = None
                                 try:
                                     after_mb, sha_hex, rec_warn = refresh_single_file_replace(
                                         win_path,
@@ -6078,25 +6184,81 @@ class RefreshBackendAPI:
                                         lang=lang,
                                         fs_type=cfg.get("fs_type", "NTFS"),
                                         written_out=written_acc,
+                                        chunk_cb=make_write_chunk_cb(clean_path, rep_chunk_acc),
                                     )
+                                    replace_succeeded = True
+                                except (OSError, RuntimeError, StopRequested) as e:
+                                    if written_acc[0] > 0:
+                                        stats["refreshed_bytes"] += written_acc[0]
+                                        bytes_since_cooldown += max(0, written_acc[0] - rep_chunk_acc[0])
+                                    if isinstance(e, StopRequested):
+                                        raise
+                                    can_fallback = (
+                                        method == "hybrid"
+                                        and vol_ctx is not None
+                                        and (
+                                            getattr(e, "winerror", None)
+                                            in (
+                                                ERROR_ACCESS_DENIED,
+                                                ERROR_SHARING_VIOLATION,
+                                                ERROR_LOCK_VIOLATION,
+                                                ERROR_INVALID_NAME,
+                                                ERROR_FILENAME_EXCED_RANGE,
+                                            )
+                                            or isinstance(e, InsufficientSpaceError)
+                                            or "Nedostatek volného místa" in str(e)
+                                            or "Insufficient free space" in str(e)
+                                        )
+                                    )
+                                    if can_fallback:
+                                        cl_sz = max(1, int(getattr(vol_ctx, "cluster_size", 4096) or 4096))
+                                        move_need_bytes = ((file_size + cl_sz - 1) // cl_sz) * cl_sz
+                                        remaining_tbw_fb = max_write_bytes - stats["refreshed_bytes"]
+                                        if move_need_bytes > remaining_tbw_fb:
+                                            tbw_limit_reached = True
+                                            stats["tbw_skipped"] += 1
+                                            emit(
+                                                _tr(
+                                                    lang,
+                                                    f"[TBW LIMIT - FALLBACK PŘESKOČEN] {move_need_bytes / (1024**3):.2f} GiB pro NTFS Move se nevejde do zbývajících {max(0, remaining_tbw_fb) / (1024**3):.2f} GiB (ponecháno ve frontě) | {clean_path}\n",
+                                                    f"[TBW LIMIT - FALLBACK SKIPPED] {move_need_bytes / (1024**3):.2f} GiB for NTFS Move does not fit in remaining {max(0, remaining_tbw_fb) / (1024**3):.2f} GiB (kept in queue) | {clean_path}\n",
+                                                ),
+                                                "warn",
+                                            )
+                                            did_write = False
+                                        else:
+                                            did_write = execute_ntfs_move(
+                                                win_path, clean_path, file_size, mtime_ns, avg_mb, p5_mb, cur_pt_id, cum_gib,
+                                                progress_cb=apply_file_cb,
+                                            )
+                                            if use_dry_queue and stats["errors"] == errors_before_apply:
+                                                done_dry_indices.add(item_idx)
+                                    else:
+                                        raise
+
+                                if replace_succeeded:
                                     stats["refreshed_files"] += 1
                                     stats["replaced_files"] += 1
                                     stats["refreshed_bytes"] += file_size
-                                    bytes_since_cooldown += file_size
+                                    bytes_since_cooldown += max(0, file_size - rep_chunk_acc[0])
                                     did_write = True
                                     if use_dry_queue:
                                         done_dry_indices.add(item_idx)
                                     if rec_warn:
                                         stats["recovered_replace_warnings"] += 1
 
-                                    new_st = os.lstat(win_path)
+                                    try:
+                                        new_st = os.lstat(win_path)
+                                        new_mtime_ns_rep = new_st.st_mtime_ns
+                                    except OSError:
+                                        new_mtime_ns_rep = mtime_ns
                                     log_rec: Dict[str, Any] = {
                                         "ts": datetime.datetime.now().isoformat(timespec="seconds"),
                                         "status": "refreshed",
                                         "engine": "replace_v6",
                                         "path": clean_path,
                                         "size": file_size,
-                                        "mtime_ns": new_st.st_mtime_ns,
+                                        "mtime_ns": new_mtime_ns_rep,
                                         "before_avg": round(avg_mb, 1) if avg_mb is not None else None,
                                         "before_p5": round(p5_mb, 1) if p5_mb is not None else None,
                                         "after_avg": round(after_mb, 1),
@@ -6164,70 +6326,8 @@ class RefreshBackendAPI:
                                             ),
                                             "ok",
                                         )
-                                except (OSError, RuntimeError, StopRequested) as e:
-                                    if isinstance(e, StopRequested):
-                                        if written_acc[0] > 0:
-                                            stats["refreshed_bytes"] += written_acc[0]
-                                            bytes_since_cooldown += written_acc[0]
-                                        raise
-                                    if written_acc[0] > 0:
-                                        stats["refreshed_bytes"] += written_acc[0]
-                                        bytes_since_cooldown += written_acc[0]
-                                    can_fallback = (
-                                        method == "hybrid"
-                                        and vol_ctx is not None
-                                        and (
-                                            getattr(e, "winerror", None)
-                                            in (
-                                                ERROR_ACCESS_DENIED,
-                                                ERROR_SHARING_VIOLATION,
-                                                ERROR_LOCK_VIOLATION,
-                                                ERROR_INVALID_NAME,
-                                                ERROR_FILENAME_EXCED_RANGE,
-                                            )
-                                            or isinstance(e, InsufficientSpaceError)
-                                            or "Nedostatek volného místa" in str(e)
-                                            or "Insufficient free space" in str(e)
-                                        )
-                                    )
-                                    if can_fallback:
-                                        did_write = execute_ntfs_move(
-                                            win_path, clean_path, file_size, mtime_ns, avg_mb, p5_mb, cur_pt_id, cum_gib,
-                                            progress_cb=apply_file_cb,
-                                        )
-                                        if use_dry_queue and stats["errors"] == errors_before_apply:
-                                            done_dry_indices.add(item_idx)
-                                    else:
-                                        raise
-
                             if did_write and bytes_since_cooldown >= COOLDOWN_BYTES:
-                                emit(
-                                    _tr(
-                                        lang,
-                                        f"[PAUZA SLC] Zapsáno/přesunuto {bytes_since_cooldown / (1024**3):.1f} GiB "
-                                        f"- {COOLDOWN_SECONDS}s pauza pro SLC cache a chlazení...\n",
-                                        f"[SLC PAUSE] Written/moved {bytes_since_cooldown / (1024**3):.1f} GiB "
-                                        f"- {COOLDOWN_SECONDS}s pause for SLC cache and cooling...\n",
-                                    ),
-                                    "warn",
-                                )
-                                slc_start = time.perf_counter()
-                                with self._lock:
-                                    slc_prev_paused = self._paused_accum_s
-                                    self._progress["cur_file_pct"] = None
-                                    self._progress["cur_phase"] = _tr(lang, "SLC pauza", "SLC pause")
-                                slc_lbl = _tr(lang, f"SLC / teplotní pauza ({COOLDOWN_SECONDS} s)...", f"SLC / thermal pause ({COOLDOWN_SECONDS} s)...") if thermal_guard else _tr(lang, f"SLC pauza ({COOLDOWN_SECONDS} s)...", f"SLC pause ({COOLDOWN_SECONDS} s)...")
-                                set_status(slc_lbl, clean_path, stats)
-                                try:
-                                    for _ in range(COOLDOWN_SECONDS * 10):
-                                        check_pause_and_stop(self._stop_event, self._pause_event)
-                                        time.sleep(0.1)
-                                finally:
-                                    with self._lock:
-                                        up_slc = max(0.0, self._paused_accum_s - slc_prev_paused)
-                                        self._paused_accum_s += max(0.0, (time.perf_counter() - slc_start) - up_slc)
-                                check_thermal_guard(clean_path, force_now=True)
-                                bytes_since_cooldown = 0
+                                run_slc_pause_and_thermal(clean_path)
                             item_accounted = True
 
                         except StopRequested:
@@ -6283,6 +6383,8 @@ class RefreshBackendAPI:
                                 prog_files_done += 1
                             update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
 
+                    if not root_blocked_onedrive:
+                        scan_completed_ok = True
                 except StopRequested:
                     stopped_by_user = True
                     emit(_tr(lang, "\n[ZASTAVENO UŽIVATELEM] Bezpečné ukončení (data jsou konzistentní).\n", "\n[STOPPED BY USER] Safe shutdown (data is consistent).\n"), "warn")
@@ -6395,7 +6497,7 @@ class RefreshBackendAPI:
                 and not self._closing
                 and stats["refreshed_files"] > 0
             ):
-                if target_drive_letter and self._admin_mode:
+                if target_drive_letter and self._admin_mode and (not cfg.get("fs_type") or str(cfg.get("fs_type")).upper() == "NTFS"):
                     launch_auto_trim_drive = target_drive_letter
                     emit(_tr(lang, f"[AUTO-TRIM] Po dokončení APPLY automaticky spouštím defrag {target_drive_letter} /L...\n", f"[AUTO-TRIM] Automatically running defrag {target_drive_letter} /L after APPLY...\n"), "header")
                 elif not self._admin_mode:
@@ -6459,11 +6561,13 @@ class RefreshBackendAPI:
                             "count": len(dry_candidates),
                             "total_bytes": sum(int(c.get("size", 0)) for c in dry_candidates),
                         }
-                    elif not stopped_by_user:
+                        self._save_dry_queue_locked()
+                        self._dry_queue_ver += 1
+                    elif scan_completed_ok and not root_blocked_onedrive and not stopped_by_user:
                         self._last_dry_candidates = []
                         self._last_dry_meta = None
-                    self._save_dry_queue_locked()
-                    self._dry_queue_ver += 1
+                        self._save_dry_queue_locked()
+                        self._dry_queue_ver += 1
 
             do_auto_trim = False
             if launch_auto_trim_drive:
@@ -6518,7 +6622,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v9.14</title>
+<title>SSD Gentle Refresh v9.15</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -7116,8 +7220,8 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.14</span></div>
-        <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno k verzi v9.14 · ReplaceFileW &amp; NTFS Defrag API · 4Kn / 512e</div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.15</span></div>
+        <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno k verzi v9.15 · ReplaceFileW &amp; NTFS Defrag API · 4Kn / 512e</div>
       </div>
     </div>
     <div class="top-actions">
@@ -7498,7 +7602,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <script>
 const I18N = {
   cs: {
-    brandSub: "Auditováno k verzi v9.14 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
+    brandSub: "Auditováno k verzi v9.15 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
     checkingRights: "Kontroluji práva...",
     admin: "Správce",
     stdUser: "Standardní uživatel",
@@ -7814,8 +7918,9 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Novinky v9.6–v9.14 WebView</h3>
+        <h3>Novinky v9.6–v9.15 WebView</h3>
         <ul>
+          <li><strong>Regresní audit P0–P2 (v9.15):</strong> unikátní <code>.tmp</code> s <code>CREATE_NEW</code> (nikdy nepřepíše ani nesmaže cizí <code>.tmp</code>), opětovná kontrola identity/velikosti/odkazů zdroje před každým pokusem <code>ReplaceFileW</code>, přepočet TBW před hybridním fallbackem, oddělení post-Replace <code>lstat</code> od výměny, jednotné písmeno disku z <code>real_root</code> pro Move/teplotu/Auto-TRIM, oprava <code>_shutdown_done</code> při živém workeru, průběžné SLC/tepelné pauzy uvnitř velkých souborů, zachování uložené cesty v UI, oprava <code>vol_ctx=None</code> logu, ochrana fronty při OneDrive skipu či chybě skenu, účtování přesunutých bajtů při Stop během post-Move SHA, ochrana <code>OverflowError</code> u TBW limitu a přesnější text u <code>ReplaceFileW 1177</code> i stopnutí <code>TRIM</code>.</li>
           <li><strong>Kompletní audit stability a kompatibility (v9.14):</strong> detekce souborového systému (<code>NTFS</code>/<code>ReFS</code>/<code>exFAT</code>/<code>FAT32</code>), bezpečné <code>hybrid</code> → <code>replace</code> bez Správce/na ne-NTFS, <code>SetErrorMode</code>, zpřísněné IOCTL sondy řadičů + ATA status a <code>GENERIC_READ|WRITE</code> pro SATA/USB SMART jako Správce, oprava <code>Global\</code> mutex DACL a timeoutu, fallback do <code>%LOCALAPPDATA%</code> při read-only složce, izolovaná WebView2 složka pro více instancí, <code>MessageBoxW</code> při chybějícím WebView2, <code>EnumWindows</code> dle PID, odstranění <code>WRITE_THROUGH</code> bouří na USB, ochrana proti symlink TOCTOU, cloudovým souborům a <code>Infinity</code> smyčce v grafu.</li>
           <li><strong>EZ / Pro režim + vylepšení (v9.13):</strong> přepínač <code>EZ | Pro</code> v horní liště (uložen v <code>config.json</code>), automatický návrh profilu po kliknutí na kartu disku v režimu <code>EZ</code>, instantní stylovaný S.M.A.R.T. tooltip místo pomalého Windows <code>title</code>, skutečný jádrový mutex <code>Global\\SSDGentleRefresh_Disk_&lt;N&gt;</code> (<code>CreateMutexW</code> s fallbackem <code>Local\\</code>) a varování při S.M.A.R.T. problémech před <code>APPLY</code>.</li>
           <li><strong>Oprava vypnutí tepelné pojistky (v9.12):</strong> opraven HTML5 bug v řádku <em>Tepelná pojistka</em> (dva <code>&lt;input&gt;</code> elementy uvnitř jednoho <code>&lt;label&gt;</code> způsobovaly, že kliknutí na přepínač i text vždy přesměrovalo fokus do políčka teploty <code>70</code> místo přepnutí pojistky). Při vypnuté pojistce teď log a status ukazují čistě <code>SLC pauza</code>.</li>
@@ -7829,7 +7934,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v9.14</h3>
+        <h3>Co na živém C:\\ nepřesune ani v9.15</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -7838,7 +7943,7 @@ const I18N = {
       </div>`,
   },
   en: {
-    brandSub: "Audited as of v9.14 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
+    brandSub: "Audited as of v9.15 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
     checkingRights: "Checking rights...",
     admin: "Administrator",
     stdUser: "Standard user",
@@ -8154,8 +8259,9 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>New in v9.6–v9.14 WebView</h3>
+        <h3>New in v9.6–v9.15 WebView</h3>
         <ul>
+          <li><strong>Regression audit P0–P2 (v9.15):</strong> unique <code>.tmp</code> with <code>CREATE_NEW</code> (never overwrites or deletes foreign <code>.tmp</code>), re-check source identity/size/links before every <code>ReplaceFileW</code> attempt, recompute TBW before hybrid fallback, separate post-Replace <code>lstat</code> from replacement, unified drive letter from <code>real_root</code> for Move/thermal/Auto-TRIM, keep <code>_shutdown_done</code> false while worker is alive, mid-file SLC/thermal pauses on huge files, preserve saved target path on startup, fix <code>vol_ctx=None</code> log crash, guard queue against OneDrive skip / scan errors, count moved bytes on Stop during post-Move SHA, guard <code>OverflowError</code> on TBW limits, and refine <code>ReplaceFileW 1177</code> / <code>TRIM</code> stop messages.</li>
           <li><strong>Full stability &amp; compatibility audit (v9.14):</strong> filesystem detection (<code>NTFS</code>/<code>ReFS</code>/<code>exFAT</code>/<code>FAT32</code>), safe <code>hybrid</code> → <code>replace</code> fallback without Admin/on non-NTFS, <code>SetErrorMode</code>, stricter controller IOCTL probes + ATA status checks + Admin <code>GENERIC_READ|WRITE</code> for SATA/USB SMART, <code>Global\</code> mutex DACL &amp; timeout fix, read-only install fallback to <code>%LOCALAPPDATA%</code>, per-instance WebView2 folder, <code>MessageBoxW</code> if WebView2 Runtime is missing, PID-scoped <code>EnumWindows</code>, dropped per-chunk <code>WRITE_THROUGH</code> FUA storms, symlink TOCTOU/cloud/ReFS guards, and graph <code>Infinity</code> loop protection.</li>
           <li><strong>EZ / Pro mode &amp; upgrades (v9.13):</strong> top-bar <code>EZ | Pro</code> switcher (persisted in <code>config.json</code>), auto-profile on drive-card click in <code>EZ</code> mode, instant styled S.M.A.R.T. hover popover replacing slow native Windows <code>title</code>, true kernel <code>Global\\SSDGentleRefresh_Disk_&lt;N&gt;</code> mutex (<code>CreateMutexW</code> with <code>Local\\</code> fallback), and S.M.A.R.T. health warnings before <code>APPLY</code>.</li>
           <li><strong>Thermal guard toggle fix (v9.12):</strong> fixed an HTML5 bug on the <em>Thermal guard</em> row (two <code>&lt;input&gt;</code> elements inside one implicit <code>&lt;label&gt;</code> routed clicks on the switch and text to the <code>70</code> °C box instead of toggling the switch). When turned off, status now reads purely <code>SLC pause</code>.</li>
@@ -8169,7 +8275,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v9.14 cannot move on live C:\\</h3>
+        <h3>What even v9.15 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -8950,7 +9056,7 @@ function hideDriveTip() {
 }
 
 function normDriveVal(v) {
-  const s = String(v || "").trim().toUpperCase();
+  const s = String(v || "").trim().replace(/\//g, "\\").toUpperCase();
   return /^[A-Z]:$/.test(s) ? (s + "\\") : s;
 }
 
@@ -9778,7 +9884,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.14 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.15 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -10153,7 +10259,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "9.14 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "9.15 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
@@ -10166,10 +10272,10 @@ async function initApp() {
   state.customProfiles = info.custom_profiles || {};
   applyStaticI18n();
   syncDryQueue(info.dry_queue, info.dry_queue_ver);
-  if (info.drives && info.drives.length && !info.drives.some(d => normDriveVal($("targetInput").value).startsWith(d.drive.toUpperCase()))) {
+  if (info.drives && info.drives.length && !$("targetInput").value.trim()) {
     $("targetInput").value = info.drives[0].drive;
-    highlightActiveDrive();
   }
+  highlightActiveDrive();
   setupHints();
   setupHover();
   window.addEventListener("resize", () => { hideDriveTip(); if ($("tab-graph").classList.contains("active")) drawGraph(); });
@@ -10213,7 +10319,7 @@ def main() -> None:
         if not _base:
             continue
         try:
-            cand = os.path.join(_base, "SSDGentleRefresh_WebView2_v914", f"pid_{os.getpid()}")
+            cand = os.path.join(_base, "SSDGentleRefresh_WebView2_v915", f"pid_{os.getpid()}")
             os.makedirs(cand, exist_ok=True)
             wv2_dir = cand
             break
@@ -10231,7 +10337,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.14")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.15")
     except Exception:
         pass
 
@@ -10295,7 +10401,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v9.14",
+                    "SSD Gentle Refresh v9.15",
                     0x10,
                 )
             sys.exit(1)
@@ -10304,7 +10410,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v9.14",
+                "SSD Gentle Refresh v9.15",
                 0x10,
             )
         sys.exit(1)

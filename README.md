@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-9.14_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-9.15_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-100%25_offline-10b981" />
@@ -38,7 +38,7 @@
 
 ## Why SSD Gentle Refresh?
 
-Over time, electrical charge in rarely rewritten NAND flash cells drifts (*data retention loss*), causing extra ECC work and sudden drops in sequential read speed. Unlike whole-disk tools that blindly rewrite every sector (including free space), **SSD Gentle Refresh**:
+Over time, electrical charge in rarely rewritten NAND flash cells is commonly hypothesized to drift (*data retention loss*), increasing ECC work and lowering read throughput. Note that this tool measures **observed `ReadFile` throughput** directly via `FILE_FLAG_NO_BUFFERING` — low speed alone cannot prove the physical NAND cause or cell placement. Unlike whole-disk tools that blindly rewrite every sector (including free space), **SSD Gentle Refresh**:
 
 - **Bypasses Windows RAM cache** (`FILE_FLAG_NO_BUFFERING` + aligned `VirtualAlloc` buffers) to measure real drive throughput.
 - **Refreshes only genuinely slow files** (average speed or `P5` tail drop below threshold, with Anti-jitter confirmation) — protecting TBW.
@@ -48,8 +48,11 @@ Over time, electrical charge in rarely rewritten NAND flash cells drifts (*data 
 
 ---
 
-## Key Features (v9.14 WebView)
+## Key Features (v9.15 WebView)
 
+- **Hardened Data-Loss & Regression Fixes (v9.15)**:
+  - Unique per-attempt `.tmp` filenames created strictly with `CREATE_NEW` (never overwrites or deletes pre-existing `.ssdrefresh.tmp` recovery copies); full source identity/size/`mtime_ns`/`st_nlink`/Stop re-verification before every `ReplaceFileW` retry.
+  - Strict TBW budget re-check before `hybrid` → `NTFS Move` fallback, separated post-Replace `lstat` accounting, unified volume resolution (`real_root` / `final_target`) across lock/telemetry/Move/`Auto-TRIM`, mid-file SLC/thermal pauses on huge files, preserved saved target paths on UI startup, protected queue on `OneDrive` skip or scan errors, `_shutdown_done` kept false while worker is alive, and `OverflowError` guards before locking.
 - **Audited Cross-Controller Engine (v9.14)**:
   - Full 4-agent stability & compatibility audit across NVMe, SATA, USB bridges, Storage Spaces/spanned volumes, `ReFS` / `exFAT` / `FAT32`, and multi-instance Windows runs (`Global\SSDGentleRefresh_Disk_<N>` mutex with least-privilege DACL + `OpenMutexW`).
   - Safe `hybrid` → `v6 Replace` degradation without Admin or on non-NTFS volumes, automatic read-only install fallback to `%LOCALAPPDATA%\SSDGentleRefresh`, isolated per-PID WebView2 profiles, and clear `MessageBoxW` prompt if WebView2 Runtime is missing.
@@ -76,7 +79,7 @@ Over time, electrical charge in rarely rewritten NAND flash cells drifts (*data 
 ## Quick Start
 
 ### Option A — Prebuilt Windows EXE (Releases)
-1. Download `SSDGentleRefresh_v9.14.exe` from the [Releases](../../releases) page.
+1. Download `SSDGentleRefresh_v9.15.exe` from the [Releases](../../releases) page.
 2. *(Optional)* Verify the SHA-256 checksum against the attached `.sha256` file.
 3. Because the binary is currently unsigned, Windows SmartScreen may show *"Windows protected your PC"*: click **More info → Run anyway**. See [`SECURITY.md`](SECURITY.md) for details.
 4. Keep the default **`DRY-RUN (read)`** mode first to inspect slow files safely before switching to **`APPLY`**.
@@ -88,11 +91,11 @@ Requirements: Windows 10/11 (64-bit) with Edge WebView2 Runtime, Python 3.11+.
 git clone https://github.com/Tarkin94-a11y/ssd-gentle-refresh.git
 cd ssd-gentle-refresh
 pip install -r requirements.txt
-pythonw src\ssd_gentle_refresh_v9.14_webview.py
+pythonw src\ssd_gentle_refresh_v9.15_webview.py
 ```
 
 ### Build `.exe` Locally
-Run `build.bat` (outputs `dist\SSDGentleRefresh_v9.14.exe`), or inspect the automated GitHub Actions build workflow in [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
+Run `build.bat` (outputs `dist\SSDGentleRefresh_v9.15.exe`), or inspect the automated GitHub Actions build workflow in [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
 
 ---
 
