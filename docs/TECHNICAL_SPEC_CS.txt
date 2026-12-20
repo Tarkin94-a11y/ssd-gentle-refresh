@@ -1,14 +1,14 @@
 ================================================================================
-SSD GENTLE REFRESH v9.15 WEBVIEW (ČEŠTINA)
-Kompletní technická specifikace, návod k použití a souhrnný changelog (v6.0–v9.15)
+SSD GENTLE REFRESH v9.16 WEBVIEW (ČEŠTINA)
+Kompletní technická specifikace, návod k použití a souhrnný changelog (v6.0–v9.16)
 Selektivní obnova studených dat na NVMe SSD pro Windows 10/11 (4Kn / 512e / 512n)
 ================================================================================
 
 Tento dokument sjednocuje všechny informace ze starších readme v C:\Tools
-(v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12, v9.13, v9.14) a doplňuje
-je o přesnou technickou specifikaci aktuální dvojjazyčné verze v9.15 WebView
+(v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12, v9.13, v9.14, v9.15) a doplňuje
+je o přesnou technickou specifikaci aktuální dvojjazyčné verze v9.16 WebView
 (CS / EN) podle reálného kódu. Anglická verze tohoto dokumentu je uložena jako
-`readme_for_ssd_gentle_refresh_v9_15_en.txt`.
+`readme_for_ssd_gentle_refresh_v9_16_en.txt`.
 
 Poznámka k archivu readme:
 - Verze v6.0, v7.0 a v8.4 nemají v C:\Tools samostatný readme soubor; jejich
@@ -21,7 +21,7 @@ Poznámka k archivu readme:
 1. O PROGRAMU A PRINCIPU FUNGOVÁNÍ
 ================================================================================
 SSD Gentle Refresh je samostatná Windows utilita s moderním offline grafickým
-rozhraním (Edge WebView2 přes pywebview) s enginem auditovaným k verzi v9.15
+rozhraním (Edge WebView2 přes pywebview) s enginem auditovaným k verzi v9.16
 (navazujícím na Win32/NTFS základ v8.6). Hledá a cíleně obnovuje tzv. studené (zpomalené) soubory na SSD.
 
 U dlouho nepřepisovaných dat na NAND flash pamětech se jako běžná hypotéza
@@ -32,7 +32,7 @@ nelze jednoznačně určit fyzickou příčinu propadu ani umístění dat uvnit
 
 Na rozdíl od klasických nástrojů, které přepisují celý povrch disku sektor po
 sektoru včetně zdravých dat a volného místa, SSD Gentle Refresh:
-  - měří reálnou rychlost čtení přímo z NAND (mimo RAM cache Windows),
+  - měří pozorovanou rychlost Win32 ReadFile mimo RAM cache Windows (FILE_FLAG_NO_BUFFERING),
   - obnovuje jen skutečně zpomalené soubory (šetří TBW),
   - nepřepisuje volné místo a zachovává funkční TRIM / FTL mapování,
   - zvládá i živý systémový disk C:\ včetně C:\Windows, Program Files a WinSxS.
@@ -45,7 +45,7 @@ Srovnání s ostatními nástroji:
   Placená funkce, přepisuje celý povrch bez selektivity, nelze na živém OS.
 - SpinRite 6.1:
   Běží pod FreeDOSem bez nativního NVMe ovladače a UEFI/Secure Boot.
-- SSD Gentle Refresh v9.13 WebView:
+- SSD Gentle Refresh v9.16 WebView:
   Nativní pro Windows 10/11 a NVMe, plně dvojjazyčný (CS / EN), měří reálnou
   degradaci, šetří TBW, zachovává TRIM, ukládá trvalou interaktivní frontu
   DRY-RUN -> APPLY bez dvojího skenu, hlídá teplotu NVMe i souběžný přístup na
@@ -64,7 +64,7 @@ Porovnat CSV.
 
 
 ================================================================================
-2. KOMPLETNÍ TECHNICKÁ SPECIFIKACE (v9.13 WEBVIEW)
+2. KOMPLETNÍ TECHNICKÁ SPECIFIKACE (v9.16 WEBVIEW)
 ================================================================================
 
 2.1 Rozhraní, architektura a přepínač jazyků CS / EN (100 % offline)
@@ -78,7 +78,7 @@ Porovnat CSV.
       (`[Správce]`/`[Standardní uživatel]` vs. `[Administrator]`/`[Standard user]`),
       nápovědu po najetí myší, celou záložku `Nápověda` / `Help`, osy/legendu/
       tooltip i PNG export grafu, dialogy, toasty, karty disků, validační chyby,
-      výstup `TRIM` i veškeré budoucí řádky logu a souhrnů z backendu (`_tr`).
+      UI a nově spouštěné úlohy z backendu (`_tr`; běžící úloha si zachová jazyk z okamžiku startu).
     * Zvolený jazyk a motiv se ukládají do `ssd_gentle_refresh_config.json` (`"lang"`, `"theme"`), protože `about:blank` v WebView2 blokuje `localStorage` (fallback pro starší prostředí ponechán).
       úroveň souboru `ssd_gentle_refresh_config.json` (`"lang": "cs" | "en"`).
     * Strojové stavy v `.jsonl` a CSV (`refreshed`, `partial_move`,
@@ -95,8 +95,8 @@ Porovnat CSV.
     * `DWMWA_CAPTION_COLOR = 35` (COLORREF `0x001B110C` dark / `0x00FBF6F3` light)
     * `DWMWA_TEXT_COLOR = 36` (COLORREF `0x00F5ECE6` dark / `0x00231914` light)
 - Okno: výchozí `1280×860 px`, minimum `1020×680 px`, DPI-aware
-  (`SetProcessDpiAwareness(1)`), AppUserModelID `SSDGentleRefresh.v9.13`.
-- Data WebView2: `%TEMP%\SSDGentleRefresh_WebView2_v915\pid_<pid>`.
+  (`SetProcessDpiAwareness(1)`), AppUserModelID `SSDGentleRefresh.v9.16`.
+- Data WebView2: `%TEMP%\SSDGentleRefresh_WebView2_v916\pid_<pid>`.
 - 5 záložek (v pořadí zleva doprava):
     1) Graf měření / Measurement Graph (HiDPI HTML5 Canvas bez matplotlib a bez
        Pillow, zoom kolečkem/tažením, kliknutí -> Průzkumník, baseline CSV)
@@ -309,9 +309,9 @@ C) `hybrid` — v7 Systémový hybrid (doporučeno pro `C:\`):
   `block_mb` `1–256 MiB`, `thermal_max_c` `45–95 °C`.
 - Soubory vedle `.exe`/`.py`: `ssd_gentle_refresh_log.jsonl`,
   `ssd_gentle_refresh_queue.json`, `ssd_gentle_refresh_config.json`.
-- Dočasné soubory v `%TEMP%`: `ssd_gentle_refresh_v99_scan_<pid>.csv`
+- Dočasné soubory v `%TEMP%`: `ssd_gentle_refresh_v916_scan_<pid>.csv`
   (UTF-8 BOM, `;`), `ssd_gentle_refresh_disk_<phys_num>.lock`,
-  `SSDGentleRefresh_WebView2_v915\pid_<pid>\`.
+  `SSDGentleRefresh_WebView2_v916\pid_<pid>\`.
 - Export PNG: `1600×860 px` přímo z HTML5 Canvasu (v jazyce aktivního UI).
 
 
@@ -338,7 +338,7 @@ Rychlé profily (mřížka 3×2):
 - Ignorovat historii (.jsonl)
 
 Doporučený postup:
-1. Pro `C:\` a `TRIM` spusť `SSDGentleRefresh_v9.15.exe` jako Správce.
+1. Pro `C:\` a `TRIM` spusť `SSDGentleRefresh_v9.16.exe` jako Správce.
 2. Vpravo nahoře si můžeš kdykoli přepnout jazyk **`CS | EN`** i motiv.
 3. Vyber disk (nebo `Vybrat`), profil nebo `Auto` návrh prahu.
 4. Spusť **`DRY-RUN (čtení)`**, případně uprav výběr/řazení v záložce
@@ -349,7 +349,7 @@ Doporučený postup:
 
 
 ================================================================================
-4. CO NA ŽIVÉM SYSTÉMOVÉM DISKU C:\ NEPŘESUNE ANI v9.15
+4. CO NA ŽIVÉM SYSTÉMOVÉM DISKU C:\ NEPŘESUNE ANI v9.16
 ================================================================================
 - `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, metadata NTFS (`$MFT`,
   `$Boot`, `$LogFile`), stínové kopie (VSS),
@@ -359,10 +359,35 @@ Doporučený postup:
 
 
 ================================================================================
-5. KOMPLETNÍ CHANGELOG (HISTORIE VŠECH VERZÍ v6.0 – v9.15 WEBVIEW)
+5. KOMPLETNÍ CHANGELOG (HISTORIE VŠECH VERZÍ v6.0 – v9.16 WEBVIEW)
 ================================================================================
 
-v9.15 WebView (aktuální — 2026-12-20, oprava všech 12 nálezů GPT 6.3 Astra)
+v9.16 WebView (aktuální — 2026-12-20, uzávěrka všech 35/35 testů GPT 6.3 Astra)
+--------------------------------------------------------------------------------
+- Podtitulek aplikace aktualizován na „Auditováno k verzi v9.16“ / „Audited as of v9.16“.
+- #01 (poslední okno souběhu): ReplaceFileW předává unikátní zálohu lpBackupFileName
+  (.<base>.<pid>.<hex8>.ssdrefresh.bak); po úspěšné výměně ověří metadata zálohy proti
+  orig_st — při shodě zálohu smaže, při rozdílu (úprava z posledního okna před swapem)
+  zachová OBĚ verze na disku a ohlásí konflikt přes SourceModifiedError s cestou k záloze.
+- #03 (TBW u přímého Move): stejné zarovnání rozpočtu na velikost clusteru jako u
+  hybridního fallbacku platí nyní i před přímým NTFS Move.
+- #05 (svazek připojený do složky): _worker_run i ruční run_trim odmítnou použít písmeno
+  hostitelského disku, pokud real_root ukazuje do podsložky (např. C:\mnt\ssd\).
+- #06 (souběh zavření při startu): opětovná kontrola self._closing pod zámkem před
+  nastavením _running = True, smazáním _stop_event a startem vlákna (při rušení uvolní
+  mutex); _shutdown_graceful() vrací bool a _on_closing() odloží zavření okna při živém vlákně.
+- #07 (částečný Move): výjimka v execute_ntfs_move odečte již ohlášený mv_chunk_acc[0]
+  při přičítání do bytes_since_cooldown (konec předčasné SLC pauzy).
+- #10 (chyba os.scandir kořene): iter_eligible_files propaguje OSError na kořenové
+  složce, takže nečitelný kořen nevymaže předchozí uloženou frontu DRY-RUN.
+- #13 (chybějící konstanta): definována ERROR_FILE_EXISTS = 80 vedle ERROR_ALREADY_EXISTS = 183.
+- Dokumentace: opraveny zbytky 9.13 / v99 temp souboru, rozsah přepnutí jazyka a popis
+  pozorované rychlosti ReadFile (místo tvrzení o přímém čtení z NAND).
+- Ověřeno: 35/35 na rozšířené regresní sadě GPT 6.3 Astra (test_v915.py proti v9.16),
+  57/57 backend, 17/17 Edge UI (0 JS chyb), 0 bytecode rozdílů.
+- Zachováno beze změny: P5 = 0.6 × práh, 10s SLC pauza každých 32 GiB, bez --uac-admin.
+
+v9.15 WebView (2026-12-20, první vlna oprav GPT 6.3 Astra)
 --------------------------------------------------------------------------------
 - Podtitulek aplikace aktualizován na „Auditováno k verzi v9.15“ / „Audited as of v9.15“.
 - P0 #01: před KAŽDÝM pokusem ReplaceFileW (vč. opakování po WinError 32) se znovu
@@ -730,11 +755,11 @@ Doporučený příkaz pro sestavení `.exe`:
 
   pyinstaller --onefile --console --hide-console hide-early --clean ^
     --icon=ssd_felcar.ico --add-data "ssd_felcar.ico;." ^
-    --name SSDGentleRefresh_v9.15 ssd_gentle_refresh_v9.15_webview.py
+    --name SSDGentleRefresh_v9.16 ssd_gentle_refresh_v9.16_webview.py
 
-Soubory verze v9.15 WebView:
-- `SSDGentleRefresh_v9.15.exe`
-- `ssd_gentle_refresh_v9.15_webview.py`
+Soubory verze v9.16 WebView:
+- `SSDGentleRefresh_v9.16.exe`
+- `ssd_gentle_refresh_v9.16_webview.py`
 - `readme_pro_ssd_gentle_refresh_v9_13_cs.txt` (tento dokument)
 - `readme_for_ssd_gentle_refresh_v9_13_en.txt` (anglická verze)
 - za běhu: `ssd_gentle_refresh_log.jsonl`, `ssd_gentle_refresh_queue.json`,

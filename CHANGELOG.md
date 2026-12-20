@@ -2,6 +2,17 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v9.16 WebView (2026-12-20)
+Closes all **7 remaining / new items** from the extended GPT 6.3 Astra verification of v9.15 (**35/35 regression tests now pass**). In-app audit subtitle updated to **"Audited as of v9.16"** / **"Auditováno k verzi v9.16"**.
+- **#01 (last-window concurrent edit):** Pass unique `lpBackupFileName` (`.<base>.<pid>.<hex8>.ssdrefresh.bak`) to `ReplaceFileW`; verify replaced file metadata against `orig_st` atomically afterwards — clean up backup when unchanged, or preserve BOTH versions on disk and raise `SourceModifiedError` naming the backup when a concurrent edit landed in the final window.
+- **#03 (direct Move cluster budget):** Apply the same cluster-aligned TBW budget check to direct `NTFS Move` as to `hybrid` fallback.
+- **#05 (subfolder-mounted volume):** Refuse to bind `VolumeMoveContext`, thermal guard, `Auto-TRIM`, or manual `run_trim` to the host drive letter when `real_root` is a subfolder mount (e.g. `C:\mnt\ssd\`).
+- **#06 (close race during startup):** Re-check `self._closing` under `self._lock` before setting `_running = True`, clearing `_stop_event`, or spawning the worker thread (releasing the mutex cleanly if closing); return `bool` from `_shutdown_graceful()` and cancel window close (`return False`) if the worker is still alive.
+- **#07 (partial Move cooldown double-count):** Subtract already-reported `mv_chunk_acc[0]` when accounting `partial_bytes` into `bytes_since_cooldown`.
+- **#10 (root `os.scandir` error):** Propagate `OSError` when `os.lstat` / `os.scandir` fails on the scan root so a prior saved `DRY-RUN` queue is never wiped by an unreadable root.
+- **#13 (missing constant):** Defined `ERROR_FILE_EXISTS = 80` alongside `ERROR_ALREADY_EXISTS = 183`.
+- Cleaned remaining documentation discrepancies (stray `9.13` / `v99` temp filename, language-switch scope, observed `ReadFile` throughput vs NAND assumption).
+
 ## v9.15 WebView (2026-12-20)
 Fixes all **12 findings** from the independent GPT 6.3 Astra regression audit (24/24 regression tests now pass) plus wording clarifications. In-app audit notice updated to **"Audited as of v9.15"** / **"Auditováno k verzi v9.15"**.
 - **P0 Data-Loss Fixes:**

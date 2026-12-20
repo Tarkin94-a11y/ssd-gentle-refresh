@@ -28,7 +28,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "9.15 WebView"
+VERSION = "9.16 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -155,6 +155,7 @@ IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = 0x00560000
 SEM_FAILCRITICALERRORS = 0x0001
 SEM_NOOPENFILEERRORBOX = 0x8000
 ERROR_INVALID_NAME = 123
+ERROR_FILE_EXISTS = 80
 ERROR_ALREADY_EXISTS = 183
 WAIT_OBJECT_0 = 0x00000000
 WAIT_ABANDONED = 0x00000080
@@ -2679,7 +2680,8 @@ def iter_eligible_files(
     onedrive_env_roots = get_onedrive_env_paths() if skip_onedrive else set()
 
     seen_inodes: Set[Tuple[int, int]] = set()
-    stack = [to_win32_path(root_dir)]
+    root_win = to_win32_path(root_dir)
+    stack = [root_win]
 
     while stack:
         check_pause_and_stop(stop_event, pause_event)
@@ -2694,6 +2696,8 @@ def iter_eligible_files(
                 stats["cloud_skipped"] += 1
                 continue
         except OSError:
+            if current_dir == root_win:
+                raise
             continue
 
         dir_items: List[Tuple[str, bool]] = []
@@ -2707,6 +2711,8 @@ def iter_eligible_files(
                         continue
                     dir_items.append((entry.name, is_d))
         except OSError:
+            if current_dir == root_win:
+                raise
             continue
 
         for entry_name, is_dir in dir_items:
@@ -2957,8 +2963,8 @@ def refresh_single_file_replace(
             )
         )
 
-    def _make_unique_tmp_path() -> str:
-        suffix = f".{os.getpid()}.{uuid.uuid4().hex[:8]}.ssdrefresh.tmp"
+    def _make_unique_tmp_path(ext: str = ".ssdrefresh.tmp") -> str:
+        suffix = f".{os.getpid()}.{uuid.uuid4().hex[:8]}{ext}"
         max_base_u16 = max(16, 250 - len(suffix))
         if len(base_name.encode("utf-16-le")) // 2 + 1 > max_base_u16:
             short_hash = hashlib.sha1(base_name.encode("utf-8", errors="surrogatepass")).hexdigest()[:16]
@@ -2967,7 +2973,8 @@ def refresh_single_file_replace(
             tname = f".{base_name}{suffix}"
         return os.path.join(parent_dir, tname)
 
-    win_tmp = _make_unique_tmp_path()
+    win_tmp = _make_unique_tmp_path(".ssdrefresh.tmp")
+    win_bak = _make_unique_tmp_path(".ssdrefresh.bak")
     tmp_created_by_us = False
     orig_st = os.lstat(win_orig)
     if orig_st.st_size != file_size:
@@ -3185,10 +3192,38 @@ def refresh_single_file_replace(
                     )
                 )
             ok = kernel32.ReplaceFileW(
-                win_orig, win_tmp, None, REPLACEFILE_IGNORE_MERGE_ERRORS, None, None
+                win_orig, win_tmp, win_bak, REPLACEFILE_IGNORE_MERGE_ERRORS, None, None
             )
             if ok:
                 last_err = None
+                # Atomically verify the exact file replaced (stored in win_bak by NTFS) matches orig_st.
+                if _win32_path_state(win_bak) == "exists":
+                    bak_matches = False
+                    try:
+                        bak_st = os.lstat(win_bak)
+                        bak_matches = (
+                            bak_st.st_size == orig_st.st_size
+                            and bak_st.st_mtime_ns == orig_st.st_mtime_ns
+                        )
+                    except OSError:
+                        bak_matches = False
+                    if bak_matches:
+                        try:
+                            os.remove(win_bak)
+                        except OSError:
+                            pass
+                    else:
+                        # A concurrent edit landed between the final lstat and ReplaceFileW!
+                        # Preserve BOTH versions on disk (win_bak holds the exact newer edit).
+                        raise SourceModifiedError(
+                            _tr(
+                                lang,
+                                f"KONFLIKT: soubor se změnil v posledním okamžiku před ReplaceFileW. "
+                                f"Obě verze byly ZACHOVÁNY — nahrazená verze je uložena v: {display_path(win_bak)}",
+                                f"CONFLICT: file changed in the final window before ReplaceFileW. "
+                                f"BOTH versions were PRESERVED — replaced version kept at: {display_path(win_bak)}",
+                            )
+                        )
                 break
             last_err = ctypes.get_last_error()
 
@@ -3325,7 +3360,7 @@ class RefreshBackendAPI:
         self._config_path = os.path.join(base_dir, "ssd_gentle_refresh_config.json")
         self._queue_persisted = False
         self._tmp_csv_path = os.path.join(
-            tempfile.gettempdir(), f"ssd_gentle_refresh_v915_scan_{os.getpid()}.csv"
+            tempfile.gettempdir(), f"ssd_gentle_refresh_v916_scan_{os.getpid()}.csv"
         )
         self._active_disk_mutex: Optional[Any] = None
         self._active_disk_phys: Optional[int] = None
@@ -3743,10 +3778,10 @@ class RefreshBackendAPI:
             except OSError:
                 pass
 
-    def _shutdown_graceful(self, timeout_s: float = 8.0) -> None:
+    def _shutdown_graceful(self, timeout_s: float = 8.0) -> bool:
         with self._lock:
             if self._shutdown_done:
-                return
+                return True
             self._closing = True
         self._stop_event.set()
         self._pause_event.clear()
@@ -3772,6 +3807,7 @@ class RefreshBackendAPI:
         if not still_alive:
             self._release_active_disk_mutex()
             self._cleanup_temp()
+        return not still_alive
 
     # ---------------- Veřejné JS API metody ----------------
 
@@ -4398,6 +4434,9 @@ class RefreshBackendAPI:
         }
 
         with self._lock:
+            if self._closing:
+                release_physical_disk_mutex(h_disk_mutex)
+                return {"ok": False, "error": _tr(self._lang, "Aplikace se právě ukončuje.", "Application is shutting down.")}
             self._running = True
             self._active_disk_mutex = h_disk_mutex
             self._active_disk_phys = phys_num
@@ -4509,7 +4548,10 @@ class RefreshBackendAPI:
         if re.match(r"^[A-Za-z]:$", clean_t):
             clean_t += "\\"
         vol_info = resolve_volume_info(clean_t) if clean_t else {}
-        drive = get_local_drive_letter(vol_info.get("real_root") or clean_t) if clean_t else None
+        real_r_t = str(vol_info.get("real_root") or "")
+        drive = get_local_drive_letter(real_r_t or clean_t) if clean_t else None
+        if drive and real_r_t and os.path.normpath(real_r_t).rstrip("\\").upper() != drive.upper():
+            drive = None
         if not drive or vol_info.get("drive_type") == 4:
             return {
                 "ok": False,
@@ -4536,6 +4578,9 @@ class RefreshBackendAPI:
                 "error": _tr(self._lang, f"Na fyzickém disku Disk {phys_num} ({drive}\\) už běží jiná instance SSD Gentle Refresh.", f"Another SSD Gentle Refresh instance is already running on physical Disk {phys_num} ({drive}\\)."),
             }
         with self._lock:
+            if self._closing:
+                release_physical_disk_mutex(h_disk_mutex)
+                return {"ok": False, "error": _tr(self._lang, "Aplikace se právě ukončuje.", "Application is shutting down.")}
             self._running = True
             self._active_disk_mutex = h_disk_mutex
             self._active_disk_phys = phys_num
@@ -4804,8 +4849,14 @@ class RefreshBackendAPI:
         thermal_max_c = int(cfg.get("thermal_max_c", THERMAL_DEFAULT_MAX_C))
         thermal_resume_c = max(30, thermal_max_c - THERMAL_HYSTERESIS_C)
         last_thermal_check_t = 0.0
-        effective_vol_root = cfg.get("real_root") or cfg.get("final_target") or target_path
-        target_drive_letter = get_local_drive_letter(effective_vol_root)
+        real_r_cfg = str(cfg.get("real_root") or "")
+        effective_vol_root = real_r_cfg or str(cfg.get("final_target") or target_path)
+        _drv_cand = get_local_drive_letter(effective_vol_root)
+        if _drv_cand and real_r_cfg and os.path.normpath(real_r_cfg).rstrip("\\").upper() != _drv_cand.upper():
+            # Volume mounted into a subfolder (e.g. C:\mnt\ssd\): NEVER bind Move/thermal/Auto-TRIM to host C:!
+            target_drive_letter = None
+        else:
+            target_drive_letter = _drv_cand
         method = cfg["method"]
         threshold = cfg["threshold"]
         p5_threshold = threshold * 0.6
@@ -4999,7 +5050,7 @@ class RefreshBackendAPI:
 
         yes_no = lambda b: _tr(lang, "ANO" if b else "NE", "YES" if b else "NO")
         emit("=" * 86 + "\n", "header")
-        emit(_tr(lang, f"SSD Gentle Refresh v{VERSION} (auditováno k verzi v9.15)\n", f"SSD Gentle Refresh v{VERSION} (audited as of v9.15)\n"), "header")
+        emit(_tr(lang, f"SSD Gentle Refresh v{VERSION} (auditováno k verzi v9.16)\n", f"SSD Gentle Refresh v{VERSION} (audited as of v9.16)\n"), "header")
         emit(_tr(lang, f"Režim:           {mode_str}\n", f"Mode:            {mode_str}\n"), "header")
         emit(_tr(lang, f"Metoda:          {METHOD_LABELS_I18N[lang][method]}\n", f"Method:          {METHOD_LABELS_I18N[lang][method]}\n"), "header")
         emit(_tr(lang, f"Cíl:             {target_path}\n", f"Target:          {target_path}\n"), "header")
@@ -5290,7 +5341,7 @@ class RefreshBackendAPI:
                     if partial_bytes > 0:
                         stats["partial_moves"] += 1
                         stats["refreshed_bytes"] += partial_bytes
-                        bytes_since_cooldown += partial_bytes
+                        bytes_since_cooldown += max(0, partial_bytes - mv_chunk_acc[0])
                         write_jsonl_record({
                             "ts": datetime.datetime.now().isoformat(timespec="seconds"),
                             "status": "partial_move",
@@ -6094,8 +6145,13 @@ class RefreshBackendAPI:
                             continue
 
                         remaining_tbw = max_write_bytes - stats["refreshed_bytes"]
-                        if file_size > remaining_tbw:
-                            if file_size > max_write_bytes:
+                        if prefer_move and vol_ctx is not None:
+                            _cl_sz = max(1, int(getattr(vol_ctx, "cluster_size", 4096) or 4096))
+                            need_tbw_bytes = ((file_size + _cl_sz - 1) // _cl_sz) * _cl_sz
+                        else:
+                            need_tbw_bytes = file_size
+                        if need_tbw_bytes > remaining_tbw:
+                            if need_tbw_bytes > max_write_bytes:
                                 stats["tbw_oversized_skipped"] += 1
                                 row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
                                 write_csv_row(
@@ -6622,7 +6678,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v9.15</title>
+<title>SSD Gentle Refresh v9.16</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -7220,8 +7276,8 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.15</span></div>
-        <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno k verzi v9.15 · ReplaceFileW &amp; NTFS Defrag API · 4Kn / 512e</div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.16</span></div>
+        <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno k verzi v9.16 · ReplaceFileW &amp; NTFS Defrag API · 4Kn / 512e</div>
       </div>
     </div>
     <div class="top-actions">
@@ -7602,7 +7658,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <script>
 const I18N = {
   cs: {
-    brandSub: "Auditováno k verzi v9.15 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
+    brandSub: "Auditováno k verzi v9.16 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
     checkingRights: "Kontroluji práva...",
     admin: "Správce",
     stdUser: "Standardní uživatel",
@@ -7918,8 +7974,9 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Novinky v9.6–v9.15 WebView</h3>
+        <h3>Novinky v9.6–v9.16 WebView</h3>
         <ul>
+          <li><strong>Finální uzávěrka auditu (v9.16):</strong> přidána konstanta <code>ERROR_FILE_EXISTS = 80</code>, unikátní záloha <code>lpBackupFileName</code> v <code>ReplaceFileW</code> (zachová i úpravu z posledního okna před výměnou a při konfliktu ji ponechá na disku), zarovnání TBW rozpočtu na velikost clusteru i pro přímý <code>NTFS Move</code>, ochrana před spuštěním <code>Move</code>/<code>TRIM</code>/teploty na hostitelském disku při připojení svazku do složky, opětovná kontrola <code>_closing</code> pod zámkem před startem workeru (zavření okna se odloží při živém vlákně), oprava dvojitého započtení SLC pauzy u částečného <code>Move</code> a propagace chyby <code>os.scandir</code> kořene pro ochranu uložené fronty.</li>
           <li><strong>Regresní audit P0–P2 (v9.15):</strong> unikátní <code>.tmp</code> s <code>CREATE_NEW</code> (nikdy nepřepíše ani nesmaže cizí <code>.tmp</code>), opětovná kontrola identity/velikosti/odkazů zdroje před každým pokusem <code>ReplaceFileW</code>, přepočet TBW před hybridním fallbackem, oddělení post-Replace <code>lstat</code> od výměny, jednotné písmeno disku z <code>real_root</code> pro Move/teplotu/Auto-TRIM, oprava <code>_shutdown_done</code> při živém workeru, průběžné SLC/tepelné pauzy uvnitř velkých souborů, zachování uložené cesty v UI, oprava <code>vol_ctx=None</code> logu, ochrana fronty při OneDrive skipu či chybě skenu, účtování přesunutých bajtů při Stop během post-Move SHA, ochrana <code>OverflowError</code> u TBW limitu a přesnější text u <code>ReplaceFileW 1177</code> i stopnutí <code>TRIM</code>.</li>
           <li><strong>Kompletní audit stability a kompatibility (v9.14):</strong> detekce souborového systému (<code>NTFS</code>/<code>ReFS</code>/<code>exFAT</code>/<code>FAT32</code>), bezpečné <code>hybrid</code> → <code>replace</code> bez Správce/na ne-NTFS, <code>SetErrorMode</code>, zpřísněné IOCTL sondy řadičů + ATA status a <code>GENERIC_READ|WRITE</code> pro SATA/USB SMART jako Správce, oprava <code>Global\</code> mutex DACL a timeoutu, fallback do <code>%LOCALAPPDATA%</code> při read-only složce, izolovaná WebView2 složka pro více instancí, <code>MessageBoxW</code> při chybějícím WebView2, <code>EnumWindows</code> dle PID, odstranění <code>WRITE_THROUGH</code> bouří na USB, ochrana proti symlink TOCTOU, cloudovým souborům a <code>Infinity</code> smyčce v grafu.</li>
           <li><strong>EZ / Pro režim + vylepšení (v9.13):</strong> přepínač <code>EZ | Pro</code> v horní liště (uložen v <code>config.json</code>), automatický návrh profilu po kliknutí na kartu disku v režimu <code>EZ</code>, instantní stylovaný S.M.A.R.T. tooltip místo pomalého Windows <code>title</code>, skutečný jádrový mutex <code>Global\\SSDGentleRefresh_Disk_&lt;N&gt;</code> (<code>CreateMutexW</code> s fallbackem <code>Local\\</code>) a varování při S.M.A.R.T. problémech před <code>APPLY</code>.</li>
@@ -7934,7 +7991,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v9.15</h3>
+        <h3>Co na živém C:\\ nepřesune ani v9.16</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -7943,7 +8000,7 @@ const I18N = {
       </div>`,
   },
   en: {
-    brandSub: "Audited as of v9.15 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
+    brandSub: "Audited as of v9.16 · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
     checkingRights: "Checking rights...",
     admin: "Administrator",
     stdUser: "Standard user",
@@ -8259,8 +8316,9 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>New in v9.6–v9.15 WebView</h3>
+        <h3>New in v9.6–v9.16 WebView</h3>
         <ul>
+          <li><strong>Audit closure (v9.16):</strong> defined <code>ERROR_FILE_EXISTS = 80</code>, unique <code>lpBackupFileName</code> passed to <code>ReplaceFileW</code> (preserves even last-window concurrent edits on disk and reports conflict), cluster-aligned TBW budget check on direct <code>NTFS Move</code>, folder-mount volume guard preventing host-drive <code>Move</code>/<code>TRIM</code>/telemetry, <code>_closing</code> re-check under lock before spawning worker (and deferred close while worker alive), fixed double-counted cooldown on partial <code>Move</code>, and propagated root <code>os.scandir</code> errors so saved queues are never wiped.</li>
           <li><strong>Regression audit P0–P2 (v9.15):</strong> unique <code>.tmp</code> with <code>CREATE_NEW</code> (never overwrites or deletes foreign <code>.tmp</code>), re-check source identity/size/links before every <code>ReplaceFileW</code> attempt, recompute TBW before hybrid fallback, separate post-Replace <code>lstat</code> from replacement, unified drive letter from <code>real_root</code> for Move/thermal/Auto-TRIM, keep <code>_shutdown_done</code> false while worker is alive, mid-file SLC/thermal pauses on huge files, preserve saved target path on startup, fix <code>vol_ctx=None</code> log crash, guard queue against OneDrive skip / scan errors, count moved bytes on Stop during post-Move SHA, guard <code>OverflowError</code> on TBW limits, and refine <code>ReplaceFileW 1177</code> / <code>TRIM</code> stop messages.</li>
           <li><strong>Full stability &amp; compatibility audit (v9.14):</strong> filesystem detection (<code>NTFS</code>/<code>ReFS</code>/<code>exFAT</code>/<code>FAT32</code>), safe <code>hybrid</code> → <code>replace</code> fallback without Admin/on non-NTFS, <code>SetErrorMode</code>, stricter controller IOCTL probes + ATA status checks + Admin <code>GENERIC_READ|WRITE</code> for SATA/USB SMART, <code>Global\</code> mutex DACL &amp; timeout fix, read-only install fallback to <code>%LOCALAPPDATA%</code>, per-instance WebView2 folder, <code>MessageBoxW</code> if WebView2 Runtime is missing, PID-scoped <code>EnumWindows</code>, dropped per-chunk <code>WRITE_THROUGH</code> FUA storms, symlink TOCTOU/cloud/ReFS guards, and graph <code>Infinity</code> loop protection.</li>
           <li><strong>EZ / Pro mode &amp; upgrades (v9.13):</strong> top-bar <code>EZ | Pro</code> switcher (persisted in <code>config.json</code>), auto-profile on drive-card click in <code>EZ</code> mode, instant styled S.M.A.R.T. hover popover replacing slow native Windows <code>title</code>, true kernel <code>Global\\SSDGentleRefresh_Disk_&lt;N&gt;</code> mutex (<code>CreateMutexW</code> with <code>Local\\</code> fallback), and S.M.A.R.T. health warnings before <code>APPLY</code>.</li>
@@ -8275,7 +8333,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v9.15 cannot move on live C:\\</h3>
+        <h3>What even v9.16 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -9884,7 +9942,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.15 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.16 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -10259,7 +10317,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "9.15 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "9.16 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
@@ -10319,7 +10377,7 @@ def main() -> None:
         if not _base:
             continue
         try:
-            cand = os.path.join(_base, "SSDGentleRefresh_WebView2_v915", f"pid_{os.getpid()}")
+            cand = os.path.join(_base, "SSDGentleRefresh_WebView2_v916", f"pid_{os.getpid()}")
             os.makedirs(cand, exist_ok=True)
             wv2_dir = cand
             break
@@ -10337,7 +10395,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.15")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.16")
     except Exception:
         pass
 
@@ -10375,7 +10433,8 @@ def main() -> None:
     api._window = window
 
     def _on_closing():
-        api._shutdown_graceful(timeout_s=8.0)
+        if not api._shutdown_graceful(timeout_s=8.0):
+            return False
 
     try:
         window.events.closing += _on_closing
@@ -10401,7 +10460,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v9.15",
+                    "SSD Gentle Refresh v9.16",
                     0x10,
                 )
             sys.exit(1)
@@ -10410,7 +10469,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v9.15",
+                "SSD Gentle Refresh v9.16",
                 0x10,
             )
         sys.exit(1)

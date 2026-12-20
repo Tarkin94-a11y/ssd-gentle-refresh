@@ -1,14 +1,14 @@
 ================================================================================
-SSD GENTLE REFRESH v9.15 WEBVIEW (ENGLISH)
-Complete Technical Specification, User Guide & Full Changelog (v6.0–v9.15)
+SSD GENTLE REFRESH v9.16 WEBVIEW (ENGLISH)
+Complete Technical Specification, User Guide & Full Changelog (v6.0–v9.16)
 Selective Cold-Data Refresh for NVMe SSDs on Windows 10/11 (4Kn / 512e / 512n)
 ================================================================================
 
 This document consolidates every historical specification from prior readmes in
-C:\Tools (v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12, v9.13, v9.14) and
-documents the exact implementation of the bilingual v9.15 WebView release
+C:\Tools (v8.0, v8.1, v8.2, v8.3, v8.5, v8.6, v9.2, v9.3, v9.4, v9.5, v9.6, v9.7, v9.8, v9.9, v9.10, v9.11, v9.12, v9.13, v9.14, v9.15) and
+documents the exact implementation of the bilingual v9.16 WebView release
 (CS / EN). The Czech version of this document is saved as
-`readme_pro_ssd_gentle_refresh_v9_15_cs.txt`.
+`readme_pro_ssd_gentle_refresh_v9_16_cs.txt`.
 
 Archive note:
 - Versions v6.0, v7.0, and v8.4 have no standalone readme in C:\Tools; their
@@ -22,7 +22,7 @@ Archive note:
 ================================================================================
 SSD Gentle Refresh is a standalone Windows utility featuring a modern 100%
 offline GUI (Edge WebView2 via pywebview) layered over the Win32/NTFS engine
-audited as of v9.15 (building on the v8.6 core). It detects and selectively refreshes "cold" (slowed) files on
+audited as of v9.16 (building on the v8.6 core). It detects and selectively refreshes "cold" (slowed) files on
 SSDs.
 
 Over time, electrical charge inside rarely rewritten NAND flash cells is commonly
@@ -33,7 +33,7 @@ or cell placement inside the SSD.
 
 Unlike traditional tools that rewrite every sector on the disk including
 healthy data and free space, SSD Gentle Refresh:
-  - measures real read speed straight from NAND (bypassing Windows RAM cache),
+  - measures observed Win32 ReadFile throughput bypassing Windows RAM cache (FILE_FLAG_NO_BUFFERING),
   - refreshes only genuinely degraded files (preserving TBW),
   - never writes to free space and keeps TRIM / FTL mapping healthy,
   - handles a live Windows boot volume C:\ including Windows, Program Files,
@@ -48,7 +48,7 @@ Comparison with other tools:
   a live OS volume.
 - SpinRite 6.1:
   Runs under FreeDOS without native NVMe drivers or UEFI/Secure Boot support.
-- SSD Gentle Refresh v9.13 WebView:
+- SSD Gentle Refresh v9.16 WebView:
   Native for Windows 10/11 and NVMe, fully bilingual (CS / EN), measures actual
   read degradation, saves TBW, preserves TRIM, persists an interactive
   DRY-RUN -> APPLY queue (no double scan), guards NVMe temperature and
@@ -66,7 +66,7 @@ run another DRY-RUN later (after TRIM and a reboot) and use Compare CSV.
 
 
 ================================================================================
-2. COMPLETE TECHNICAL SPECIFICATION (v9.13 WEBVIEW)
+2. COMPLETE TECHNICAL SPECIFICATION (v9.16 WEBVIEW)
 ================================================================================
 
 2.1 Interface, Architecture & Live CS / EN Language Switcher (100% offline)
@@ -100,8 +100,8 @@ run another DRY-RUN later (after TRIM and a reboot) and use Compare CSV.
     * `DWMWA_CAPTION_COLOR = 35` (COLORREF `0x001B110C` dark / `0x00FBF6F3` light)
     * `DWMWA_TEXT_COLOR = 36` (COLORREF `0x00F5ECE6` dark / `0x00231914` light)
 - Window: default `1280×860 px`, minimum `1020×680 px`, DPI-aware
-  (`SetProcessDpiAwareness(1)`), AppUserModelID `SSDGentleRefresh.v9.13`.
-- WebView2 profile folder: `%TEMP%\SSDGentleRefresh_WebView2_v915\pid_<pid>`.
+  (`SetProcessDpiAwareness(1)`), AppUserModelID `SSDGentleRefresh.v9.16`.
+- WebView2 profile folder: `%TEMP%\SSDGentleRefresh_WebView2_v916\pid_<pid>`.
 - 5 tabs (left to right):
     1) Measurement Graph / Graf měření (HiDPI HTML5 Canvas, zero matplotlib /
        Pillow, wheel/drag zoom, click point -> Explorer, Baseline CSV overlay)
@@ -319,9 +319,9 @@ C) `hybrid` — v7 System Hybrid (recommended for `C:\`):
   `1–256 MiB`, `thermal_max_c` `45–95 °C`.
 - Sidecar files beside `.exe`/`.py`: `ssd_gentle_refresh_log.jsonl`,
   `ssd_gentle_refresh_queue.json`, `ssd_gentle_refresh_config.json`.
-- Temp files in `%TEMP%`: `ssd_gentle_refresh_v99_scan_<pid>.csv` (UTF-8 BOM,
+- Temp files in `%TEMP%`: `ssd_gentle_refresh_v916_scan_<pid>.csv` (UTF-8 BOM,
   `;`), `ssd_gentle_refresh_disk_<phys_num>.lock`,
-  `SSDGentleRefresh_WebView2_v915\pid_<pid>\`.
+  `SSDGentleRefresh_WebView2_v916\pid_<pid>\`.
 - PNG export: `1600×860 px` straight from HTML5 Canvas (in active UI language).
 
 
@@ -348,7 +348,7 @@ Built-in profiles (3×2 grid):
 - Ignore history (.jsonl)
 
 Recommended workflow:
-1. For `C:\` and `TRIM`, run `SSDGentleRefresh_v9.15.exe` as Administrator.
+1. For `C:\` and `TRIM`, run `SSDGentleRefresh_v9.16.exe` as Administrator.
 2. Switch language (**`CS | EN`**) or theme in the top-right bar anytime.
 3. Pick a drive (or `Browse`), preset, or `Auto` threshold probe.
 4. Run **`DRY-RUN (read)`**, optionally filter/sort/uncheck items in the
@@ -359,7 +359,7 @@ Recommended workflow:
 
 
 ================================================================================
-4. WHAT EVEN v9.15 CANNOT MOVE ON LIVE C:\
+4. WHAT EVEN v9.16 CANNOT MOVE ON LIVE C:\
 ================================================================================
 - `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`, NTFS metadata (`$MFT`,
   `$Boot`, `$LogFile`), Volume Shadow Copies (VSS),
@@ -369,10 +369,37 @@ Recommended workflow:
 
 
 ================================================================================
-5. COMPLETE CHANGELOG (ALL VERSIONS v6.0 – v9.15 WEBVIEW)
+5. COMPLETE CHANGELOG (ALL VERSIONS v6.0 – v9.16 WEBVIEW)
 ================================================================================
 
-v9.15 WebView (current — 2026-12-20, fixes all 12 GPT 6.3 Astra findings)
+v9.16 WebView (current — 2026-12-20, closes all 35/35 GPT 6.3 Astra tests)
+--------------------------------------------------------------------------------
+- In-app audit subtitle updated to "Audited as of v9.16" / "Auditováno k verzi v9.16".
+- #01 (last-window concurrent edit): ReplaceFileW receives a unique lpBackupFileName
+  (.<base>.<pid>.<hex8>.ssdrefresh.bak); post-swap metadata check deletes backup when
+  unchanged, or keeps BOTH versions on disk and raises SourceModifiedError naming the
+  backup if a concurrent edit landed in the final window.
+- #03 (direct Move cluster budget): cluster-aligned TBW check now applies before
+  direct NTFS Move just as before hybrid fallback.
+- #05 (subfolder-mounted volume): _worker_run and manual run_trim refuse to bind to
+  the host drive letter when real_root points into a subfolder (e.g. C:\mnt\ssd\).
+- #06 (close race during startup): re-check self._closing under lock before setting
+  _running = True, clearing _stop_event, or starting the thread (releases mutex if
+  closing); _shutdown_graceful() returns bool and _on_closing() defers window close
+  while the worker is alive.
+- #07 (partial Move cooldown): subtract already-reported mv_chunk_acc[0] when adding
+  partial_bytes into bytes_since_cooldown.
+- #10 (root os.scandir failure): iter_eligible_files propagates OSError on the scan
+  root so an unreadable root never wipes the prior saved DRY-RUN queue.
+- #13 (missing constant): defined ERROR_FILE_EXISTS = 80 next to ERROR_ALREADY_EXISTS = 183.
+- Docs: cleaned stray 9.13 / v99 temp filename, language-switch scope, and observed
+  ReadFile throughput phrasing.
+- Verified: 35/35 pass on extended GPT 6.3 Astra suite (test_v915.py against v9.16),
+  57/57 backend, 17/17 headless Edge UI (0 JS errors), 0 bytecode diffs.
+- Unchanged invariants: P5 = 0.6 × threshold, 10 s SLC cooldown every 32 GiB,
+  PyInstaller build without --uac-admin.
+
+v9.15 WebView (2026-12-20, first round of GPT 6.3 Astra fixes)
 --------------------------------------------------------------------------------
 - In-app audit subtitle updated to "Audited as of v9.15" / "Auditováno k verzi v9.15".
 - P0 #01: re-verify st_size, st_mtime_ns, st_ino, st_nlink <= 1, and StopRequested
@@ -742,11 +769,11 @@ Recommended `.exe` build command:
 
   pyinstaller --onefile --console --hide-console hide-early --clean ^
     --icon=ssd_felcar.ico --add-data "ssd_felcar.ico;." ^
-    --name SSDGentleRefresh_v9.15 ssd_gentle_refresh_v9.15_webview.py
+    --name SSDGentleRefresh_v9.16 ssd_gentle_refresh_v9.16_webview.py
 
-Files in v9.15 WebView:
-- `SSDGentleRefresh_v9.15.exe`
-- `ssd_gentle_refresh_v9.15_webview.py`
+Files in v9.16 WebView:
+- `SSDGentleRefresh_v9.16.exe`
+- `ssd_gentle_refresh_v9.16_webview.py`
 - `readme_pro_ssd_gentle_refresh_v9_13_cs.txt` (Czech)
 - `readme_for_ssd_gentle_refresh_v9_13_en.txt` (English)
 - runtime sidecars: `ssd_gentle_refresh_log.jsonl`,
