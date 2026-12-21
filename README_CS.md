@@ -64,6 +64,8 @@ Od 10.3 ukládá SSD Lab nové verze do %LOCALAPPDATA%\SSDGentleRefresh\Updates.
 
 ## 10.2 · Výběr dat k obnově
 
+[12 obrázků a návod v PDF](#screenshoty)
+
 V Pro režimu vyber disk. ✓ označí rychlostní předvolbu podle aktuální generace PCIe. V SSD Lab můžeš automatiku vypnout. Pro první orientační měření otevři Quick Scan. Před obnovou spusť běžný Scan a zkontroluj frontu.
 
 - **Stáří a soubory** nabízí věkové skupiny, vysvětlení možných příčin zpomalení, přehled latencí a opakované čtení konkrétního bloku.
@@ -149,6 +151,29 @@ python -X utf8 tests/test_ui_100.py
 
 ## Screenshoty
 
+**Verze 10.2** · Ukázková data. Kliknutím zvětšíš obrázek.
+
+[Obrázkový průvodce v PDF](docs/SSD_Gentle_Refresh_10_2_CS.pdf) · [Novinky krok za krokem](CHANGELOG.md#v102--choosing-what-to-refresh)
+
+| Režim Pro | Automatický profil | Připojení |
+| :---: | :---: | :---: |
+| [![Režim Pro](assets/screenshots/v10.2/pro.png)](assets/screenshots/v10.2/pro.png) | [![Automatický profil](assets/screenshots/v10.2/profiles.png)](assets/screenshots/v10.2/profiles.png) | [![Připojení](assets/screenshots/v10.2/connection.png)](assets/screenshots/v10.2/connection.png) |
+
+| Quick Scan | Hry | Stáří a soubory |
+| :---: | :---: | :---: |
+| [![Quick Scan](assets/screenshots/v10.2/quick-scan.png)](assets/screenshots/v10.2/quick-scan.png) | [![Hry](assets/screenshots/v10.2/games.png)](assets/screenshots/v10.2/games.png) | [![Stáří a soubory](assets/screenshots/v10.2/data-age.png)](assets/screenshots/v10.2/data-age.png) |
+
+| Detail souboru | Celý disk | Pokrytí |
+| :---: | :---: | :---: |
+| [![Detail souboru](assets/screenshots/v10.2/file-detail.png)](assets/screenshots/v10.2/file-detail.png) | [![Celý disk](assets/screenshots/v10.2/whole-drive.png)](assets/screenshots/v10.2/whole-drive.png) | [![Pokrytí](assets/screenshots/v10.2/coverage.png)](assets/screenshots/v10.2/coverage.png) |
+
+| Rozpočet | Výsledky V1–V4 | Plánování |
+| :---: | :---: | :---: |
+| [![Rozpočet](assets/screenshots/v10.2/budget.png)](assets/screenshots/v10.2/budget.png) | [![Výsledky V1–V4](assets/screenshots/v10.2/results.png)](assets/screenshots/v10.2/results.png) | [![Plánování](assets/screenshots/v10.2/schedule.png)](assets/screenshots/v10.2/schedule.png) |
+
+<details>
+<summary>Další snímky ze starších verzí</summary>
+
 | Režim Pro (`EN`, graf měření) | Záložka Heatmapa (`CS`) | Nastavení SSD Lab (`CS`) |
 | :---: | :---: | :---: |
 | ![Pro Mode Screenshot](assets/screenshot_en_pro.png) | ![Heatmap Screenshot](assets/screenshot_heatmap.png) | ![SSD Lab Settings](assets/screenshot_ssdlab_settings.png) |
@@ -162,6 +187,8 @@ python -X utf8 tests/test_ui_100.py
 | ![Scan](assets/screenshot_recommendations.png) | ![Refresh](assets/screenshot_results.png) | ![GitHub](assets/screenshot_updates.png) |
 
 Snímky pocházejí ze starší verze a používají simulovaná data.
+
+</details>
 
 ## Jak projekt podpořit
 

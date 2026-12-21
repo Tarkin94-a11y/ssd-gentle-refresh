@@ -64,6 +64,8 @@ Starting in 10.3, SSD Lab saves future updates to %LOCALAPPDATA%\SSDGentleRefres
 
 ## 10.2 · Choosing what to refresh
 
+[12 screenshots and illustrated guide](#screenshots)
+
 Select a drive in Pro. A check mark identifies the speed profile matched to the current PCIe generation. Disable automatic profiles in SSD Lab if preferred. Use Quick Scan to sample files and a regular Scan to create a refresh queue.
 
 - **Age and files** groups files by age, explains possible slowdowns and offers per-file latency charts with block rereads.
@@ -149,6 +151,29 @@ python -X utf8 tests/test_ui_100.py
 
 ## Screenshots
 
+**Version 10.2** · Czech interface with sample data. Select an image to enlarge it.
+
+[Illustrated PDF in Czech](docs/SSD_Gentle_Refresh_10_2_CS.pdf) · [Release notes](CHANGELOG.md#v102--choosing-what-to-refresh)
+
+| Pro mode | Automatic profile | Connection |
+| :---: | :---: | :---: |
+| [![Pro mode](assets/screenshots/v10.2/pro.png)](assets/screenshots/v10.2/pro.png) | [![Automatic profile](assets/screenshots/v10.2/profiles.png)](assets/screenshots/v10.2/profiles.png) | [![Connection](assets/screenshots/v10.2/connection.png)](assets/screenshots/v10.2/connection.png) |
+
+| Quick Scan | Games | Age and files |
+| :---: | :---: | :---: |
+| [![Quick Scan](assets/screenshots/v10.2/quick-scan.png)](assets/screenshots/v10.2/quick-scan.png) | [![Games](assets/screenshots/v10.2/games.png)](assets/screenshots/v10.2/games.png) | [![Age and files](assets/screenshots/v10.2/data-age.png)](assets/screenshots/v10.2/data-age.png) |
+
+| File details | Whole disk | Coverage |
+| :---: | :---: | :---: |
+| [![File details](assets/screenshots/v10.2/file-detail.png)](assets/screenshots/v10.2/file-detail.png) | [![Whole disk](assets/screenshots/v10.2/whole-drive.png)](assets/screenshots/v10.2/whole-drive.png) | [![Coverage](assets/screenshots/v10.2/coverage.png)](assets/screenshots/v10.2/coverage.png) |
+
+| Budget | Results V1–V4 | Schedule |
+| :---: | :---: | :---: |
+| [![Budget](assets/screenshots/v10.2/budget.png)](assets/screenshots/v10.2/budget.png) | [![Results V1–V4](assets/screenshots/v10.2/results.png)](assets/screenshots/v10.2/results.png) | [![Schedule](assets/screenshots/v10.2/schedule.png)](assets/screenshots/v10.2/schedule.png) |
+
+<details>
+<summary>Additional screenshots from earlier versions</summary>
+
 | Pro Mode (`EN`, measurement graph) | NTFS Heatmap Tab (`CS`) | SSD Lab Settings (`CS`) |
 | :---: | :---: | :---: |
 | ![Pro Mode Screenshot](assets/screenshot_en_pro.png) | ![Heatmap Screenshot](assets/screenshot_heatmap.png) | ![SSD Lab Settings](assets/screenshot_ssdlab_settings.png) |
@@ -162,6 +187,8 @@ python -X utf8 tests/test_ui_100.py
 | ![Scan](assets/screenshot_recommendations.png) | ![Refresh](assets/screenshot_results.png) | ![GitHub](assets/screenshot_updates.png) |
 
 Screenshots show an earlier version with simulated data.
+
+</details>
 
 ## Support the Project
 
