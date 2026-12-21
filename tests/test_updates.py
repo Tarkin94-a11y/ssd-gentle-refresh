@@ -12,21 +12,21 @@ class Updates(unittest.TestCase):
         self.payload=b'example for checksum tests only'
         self.sha=hashlib.sha256(self.payload).hexdigest()
         self.dir=Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.name='SSDGentleRefresh_v10.1.exe'
-        self.url='https://github.com/'+m.RELEASE_REPO+'/releases/download/v10.1/'+self.name
+        self.name='SSDGentleRefresh_v10.2.exe'
+        self.url='https://github.com/'+m.RELEASE_REPO+'/releases/download/v10.2/'+self.name
         self.asset=dict(name=self.name,digest='sha256:'+self.sha,size=len(self.payload),browser_download_url=self.url,state='uploaded')
-        self.meta=dict(tag_name='v10.1',immutable=True,draft=False,prerelease=False,body='Notes',assets=[self.asset])
+        self.meta=dict(tag_name='v10.2',immutable=True,draft=False,prerelease=False,body='Notes',assets=[self.asset])
         self.client=self.enterContext(patch.object(m,'update_open',side_effect=self.request))
     def request(self,url):
         if url==m.RELEASE_API:return Reply(json.dumps(self.meta).encode())
         self.assertEqual(url,self.url)
         return Reply(self.payload)
     def reject(self):
-        self.assertRaises(ValueError,m.verified_download,'v10.1',self.dir,self.sha)
+        self.assertRaises(ValueError,m.verified_download,'v10.2',self.dir,self.sha)
         self.assertFalse(list(self.dir.iterdir()))
     def test_valid(self):
         self.assertEqual(m.latest_release()['notes'],'Notes')
-        result=Path(m.verified_download('v10.1',self.dir,self.sha))
+        result=Path(m.verified_download('v10.2',self.dir,self.sha))
         self.assertEqual(result.read_bytes(),self.payload)
         self.assertEqual(result.name,self.name)
     def test_mismatch(self):
@@ -37,7 +37,7 @@ class Updates(unittest.TestCase):
             self.asset.update(size=size)
             self.reject()
     def test_changed_release(self):
-        self.meta.update(tag_name='v10.2')
+        self.meta.update(tag_name='v10.3')
         self.reject()
     def test_changed_digest(self):
         self.asset.update(digest='sha256:'+'1'*64)
@@ -46,10 +46,10 @@ class Updates(unittest.TestCase):
     def test_overwrite(self):
         dest=self.dir/self.name
         dest.write_bytes(b'original')
-        self.assertRaises(FileExistsError,m.verified_download,'v10.1',self.dir,self.sha)
+        self.assertRaises(FileExistsError,m.verified_download,'v10.2',self.dir,self.sha)
         self.assertEqual(dest.read_bytes(),b'original')
     def test_downgrade(self):
-        for tag in ('v9.19.11','v10.0','v10.0.0','v10.1-beta','../v10.1'):
+        for tag in ('v9.19.11','v10.0','v10.0.0','v10.2-beta','../v10.2'):
             self.assertRaises(ValueError,m.verified_download,tag,self.dir)
         self.client.assert_not_called()
     def test_wrong_url(self):
@@ -89,7 +89,7 @@ class Updates(unittest.TestCase):
         for busy in [True,False]:
             api._running=busy
             api._opt20=dict(diagnostic=not busy)
-            self.assertIn('error',api.release_info('v10.1',self.sha))
+            self.assertIn('error',api.release_info('v10.2',self.sha))
         self.client.assert_not_called()
     def test_options(self):
         api=object.__new__(m.RefreshBackendAPI)
@@ -98,10 +98,10 @@ class Updates(unittest.TestCase):
         api._running=api._starting=api._closing=False
         api._opt20=m.x_manifest(api)
         self.assertFalse(api._opt20['check_updates'])
-        self.assertTrue(api.update_preferences(True,'v10.1')['ok'])
+        self.assertTrue(api.update_preferences(True,'v10.2')['ok'])
         saved=m.x_manifest(api)
         self.assertTrue(saved['check_updates'])
-        self.assertEqual(saved['skipped_release'],'v10.1')
+        self.assertEqual(saved['skipped_release'],'v10.2')
     def test_anonymous(self):
         with patch.object(m.urllib.request,'build_opener') as opener:
             real_open(m.RELEASE_API)

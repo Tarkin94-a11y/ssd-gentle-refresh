@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-10.0.1_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-10.1_WebView-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -26,7 +26,7 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Stáhnout pro Windows x64 · v10.0.1](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.0.1)**
+**[Stáhnout pro Windows x64 · v10.1](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.1)**
 
 ---
 
@@ -52,7 +52,23 @@ V režimu **EZ** aplikace rozpozná svazek Windows a zvolí V4 pro systém, V1 p
 | **V3 · Čistý NTFS Move** | Přesouvá clustery na stejném svazku bez pomocné kopie. | Vyžaduje správce a místní NTFS. Ověření SHA je ve výchozím nastavení zapnuté. |
 | **V4 · System Safe** | Vyžaduje dokončený chráněný Scan stejného svazku a používá Move s pevnými ochranami. | Na živém systému zůstávají některé soubory nedostupné. |
 
-## v10.0.1 WebView · Obnova z uložené fronty
+## v10.1 · Latence a mapa LBA
+
+V režimu Pro otevři **SSD Lab → Latence a LBA**. Po aktualizaci spusť nový Scan, aby se naplnila mapa. Přehledy zůstávají v paměti do dalšího měření daného druhu nebo ukončení aplikace.
+
+1. **Soubory.** Běžný Scan vytvoří histogram dob čtení bloků ve 12 pásmech od ≤0,25 do >256 ms. Vyšší latence může souviset také s vytížením disku. Srovnávej stejnou velikost bloku.
+2. **Mapa LBA.** Každá z 512 buněk ukazuje nejvyšší naměřenou latenci ve své oblasti. Šedá znamená bez měření. LBA je logická adresa sektoru na zařízení. Z mapy nelze určit umístění buněk NAND.
+3. **Vyhledání souboru.** Zapni Historii a mapu, spusť souborový Scan a klikni na buňku nebo zadej LBA. U běžného NTFS na jednom oddílu uvidíš rozsah, cestu a pozici v souboru. Snímek zahrnuje jen změřené soubory z posledního Scanu a nejvýše 100 000 úseků, dotaz vrací až 100 shod. Po přesunu, obnově nebo změně oddílů Scan zopakuj.
+4. **Adaptivní blok.** V Nastavení zapni Adaptivní velikost bloku. Tlačítko Auto u prahu vybere podle doporučené rychlosti také blok 1–16 MiB. Po změně bloku zopakuj Scan. Test celého disku má vlastní Auto, které změří třikrát začátek zařízení a zvolí jednu velikost pro celý průchod.
+5. **Celý disk.** Jako správce vyber kořen jednotky, například D:\, otevři Celý disk a před potvrzením zkontroluj číslo disku a kapacitu. Test čte celé zařízení včetně ostatních oddílů a volného místa. Nezapisuje sektory ani nepřidává soubory do fronty obnovy. Vyžaduje místní svazek s jediným diskovým úsekem. Při chybě čtení skončí. Může trvat hodiny, sleduj teplotu. Při známkách poruchy nejprve zálohuj data.
+6. **Před a po.** Dvojitý histogram poslední obnovy zahrnuje jen úspěšně ověřené soubory se SHA-256 a odpovídajícím počtem čtení. V1 měří zdroj a ověřovací čtení kopie, Move měří čtení před přesunem a po něm. Bezprostřední výsledek může ovlivnit cache.
+7. **Opakování.** Volba Opakovat pomalé bloky v Nastavení přidá dvě čtení celého bloku pod ručním prahem MB/s a použije medián. Výchozí stav je vypnuto. Selektivní přesun má vlastní kontrolu. U celého disku se opakování řídí samostatným limitem v ms, standardně 20 ms.
+
+### Ověření v10.1
+
+Prošlo 325 testů Pythonu a 314 kontrol WebView2. Na izolovaném NTFS VHDX prošlo 15 scénářů V1–V4 a navíc kontrola diagnostiky, která zahrnovala vyhledání souboru podle LBA, opakování, přečtení všech 1,5 GiB a kontrolu obsahu testovacího souboru. Úspěšné scénáře V4 používaly simulovaný SMART. Netestovali jsme obnovu živého systémového SSD, skutečný restart ani výpadek napájení.
+
+## Obnova z uložené fronty
 
 Po přechodu z verze 10.0 proveď nový Scan. Před obnovou zkontroluj výběr ve frontě, zvlášť po restartu.
 
@@ -61,22 +77,9 @@ Po přechodu z verze 10.0 proveď nový Scan. Před obnovou zkontroluj výběr v
 - Při selhání uložení se obnova z fronty zablokuje. Pokud to oprávnění dovolí, stará fronta se odloží do souboru s příponou .stale. Po chybě oprav příčinu a zopakuj Scan. Pokud se nepodařilo starou frontu odložit, po restartu může být dostupný starší výběr.
 - Po načtení fronty zůstává zachovaný čas měření. Obnova bez platné metody se nespustí.
 
-### Souhrnný audit V1–V4
-
-| Kontrola | Výsledek |
-|---|---|
-| Python včetně 30 doplňkových regresních testů | 307/307 |
-| České a anglické rozhraní WebView2 | 310/310 |
-| Izolovaný NTFS VHDX | 12 původních a 3 nové scénáře prošly |
-| EXE | Hlavní modul odpovídá zdroji. Aplikace se spustila a ukončila bez správce. |
-
-Na VHDX jsme ověřili přepis, přesuny clusterů, pevné odkazy, zámky, limit zápisu i pokračování. V1–V3 po načtení fronty přeskočily náhradní soubor se shodnou velikostí a časem změny a po novém Scanu jej obnovily. V4 rozpoznala záměnu a bez povinné telemetrie zastavila Scan.
-
-Při úspěšných testech V4 jsme simulovali SMART a teplotu. Netestovali jsme obnovu živého systémového disku, restart Windows ani výpadek napájení. Přesun clusterů NTFS nedokládá fyzické přemístění dat v NAND.
-
 ## Aktualizace bez přihlášení
 
-V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.0.1 ručním stažením EXE ze stránky [Releases](../../releases).
+V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.1 ručním stažením EXE ze stránky [Releases](../../releases).
 
 - **Kontrola při spuštění** je standardně vypnutá. Přepínač na záložce Aktualizace se uloží okamžitě. Při zapnutí se aplikace pokusí načíst informace při startu. Samotné EXE se stahuje jen na vyžádání.
 - **Nyní ne** zavře upozornění. **Přeskočit verzi** potlačí automatické upozornění pro danou verzi. Ruční kontrola ji stále zobrazí.
@@ -104,16 +107,16 @@ Limit zápisu sleduje logický objem operací aplikace. Ověření clusterů se 
 
 ## Instalace a sestavení
 
-Windows 10/11 x64, WebView2 Runtime a pro spuštění ze zdroje Python 3.11+. [Vydání ke stažení](../../releases) mohou mít jinou verzi než větev main. Pro verzi 10.0.1 použij zdroj z této větve nebo odpovídající vydání.
+Windows 10/11 x64, WebView2 Runtime a pro spuštění ze zdroje Python 3.11+. [Vydání ke stažení](../../releases) mohou mít jinou verzi než větev main. Pro verzi 10.1 použij zdroj z této větve nebo odpovídající vydání.
 
 V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v10.0.1_webview.py
+pythonw .\src\ssd_gentle_refresh_v10.1_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v10.0.1.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v10.1.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Spuštění testů
 
@@ -128,6 +131,7 @@ python -X utf8 tests/test_compat.py
 python -X utf8 tests/test_fix11.py
 python -X utf8 tests/test_updates.py
 python -X utf8 tests/test_audit100.py
+python -X utf8 tests/test_diagnostics.py
 python -X utf8 tests/test_ui_100.py
 ~~~
 
