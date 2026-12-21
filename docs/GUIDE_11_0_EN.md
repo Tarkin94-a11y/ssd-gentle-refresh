@@ -1,6 +1,6 @@
 # SSD Gentle Refresh v11.0 · Pro mode
 
-The main branch contains the v11.0 source preview. [Stable v10.4](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.4) has the previous sidebar. The screenshots below use simulated data and the Czech interface.
+[Download v11.0 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.0). The screenshots below use simulated data and the Czech interface.
 
 ![Pro sidebar and original workspace](../assets/screenshots/v11.0/pro.png)
 

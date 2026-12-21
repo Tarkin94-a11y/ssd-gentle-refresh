@@ -2,7 +2,7 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
-## v11.0 · Pro sidebar and update shortcut (unreleased)
+## v11.0 · Pro sidebar and update shortcut
 
 - Choose V1–V4 from one row. The method card explains how the selected method works and which permissions it needs. Pick V4 before the protected Scan.
 - Expand just the settings you need. The sidebar remembers open groups, shows active option counts and marks locked settings. Scan and Refresh show different controls.

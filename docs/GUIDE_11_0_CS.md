@@ -17,4 +17,4 @@ V horní liště vedle Výchozí klikni na Aktualizace. Otevře se SSD Lab a apl
 
 ![Menší okno s tlačítkem Aktualizace](../assets/screenshots/v11.0/compact.png)
 
-Větev main obsahuje zdrojovou verzi v11.0. [Stabilní vydání v10.4](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.4) má původní levý panel. Při spuštění v nové složce se nepřenáší historie ani nastavení z jiné složky. Snímky obrazovky jsou pořízené se simulovanými daty.
+[Stáhnout v11.0 pro Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.0). Při spuštění v nové složce se nepřenáší historie ani nastavení z jiné složky. Snímky obrazovky jsou pořízené se simulovanými daty.

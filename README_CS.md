@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-11.0_preview-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-11.0_WebView-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -33,9 +33,7 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Stabilní verze pro Windows x64 · v10.4](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.4)** · [Český návod](docs/GUIDE_11_0_CS.md) · [Protokol testů](docs/TESTS_11_0_CS.md)
-
-**Větev main obsahuje náhled v11.0.** Nový levý panel a tlačítko Aktualizace jsou zatím dostupné ze zdrojů. Odkaz ke stažení vede na vydanou v10.4.
+**[Stabilní verze pro Windows x64 · v11.0](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.0)** · [Český návod](docs/GUIDE_11_0_CS.md) · [Protokol testů](docs/TESTS_11_0_CS.md)
 
 ---
 
@@ -83,7 +81,7 @@ Po výběru disku nebo složky EZ ukáže připojení, práh a metodu. Běžný 
 
 ### Aktualizace a chybějící ikona
 
-Při potížích s přechodem z 10.2 stáhni 10.4 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v10.4.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
+Při potížích s přechodem z 10.2 stáhni 11.0 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v11.0.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
 
 Od 10.3 ukládá SSD Lab nové verze do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Po uložení znovu ověří velikost a SHA-256. Soubor nespouští ani nepřepisuje. Přenosná historie a nastavení zůstávají u původního EXE. Chceš-li je zachovat, ukonči starou verzi a umísti ověřené EXE do stejné místní složky jako dosud. Před stěhováním z OneDrivu zálohuj celou složku s daty programu.
 
@@ -117,7 +115,7 @@ Po přechodu z verze 10.0 proveď nový Scan. Před obnovou zkontroluj výběr v
 
 ## Aktualizace bez přihlášení
 
-Ve v11.0 klikni v režimu Pro na **Aktualizace** vedle **Výchozí**. Ve v10.4 otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.4 ručním stažením EXE ze stránky [Releases](../../releases).
+Ve v11.0 klikni v režimu Pro na **Aktualizace** vedle **Výchozí**. Ve v10.4 otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 11.0 ručním stažením EXE ze stránky [Releases](../../releases).
 
 - **Kontrola při spuštění** je standardně vypnutá. Přepínač na záložce Aktualizace se uloží okamžitě. Při zapnutí se aplikace pokusí načíst informace při startu. Samotné EXE se stahuje jen na vyžádání.
 - **Nyní ne** zavře upozornění. **Přeskočit verzi** potlačí automatické upozornění pro danou verzi. Ruční kontrola ji stále zobrazí.

@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-11.0_preview-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-11.0_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -33,9 +33,7 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Stable download for Windows x64 · v10.4](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.4)** · [User guide](docs/GUIDE_11_0_EN.md) · [Test report (Czech)](docs/TESTS_11_0_CS.md)
-
-**The main branch contains the v11.0 preview.** The new sidebar and Updates shortcut are available from source. The download above is the stable v10.4 release.
+**[Stable download for Windows x64 · v11.0](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.0)** · [User guide](docs/GUIDE_11_0_EN.md) · [Test report (Czech)](docs/TESTS_11_0_CS.md)
 
 ---
 
@@ -83,7 +81,7 @@ Select a drive or folder and check the link, threshold and method in EZ. Scan an
 
 ### Updating and missing icons
 
-If updating from 10.2 fails, download 10.4 manually from GitHub Releases into a local folder outside OneDrive. Compare the output of Get-FileHash .\SSDGentleRefresh_v10.4.exe with the supplied SHA-256. For access errors or missing icons, check local availability, permissions and Windows Security protection history. Do not run a flagged or mismatched file or disable protection.
+If updating from 10.2 fails, download 11.0 manually from GitHub Releases into a local folder outside OneDrive. Compare the output of Get-FileHash .\SSDGentleRefresh_v11.0.exe with the supplied SHA-256. For access errors or missing icons, check local availability, permissions and Windows Security protection history. Do not run a flagged or mismatched file or disable protection.
 
 Starting in 10.3, SSD Lab saves future updates to %LOCALAPPDATA%\SSDGentleRefresh\Updates, checks size and SHA-256 again on disk and never runs or overwrites the EXE. Portable settings and history remain in the original folder. Close the old version and place the verified file in that same local folder to keep them. Back up the entire application data folder before moving from OneDrive.
 
@@ -117,7 +115,7 @@ Run a fresh Scan after upgrading from 10.0. Check the selection before applying 
 
 ## Account-free updates
 
-In v11.0 Pro click **Updates** next to **Defaults**. In v10.4 open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.4 executable manually from [Releases](../../releases).
+In v11.0 Pro click **Updates** next to **Defaults**. In v10.4 open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 11.0 executable manually from [Releases](../../releases).
 
 - **Check at startup** is off by default. The switch on the Updates tab saves immediately. When enabled the app checks metadata at launch. Executables are downloaded only on request.
 - **Not now** dismisses the notice. **Skip version** suppresses automatic notifications for that version. Manual checks still show it.
