@@ -2,6 +2,26 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v9.19.2 WebView (2026-12-21)
+
+UX cleanup release on top of `v9.19.1 WebView`:
+
+- **Intuitive `v1–v4` Refresh Method numbering** (ordered from simplest/safest data method to strictest OS protection):
+  | Value | Czech label | English label |
+  | --- | --- | --- |
+  | `replace` | **`v1 Bezpečný přepis (kopie + SHA-256 — hry/data)`** | **`v1 Safe Replace (.tmp copy + SHA-256 — games/data)`** |
+  | `hybrid` | **`v2 Systémový hybrid (Windows/WinSxS + v1 pro data)`** | **`v2 System Hybrid (Windows/WinSxS + v1 for data)`** |
+  | `move` | **`v3 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše)`** | **`v3 Pure NTFS Move (FSCTL_MOVE_FILE for all)`** |
+  | `safe` | **`v4 System Safe (pro C:\ — jen Move + přísné ochrany)`** | **`v4 System Safe (for C:\ — Move only + strict guards)`** |
+- **Moved `System Safe` out of `SSD Lab → Settings` into the Method dropdown (`v4 System Safe`):**
+  - Removed the duplicate `System Safe` checkbox from `SSD Lab → Settings` (8 switches remain).
+  - Selecting `v4 System Safe` immediately displays `SSD Lab · v4 Safe` in the header, preserves `method: "safe"` in `last_config` (`config.json`) and `labPolicy()`, activates `opts["safe"] = True` with strict `NTFS Move` + mandatory `SHA-256` + `Anti-jitter` + thermal/SMART guards + `X_SYSTEM` exclusions on the backend, and normalizes `qWarnMethod` against `safe` queues.
+  - Legacy `sgr20.options.json` with `safe: true` automatically migrates to `v4 System Safe` on startup; choosing `v1`/`v2`/`v3` cleanly overrides legacy `safe: true`.
+
+![v1–v4 Method Dropdown with v4 System Safe](assets/screenshot_methods_v1_v4.png)
+
+*Verified: static audit `dup_top={} api=38/38 missing=[] i18n=302/302 diff=[] synwarn=0`, backend `v1–v4` & `v4 System Safe` checks passed, `10/10` headless Edge CDP checks (`0` JS exceptions), local EXE `0` bytecode diffs (without `--uac-admin`).*
+
 ## v9.19.1 WebView (2026-12-21)
 
 UX hardening patch release on top of `v9.19 WebView`:

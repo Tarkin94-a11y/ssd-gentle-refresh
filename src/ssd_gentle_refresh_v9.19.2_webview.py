@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v9.19.1 WebView
+# SSD Gentle Refresh v9.19.2 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "9.19.1 WebView"
+VERSION = "9.19.2 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -251,14 +251,16 @@ def _tr(lang: str, cs: str, en: str) -> str:
 
 METHOD_LABELS_I18N = {
     "cs": {
-        "replace": "v6 Bezpečný přepis (kopie + SHA-256 před výměnou)",
-        "hybrid": "v7 Systémový hybrid (Windows/WinSxS/zamčené přes NTFS Move, zbytek v6)",
-        "move": "v7 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše — bez .tmp)",
+        "replace": "v1 Bezpečný přepis (kopie + SHA-256 — hry/data)",
+        "hybrid": "v2 Systémový hybrid (Windows/WinSxS/zamčené přes Move, zbytek v1)",
+        "move": "v3 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše — bez .tmp)",
+        "safe": "v4 System Safe (pro C:\\ — jen Move + SHA-256 + SMART + výluky)",
     },
     "en": {
-        "replace": "v6 Safe Replace (temp copy + SHA-256 before swap)",
-        "hybrid": "v7 System Hybrid (Windows/WinSxS/locked via NTFS Move, rest via v6)",
-        "move": "v7 Pure NTFS Move (FSCTL_MOVE_FILE for all — no .tmp)",
+        "replace": "v1 Safe Replace (temp copy + SHA-256 — games/data)",
+        "hybrid": "v2 System Hybrid (Windows/WinSxS/locked via Move, rest via v1)",
+        "move": "v3 Pure NTFS Move (FSCTL_MOVE_FILE for all — no .tmp)",
+        "safe": "v4 System Safe (for C:\\ — Move only + SHA-256 + SMART + exclusions)",
     },
 }
 METHOD_LABELS = METHOD_LABELS_I18N["cs"]
@@ -3773,10 +3775,10 @@ def x_preflight(opt,raw,meta,vol,lang):
     if apply and (not raw.get('use_dry_queue') or not meta or meta.get('stopped') or not meta.get('protected')
                  or meta.get('disk')!=x_disk_id(vol) or bool(meta.get('selective'))!=opt['selective']
                  or meta.get('block_mb')!=int(raw.get('block_mb',16)) or bool(meta.get('safe'))!=opt['safe']):
-        raise ValueError(_tr(lang,'Je nutná dokončená fronta DRY-RUN stejného disku a režimu.','Complete a DRY-RUN on this volume with the same protection settings.'))
+        raise ValueError(_tr(lang,'Je nutná dokončená fronta Scanu stejného disku a režimu.','Complete a Scan on this volume with the same protection settings.'))
     if vol.get('fs_type','').upper()!='NTFS' or vol.get('drive_type')!=3 or not vol.get('vol_guid') or len(vol.get('phys_nums',[]))!=1 or not re.fullmatch(r'[A-Za-z]:\\',vol.get('real_root','')):
         raise ValueError(_tr(lang,'Vyžadován místní NTFS s písmenem a jediným identifikovaným diskem.','Requires local NTFS with a drive letter and one identified physical disk.'))
-    if apply and opt['safe'] and not meta.get('safe'):raise ValueError('System Safe DRY-RUN')
+    if apply and opt['safe'] and not meta.get('safe'):raise ValueError(_tr(lang,'Je nutný dokončený Scan v režimu v4 System Safe.','Complete a Scan in v4 System Safe mode first.'))
     raw.update(method='move',anti_jitter=True,verify_move_sha=True,thermal_guard=True,full_refresh=False,skip_onedrive=True)
 
 def x_blocks_to_map(rows,extent,cs,capacity):
@@ -4018,8 +4020,8 @@ def x_report_html(db,rid,lang):
     def table(labels,rows):
         return '<table><tr>'+''.join('<th>'+esc(x)+'</th>' for x in labels)+'</tr>'+''.join('<tr>'+''.join('<td>'+esc(y)+'</td>' for y in row)+'</tr>' for row in rows)+'</table>'
     d=r['data']
-    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 9.19.1</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
-    content+='<h1>SSD Gentle Refresh 9.19.1 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
+    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 9.19.2</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
+    content+='<h1>SSD Gentle Refresh 9.19.2 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
     content+=table(['SSD Lab',tr('Hodnota','Value')],[(k,d.get(k,0)) for k in ('seconds','excluded','interval_skips','busy_skips','no_gain','program_gib')])
     content+='<p>Device GiB · '+esc(d.get('device_gib'))+'</p>'
     content+='<h2>SMART</h2>'+table(['SMART',tr('Před','Before'),tr('Po','After'),'Δ'],[[k,d['before'].get(k),d.get('after',{}).get(k),d.get('delta',{}).get(k)] for k in sorted(set(d['before'])|set(d.get('after',{})))])
@@ -4439,6 +4441,7 @@ class RefreshBackendAPI:
                 "stopped": False,
                 "include_system": True,
                 "skip_onedrive": True,
+                "safe": False,
                 "persisted": False,
             }
         sel = [c for c in self._last_dry_candidates if c.get("enabled", True)]
@@ -4454,6 +4457,7 @@ class RefreshBackendAPI:
             "stopped": bool(self._last_dry_meta.get("stopped", False)),
             "include_system": bool(self._last_dry_meta.get("include_system", True)),
             "skip_onedrive": bool(self._last_dry_meta.get("skip_onedrive", True)),
+            "safe": bool(self._last_dry_meta.get("safe")),
             "persisted": self._queue_persisted,
         }
 
@@ -5175,10 +5179,15 @@ class RefreshBackendAPI:
 
         raw_cfg=dict(raw_cfg)
         opts=dict(self._opt20)
+        req_method = str(raw_cfg.get("method", "hybrid"))
+        if req_method not in METHOD_LABELS:
+            req_method = "hybrid"
         if xmode=='VERIFY':
             opts.update(selective=False,safe=False,history=True)
-        elif opts['selective'] or opts['safe']:
-            raw_cfg.update(auto_trim=opts['auto'],method='move',anti_jitter=True,verify_move_sha=True,thermal_guard=True,skip_onedrive=True)
+        else:
+            opts['safe'] = (req_method == 'safe')
+            if opts['selective'] or opts['safe']:
+                raw_cfg.update(auto_trim=opts['auto'],method='move',anti_jitter=True,verify_move_sha=True,thermal_guard=True,skip_onedrive=True)
         if raw_cfg.get('apply') and opts['diagnostic']:
             return {'ok':False,'error':_tr(self._lang,'Jen diagnostika','Diagnostics only')}
         method = str(raw_cfg.get("method", "hybrid"))
@@ -5286,7 +5295,7 @@ class RefreshBackendAPI:
             if fs_type and fs_type != "NTFS":
                 return {
                     "ok": False,
-                    "error": _tr(self._lang, f"Metoda NTFS Move vyžaduje souborový systém NTFS (zjištěno {fs_type}). Zvol v6 Replace.", f"NTFS Move requires NTFS filesystem (detected {fs_type}). Choose v6 Replace."),
+                    "error": _tr(self._lang, f"Metoda NTFS Move vyžaduje souborový systém NTFS (zjištěno {fs_type}). Zvol v1 Bezpečný přepis.", f"NTFS Move requires NTFS filesystem (detected {fs_type}). Choose v1 Safe Replace."),
                 }
             if not self._admin_mode:
                 return {
@@ -5368,14 +5377,16 @@ class RefreshBackendAPI:
                 self._progress["pct"] = 0.0 if is_root_start else None
             if xmode:pass
             elif not raw_cfg.get("ez_defaults"):
-                self._config_data.setdefault("last", {}).update({
+                _last_upd = {
                     k: raw_cfg.get(k) for k in (
                         "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
                         "include_system", "full_refresh", "avg_only", "verify_move_sha",
                         "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
                         "thermal_guard", "thermal_max_c", "queue_order",
                     ) if k in raw_cfg
-                })
+                }
+                _last_upd["method"] = req_method
+                self._config_data.setdefault("last", {}).update(_last_upd)
             elif "target" in raw_cfg:
                 self._config_data.setdefault("last", {})["target"] = raw_cfg.get("target")
             self._save_config_file_locked()
@@ -7790,7 +7801,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v9.19.1</title>
+<title>SSD Gentle Refresh v9.19.2</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -8389,7 +8400,7 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.19.1</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.19.2</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">SSD Lab · ReplaceFileW &amp; NTFS Defrag API · 4Kn / 512e</div>
       </div>
     </div>
@@ -8465,9 +8476,10 @@ HTML_UI = r"""<!DOCTYPE html>
         <div class="adv-only">
           <div class="sec-title"><span data-i18n="secMethod">Metoda obnovy</span></div>
           <select id="methodSelect" class="select" data-i18n-hint="hintMethod" data-hint="">
-            <option value="hybrid" data-i18n="optHybrid">v7 Systémový hybrid (alternativa pro C:\)</option>
-            <option value="replace" data-i18n="optReplace">v6 Bezpečný přepis (kopie + SHA-256 — hry/data)</option>
-            <option value="move" data-i18n="optMove">v7 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše)</option>
+            <option value="replace" data-i18n="optReplace">v1 Bezpečný přepis (kopie + SHA-256 — hry/data)</option>
+            <option value="hybrid" data-i18n="optHybrid">v2 Systémový hybrid (Windows/WinSxS + v1 pro data)</option>
+            <option value="move" data-i18n="optMove">v3 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše)</option>
+            <option value="safe" data-i18n="optSafe">v4 System Safe (pro C:\ — jen Move + přísné ochrany)</option>
           </select>
         </div>
 
@@ -8852,19 +8864,20 @@ const I18N = {
     secPresets: "Rychlé profily",
     btnSaveProf: "+ Uložit",
     hintSaveProf: "Uloží aktuální nastavení jako vlastní pojmenovaný profil do ssd_gentle_refresh_config.json.",
-    hintPreG5: "Gen5 datové/herní SSD (např. Crucial T700): práh 3500 MB/s, min. 8 MiB, bezpečný v6 přepis.",
-    hintPreG4: "Gen4 / HMB datové SSD (např. Lexar NM790, KC3000): práh 2500 MB/s, min. 8 MiB, bezpečný v6 přepis.",
-    hintPreG3: "Gen3 NVMe SSD: práh 1500 MB/s, min. 8 MiB, bezpečný v6 přepis.",
-    hintPreSata: "SATA SSD (2.5\" / M.2 SATA): práh 250 MB/s, min. 4 MiB, bezpečný v6 přepis.",
+    hintPreG5: "Gen5 datové/herní SSD (např. Crucial T700): práh 3500 MB/s, min. 8 MiB, metoda v1.",
+    hintPreG4: "Gen4 / HMB datové SSD (např. Lexar NM790, KC3000): práh 2500 MB/s, min. 8 MiB, metoda v1.",
+    hintPreG3: "Gen3 NVMe SSD: práh 1500 MB/s, min. 8 MiB, metoda v1.",
+    hintPreSata: "SATA SSD (2.5\" / M.2 SATA): práh 250 MB/s, min. 4 MiB, metoda v1.",
     hintPreOS: "Chytrá obnova systémového C:\\ vč. Windows/WinSxS (práh 1000 MB/s, hybridní engine, šetří TBW).",
     hintPreFull: "Full C: (styl DiskFresh): přesune vše přes NTFS Move bez měření a SHA-256, ale nepřepisuje volné místo.",
     btnDelProfTitle: "Smazat vybraný vlastní profil",
     customProfOpt: "Vlastní profily...",
     secMethod: "Metoda obnovy",
-    hintMethod: "v6 = kopie .tmp + SHA-256 + atomické ReplaceFileW. Hybrid = v6 pro data + NTFS Move pro Windows/WinSxS/zamčené. Čistý NTFS Move = přesun clusterů přes jádro bez .tmp.",
-    optHybrid: "v7 Systémový hybrid (alternativa pro C:\\)",
-    optReplace: "v6 Bezpečný přepis (kopie + SHA-256 — hry/data)",
-    optMove: "v7 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše)",
+    hintMethod: "v1 = kopie .tmp + SHA-256 + ReplaceFileW (hry/data). v2 = v1 pro data + NTFS Move pro Windows/WinSxS/zamčené. v3 = čistý NTFS Move bez .tmp. v4 System Safe = jen NTFS Move + povinné SHA-256, Anti-jitter, SMART, teplota a systémové výluky (vyžaduje dokončený Scan v režimu v4 a Správce).",
+    optReplace: "v1 Bezpečný přepis (kopie + SHA-256 — hry/data)",
+    optHybrid: "v2 Systémový hybrid (Windows/WinSxS + v1 pro data)",
+    optMove: "v3 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše)",
+    optSafe: "v4 System Safe (pro C:\\ — jen Move + přísné ochrany)",
     lblThresh: "Práh avg (MB/s)",
     hintProbe: "Provede krátký bezpečný test čtení (NO_BUFFERING, max. 3 soubory) a navrhne práh ~45 % typické rychlosti SSD.",
     hintThresh: "Soubory pomalejší než tento průměr (nebo s P5 pod 60 %) se označí jako studené. Doporučeno 40–50 % běžné rychlosti SSD.",
@@ -8876,7 +8889,7 @@ const I18N = {
     hintBlock: "Velikost zarovnaného přenosového bloku (NO_BUFFERING) i přesunu v NTFS Move. 16 MiB je ideál pro NVMe.",
     secWhat: "Co a jak obnovovat",
     togSystem: "Systémové složky (Windows, WinSxS)",
-    hintSystem: "Pustí sken i do C:\\Windows, Program Files a WinSxS. Hardlinky jsou deduplikovány a v čistém v6 striktně chráněny.",
+    hintSystem: "Pustí sken i do C:\\Windows, Program Files a WinSxS. Hardlinky jsou deduplikovány a v metodě v1 striktně chráněny.",
     togFull: "Full Refresh (bez měření rychlosti)",
     hintFull: "Přeskočí měření rychlosti a obnoví všechny nalezené soubory. Nepřepisuje volné místo ani neničí TRIM.",
     togVerifySha: "Ověřovat SHA-256 i u NTFS Move",
@@ -9005,7 +9018,7 @@ const I18N = {
     applyQueueTitle: "Potvrzení obnovy z fronty Scanu",
     applyBtn: "Spustit Refresh",
     applyQueueBtn: "Obnovit ze Scanu",
-    spaceWarn: "Upozornění na místo: Na {d} zbývá jen {f} GiB volného místa (v6 Replace potřebuje místo pro dočasnou .tmp kopii).",
+    spaceWarn: "Upozornění na místo: Na {d} zbývá jen {f} GiB volného místa (v1 Bezpečný přepis potřebuje místo pro dočasnou .tmp kopii).",
     yes: "ANO",
     no: "NE",
     extraLineFmt: "Tepelná pojistka: {th} | Auto-TRIM: {at}",
@@ -9087,7 +9100,7 @@ const I18N = {
     smartWarnSpare: "S.M.A.R.T. VAROVÁNÍ: Disk {d} má nízkou rezervu náhradních bloků ({s}%, limit {t}%).",
     smartWarnHealth: "S.M.A.R.T. VAROVÁNÍ: Disk {d} má snížené zdraví ({h}%) — zvaž zálohu před intenzivním zápisem!",
     hddWarn: "VAROVÁNÍ HDD: Disk {d} hlásí rotační zpoždění (plotnový HDD) — tento nástroj je určen pro flash SSD!",
-    usbWarn: "Poznámka USB: Externí USB SSD {d} — doporučeno v6 Replace; TRIM přes některé USB můstky nemusí fungovat.",
+    usbWarn: "Poznámka USB: Externí USB SSD {d} — doporučeno v1 Bezpečný přepis; TRIM přes některé USB můstky nemusí fungovat.",
     drvUsed: "Obsazeno {u} GiB ({p}%)",
     drvFree: "Volno {f} GiB",
     toastPreset: "Profil byl aplikován.",
@@ -9136,14 +9149,15 @@ const I18N = {
           <li>V záložce <strong>Fronta</strong> můžeš položky filtrovat, řadit (např. nejpomalejší první) a odškrtnout to, co teď nechceš obnovovat.</li>
           <li>Přepni na <strong>Refresh</strong> a nech zapnutou volbu <strong>Jen ze Scanu</strong> — program obnoví jen vybrané soubory bez opakovaného skenu disku.</li>
           <li>Před <strong>Refresh</strong> zavři herní launchery, prohlížeče a aplikace zapisující na disk. Zámek fyzického disku navíc hlídá, aby neběžely dvě instance nad stejným SSD (např. <code>C:\\</code> a <code>D:\\</code> na <code>Disk 0</code>).</li>
-<li>v9.19 · Heatmapa (512 oblastí NTFS + soubory a vývoj) je v záložce <strong>Heatmapa</strong> hned vedle Grafu měření. SSD Lab v horní liště obsahuje nastavení, historii/SMART, plánovač, obnovu a nápovědu. System Safe a experimentální výběr bloků vyžadují nový Scan. Před obnovou zálohuj data.</li>
-          <li>Pro herní/datové disky nech <strong>v6 Bezpečný přepis</strong>, pro systémový <code>C:\\</code> zvol <strong>v7 Systémový hybrid</strong> a po dokončení použij <strong>TRIM (defrag /L)</strong> nebo přepínač <strong>Auto-TRIM</strong>.</li>
+<li>v9.19 · Heatmapa (512 oblastí NTFS + soubory a vývoj) je v záložce <strong>Heatmapa</strong> hned vedle Grafu měření. SSD Lab v horní liště obsahuje nastavení, historii/SMART, plánovač, obnovu a nápovědu. <strong>v4 System Safe</strong> je přímo v seznamu metod; spolu s experimentálním výběrem bloků vyžaduje nový Scan. Před obnovou zálohuj data.</li>
+          <li>Pro herní/datové disky nech <strong>v1 Bezpečný přepis</strong>, pro běžný systémový <code>C:\\</code> zvol <strong>v2 Systémový hybrid</strong>, pro přímý přesun <strong>v3 Čistý NTFS Move</strong> a pro maximální ochranu OS <strong>v4 System Safe</strong>. Po dokončení použij <strong>TRIM (defrag /L)</strong> nebo přepínač <strong>Auto-TRIM</strong>.</li>
         </ul>
       </div>
       <div class="help-card">
-        <h3>Novinky v9.6–v9.19.1 WebView</h3>
+        <h3>Novinky v9.6–v9.19.2 WebView</h3>
         <ul>
-          <li><strong>v9.19.1</strong> Režim <em>Jen diagnostika</em> nyní rovnou zamyká a zašedí tlačítka <code>Refresh</code>, <code>TRIM</code>, <code>Auto-TRIM</code> i <code>+ TMP / + BAK</code>. Popisky rozhraní přejmenovány z <code>DRY-RUN</code> / <code>APPLY</code> na <code>Scan</code> / <code>Refresh</code>.</li>
+          <li><strong>v9.19.2</strong> Metody obnovy přečíslovány intuitivně na <code>v1–v4</code> a režim <strong>System Safe</strong> přesunut z <em>SSD Lab</em> přímo do seznamu metod jako <strong>v4 System Safe</strong>.</li>
+      <li><strong>v9.19.1</strong> Režim <em>Jen diagnostika</em> nyní rovnou zamyká a zašedí tlačítka <code>Refresh</code>, <code>TRIM</code>, <code>Auto-TRIM</code> i <code>+ TMP / + BAK</code>. Popisky rozhraní přejmenovány z <code>DRY-RUN</code> / <code>APPLY</code> na <code>Scan</code> / <code>Refresh</code>.</li>
       <li><strong>v9.19</strong> Po výměně se ověřuje i výsledný soubor. Při konfliktu zkontrolujte cesty v logu. Záložní složky se vynechávají.</li>
           <li><strong>Izolovaná záloha a atomický úklid (v9.18):</strong> záloha <code>ReplaceFileW</code> se ukládá do exkluzivního podadresáře vytvořeného přes <code>os.mkdir</code>, ověřuje se (<code>GetFileInformationByHandle</code> + <code>SHA-256</code>) a maže přes tentýž handle (<code>FILE_SHARE_READ</code> + <code>SetFileInformationByHandle(FileDispositionInfo)</code>) bez okna mezi zavřením a smazáním; při kolizi obnovy <code>1176</code>/<code>1177</code> zůstává ověřený <code>.tmp</code> zachován; zápisy z konfliktů se započítávají do <code>TBW</code> limitu na jednom místě; neúplný sken nepřepíše uloženou frontu ani s novými nálezy; chyba startu vlákna ručního/auto <code>TRIM</code> uvolní zámek i stav běhu.</li>
       <li><strong>Kryptografická uzávěrka auditu (v9.17):</strong> před smazáním zálohy <code>.ssdrefresh.bak</code> po <code>ReplaceFileW</code> se její obsah ověří přes <code>SHA-256</code> proti originálu (při zamčeném <code>FILE_SHARE_READ</code>); stav <code>unknown</code>/<code>missing</code> či nesoulad zachová obě verze a ohlásí <code>ReplaceConflictError</code> (CSV <code>conflict_post_replace</code>); recovery pro chyby <code>1176</code>/<code>1177</code> používá <code>os.rename</code> (nepřepíše mezitím vzniklý soubor); publikace a start workeru i <code>TRIM</code> probíhají pod jedním zámkem s kontrolou <code>_closing</code> (a <code>_shutdown_graceful</code> čeká i na <code>_starting</code>); nečitelné podsložky se evidují a chrání uloženou frontu před vymazáním.</li>
@@ -9162,7 +9176,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v9.19.1</h3>
+        <h3>Co na živém C:\\ nepřesune ani v9.19.2</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -9200,19 +9214,20 @@ const I18N = {
     secPresets: "Quick profiles",
     btnSaveProf: "+ Save",
     hintSaveProf: "Saves current settings as a custom named profile in ssd_gentle_refresh_config.json.",
-    hintPreG5: "Gen5 data/game SSD (e.g. Crucial T700): 3500 MB/s threshold, min 8 MiB, safe v6 replace.",
-    hintPreG4: "Gen4 / HMB data SSD (e.g. Lexar NM790, KC3000): 2500 MB/s threshold, min 8 MiB, safe v6 replace.",
-    hintPreG3: "Gen3 NVMe SSD: 1500 MB/s threshold, min 8 MiB, safe v6 replace.",
-    hintPreSata: "SATA SSD (2.5\" / M.2 SATA): 250 MB/s threshold, min 4 MiB, safe v6 replace.",
+    hintPreG5: "Gen5 data/game SSD (e.g. Crucial T700): 3500 MB/s threshold, min 8 MiB, v1 Safe Replace.",
+    hintPreG4: "Gen4 / HMB data SSD (e.g. Lexar NM790, KC3000): 2500 MB/s threshold, min 8 MiB, v1 Safe Replace.",
+    hintPreG3: "Gen3 NVMe SSD: 1500 MB/s threshold, min 8 MiB, v1 Safe Replace.",
+    hintPreSata: "SATA SSD (2.5\" / M.2 SATA): 250 MB/s threshold, min 4 MiB, v1 Safe Replace.",
     hintPreOS: "Smart refresh for system C:\\ incl. Windows/WinSxS (1000 MB/s threshold, hybrid engine, saves TBW).",
     hintPreFull: "Full C: (DiskFresh style): moves everything via NTFS Move without benchmark or SHA-256, without touching free space.",
     btnDelProfTitle: "Delete selected custom profile",
     customProfOpt: "Custom profiles...",
     secMethod: "Refresh method",
-    hintMethod: "v6 = .tmp copy + SHA-256 + atomic ReplaceFileW. Hybrid = v6 for data + NTFS Move for Windows/WinSxS/locked. Pure NTFS Move = kernel cluster move with no .tmp.",
-    optHybrid: "v7 System Hybrid (alternative for C:\\)",
-    optReplace: "v6 Safe Replace (.tmp copy + SHA-256 — games/data)",
-    optMove: "v7 Pure NTFS Move (FSCTL_MOVE_FILE for all)",
+    hintMethod: "v1 = .tmp copy + SHA-256 + ReplaceFileW (games/data). v2 = v1 for data + NTFS Move for Windows/WinSxS/locked. v3 = pure NTFS Move without .tmp. v4 System Safe = Move only + mandatory SHA-256, Anti-jitter, SMART, thermal & system exclusions (requires completed v4 Scan and Admin).",
+    optReplace: "v1 Safe Replace (.tmp copy + SHA-256 — games/data)",
+    optHybrid: "v2 System Hybrid (Windows/WinSxS + v1 for data)",
+    optMove: "v3 Pure NTFS Move (FSCTL_MOVE_FILE for all)",
+    optSafe: "v4 System Safe (for C:\\ — Move only + strict guards)",
     lblThresh: "Avg (MB/s)",
     hintProbe: "Runs a quick read-only probe (NO_BUFFERING, max 3 files) and suggests ~45% of typical SSD speed.",
     hintThresh: "Files slower than this average (or with P5 below 60%) are marked cold. Recommended: 40–50% of typical SSD speed.",
@@ -9353,7 +9368,7 @@ const I18N = {
     applyQueueTitle: "Confirm refresh from Scan queue",
     applyBtn: "Start Refresh",
     applyQueueBtn: "Refresh from Scan",
-    spaceWarn: "Free-space warning: Only {f} GiB free on {d} (v6 Replace needs space for a temporary .tmp copy).",
+    spaceWarn: "Free-space warning: Only {f} GiB free on {d} (v1 Safe Replace needs space for a temporary .tmp copy).",
     yes: "YES",
     no: "NO",
     extraLineFmt: "Thermal guard: {th} | Auto-TRIM: {at}",
@@ -9435,7 +9450,7 @@ const I18N = {
     smartWarnSpare: "S.M.A.R.T. WARNING: Drive {d} has low spare blocks ({s}%, threshold {t}%).",
     smartWarnHealth: "S.M.A.R.T. WARNING: Drive {d} has reduced health ({h}%) — consider backing up before heavy writes!",
     hddWarn: "HDD WARNING: Drive {d} reports rotational seek penalty (mechanical HDD) — this tool is designed for flash SSDs!",
-    usbWarn: "USB note: External USB SSD {d} — v6 Replace is recommended; TRIM may not pass through some USB bridges.",
+    usbWarn: "USB note: External USB SSD {d} — v1 Safe Replace is recommended; TRIM may not pass through some USB bridges.",
     drvUsed: "Used {u} GiB ({p}%)",
     drvFree: "Free {f} GiB",
     toastPreset: "Profile applied.",
@@ -9484,14 +9499,15 @@ const I18N = {
           <li>In the <strong>Queue</strong> tab, filter, sort (e.g. slowest first), and uncheck any files you do not want to refresh right now.</li>
           <li>Switch to <strong>Refresh</strong> and keep <strong>From Scan</strong> enabled — only selected cold files will be refreshed without re-scanning the drive.</li>
           <li>Close game launchers, browsers, and disk-heavy apps before <strong>Refresh</strong>. The physical-disk lock also blocks running two instances on the same SSD (e.g. <code>C:\\</code> and <code>D:\\</code> on <code>Disk 0</code>).</li>
-<li>v9.19 · The 512-region NTFS heatmap (plus files &amp; trends) lives in the <strong>Heatmap</strong> tab right next to Measurement Graph. Open SSD Lab in the header for settings, history/SMART, schedules, recovery and help. System Safe and experimental block selection require a new Scan. Back up your files before Refresh.</li>
-          <li>Use <strong>v6 Safe Replace</strong> for game/data drives, <strong>v7 System Hybrid</strong> for <code>C:\\</code>, and run <strong>TRIM (defrag /L)</strong> (or enable <strong>Auto-TRIM</strong>) afterwards.</li>
+<li>v9.19 · The 512-region NTFS heatmap (plus files &amp; trends) lives in the <strong>Heatmap</strong> tab right next to Measurement Graph. Open SSD Lab in the header for settings, history/SMART, schedules, recovery and help. <strong>v4 System Safe</strong> is now directly in the Method dropdown; together with experimental block selection it requires a new Scan. Back up your files before Refresh.</li>
+          <li>Use <strong>v1 Safe Replace</strong> for game/data drives, <strong>v2 System Hybrid</strong> for general <code>C:\\</code>, <strong>v3 Pure NTFS Move</strong> for direct cluster move, or <strong>v4 System Safe</strong> for strict OS protection. Run <strong>TRIM (defrag /L)</strong> (or enable <strong>Auto-TRIM</strong>) afterwards.</li>
         </ul>
       </div>
       <div class="help-card">
-        <h3>New in v9.6–v9.19.1 WebView</h3>
+        <h3>New in v9.6–v9.19.2 WebView</h3>
         <ul>
-          <li><strong>v9.19.1</strong> <em>Diagnostics only</em> mode now visibly disables <code>Refresh</code>, <code>TRIM</code>, <code>Auto-TRIM</code>, and <code>+ TMP / + BAK</code>. UI labels renamed from <code>DRY-RUN</code> / <code>APPLY</code> to <code>Scan</code> / <code>Refresh</code>.</li>
+          <li><strong>v9.19.2</strong> Refresh methods renumbered intuitively to <code>v1–v4</code> and <strong>System Safe</strong> moved from <em>SSD Lab</em> into the Method dropdown as <strong>v4 System Safe</strong>.</li>
+      <li><strong>v9.19.1</strong> <em>Diagnostics only</em> mode now visibly disables <code>Refresh</code>, <code>TRIM</code>, <code>Auto-TRIM</code>, and <code>+ TMP / + BAK</code>. UI labels renamed from <code>DRY-RUN</code> / <code>APPLY</code> to <code>Scan</code> / <code>Refresh</code>.</li>
       <li><strong>v9.19</strong> The destination is verified after replacement. Check the logged paths if a conflict occurs. Backup directories are excluded.</li>
           <li><strong>Isolated backup &amp; handle-bound cleanup (v9.18):</strong> <code>ReplaceFileW</code> backup lives in an exclusive per-operation directory created with <code>os.mkdir</code>, is verified (<code>GetFileInformationByHandle</code> + <code>SHA-256</code>) and deleted on the very same handle (<code>FILE_SHARE_READ</code> + <code>SetFileInformationByHandle(FileDispositionInfo)</code>) with no close-then-delete window; <code>1176</code>/<code>1177</code> recovery collisions keep the verified <code>.tmp</code> intact; bytes written before any conflict/error count toward the <code>TBW</code> budget in one place; incomplete scans preserve the saved queue even when partial hits exist; manual/auto <code>TRIM</code> thread-start failures cleanly reset running state and release locks.</li>
       <li><strong>Cryptographic audit closure (v9.17):</strong> before deleting the <code>.ssdrefresh.bak</code> backup after <code>ReplaceFileW</code>, its contents are verified via <code>SHA-256</code> under a <code>FILE_SHARE_READ</code> handle; <code>unknown</code>/<code>missing</code> backup state or mismatch keeps both versions and raises <code>ReplaceConflictError</code> (CSV <code>conflict_post_replace</code>); <code>1176</code>/<code>1177</code> recovery uses <code>os.rename</code> (never overwrites a newly created target); worker &amp; <code>TRIM</code> publication/start execute under a single lock checking <code>_closing</code> (while <code>_shutdown_graceful</code> also waits on <code>_starting</code>); unreadable child folders are tracked to prevent wiping saved queues.</li>
@@ -9510,7 +9526,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v9.19.1 cannot move on live C:\\</h3>
+        <h3>What even v9.19.2 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -10433,7 +10449,8 @@ function scheduleSaveConfig() {
 function applySavedConfig(cfg) {
   if (!cfg || typeof cfg !== "object") return;
   if (cfg.target) $("targetInput").value = cfg.target;
-  if (cfg.method) $("methodSelect").value = cfg.method;
+  if (cfg.method && ["replace", "hybrid", "move", "safe"].includes(cfg.method)) $("methodSelect").value = cfg.method;
+  if (typeof labLabel === "function") labLabel();
   if (cfg.threshold !== undefined) $("thresholdInput").value = String(cfg.threshold);
   if (cfg.min_size_mb !== undefined) $("minSizeInput").value = String(cfg.min_size_mb);
   if (cfg.max_write_gb !== undefined) $("maxWriteInput").value = String(cfg.max_write_gb);
@@ -10549,7 +10566,7 @@ function collectConfig(forSave = false) {
   if (!forSave && state.uiMode === "ez") {
     const effTarget = (base.use_dry_queue && state.dryQueue?.target) ? state.dryQueue.target : base.target;
     const isOs = (state.lastDrives || []).some(d => d.is_system && normDriveVal(effTarget).startsWith(String(d.drive || "").toUpperCase()));
-    const qMethod = (base.use_dry_queue && state.dryQueue?.method) ? state.dryQueue.method : null;
+    const qMethod = (base.use_dry_queue && state.dryQueue?.method) ? (state.dryQueue.safe ? "safe" : state.dryQueue.method) : null;
     return {
       ...base,
       ez_defaults: true,
@@ -10587,7 +10604,7 @@ async function onStartClick() {
     if (drvInfo && drvInfo.media_type === "HDD") devWarns.push(t("hddWarn", { d: drvInfo.drive }));
     if (drvInfo && drvInfo.bus_type === "USB") devWarns.push(t("usbWarn", { d: drvInfo.drive }));
     if (drvInfo && drvInfo.fs_type && drvInfo.fs_type.toUpperCase() !== "NTFS") {
-      devWarns.push(state.lang === "en" ? `Filesystem note: ${drvInfo.drive} uses ${drvInfo.fs_type} (NTFS Move/TRIM disabled; safe v6 Replace only).` : `Poznámka k FS: ${drvInfo.drive} používá ${drvInfo.fs_type} (NTFS Move/TRIM nedostupné; jen bezpečný v6 Replace).`);
+      devWarns.push(state.lang === "en" ? `Filesystem note: ${drvInfo.drive} uses ${drvInfo.fs_type} (NTFS Move/TRIM disabled; safe v1 Replace only).` : `Poznámka k FS: ${drvInfo.drive} používá ${drvInfo.fs_type} (NTFS Move/TRIM nedostupné; jen bezpečný v6 Replace).`);
     }
     if (drvInfo) {
       const hPct = (drvInfo.health_pct !== null && drvInfo.health_pct !== undefined)
@@ -10622,7 +10639,8 @@ async function onStartClick() {
       const gib = (selBytes / (1024 ** 3)).toFixed(2);
       const warns = [];
       if (q.stopped) warns.push(t("qWarnStopped"));
-      if (q.method && q.method !== cfg.method) warns.push(t("qWarnMethod", { a: q.method, b: cfg.method }));
+      const qMethodNorm = q.safe ? "safe" : q.method;
+      if (qMethodNorm && qMethodNorm !== cfg.method) warns.push(t("qWarnMethod", { a: qMethodNorm, b: cfg.method }));
       if (q.target && q.target.toLowerCase() !== cfg.target.toLowerCase()) warns.push(t("qWarnTarget", { a: q.target, b: cfg.target }));
       if (cfg.avg_only) warns.push(t("qWarnAvgOnly"));
       if (spaceWarn) warns.push(spaceWarn);
@@ -11128,7 +11146,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.19.1 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.19.2 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -11504,7 +11522,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "9.19.1 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "9.19.2 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
@@ -11531,6 +11549,7 @@ async function initApp() {
     const el = $(id);
     if (el) el.addEventListener("change", scheduleSaveConfig);
   });
+  $("methodSelect")?.addEventListener("change", labLabel);
   document.querySelectorAll('input[name="xAxis"]').forEach(r => r.addEventListener("change", resetGraphZoom));
   updateP5();
   drawGraph();
@@ -11580,17 +11599,18 @@ function applyDiagnosticLock(){
  }
  updateStartButton();
 }
+function isSafeMethod(){return $('methodSelect')?.value==='safe';}
 function labLabel(){
  const btn=$('labBtn');
  if(btn){
-  btn.textContent='SSD Lab'+(xo.diagnostic?' · '+lx('Jen čtení','Read only'):'')+(xo.safe?' · Safe':'')+(xo.selective?' · Select':'')+(xo.adaptive?' · Auto':'');
+  btn.textContent='SSD Lab'+(xo.diagnostic?' · '+lx('Jen čtení','Read only'):'')+(isSafeMethod()?' · v4 Safe':'')+(xo.selective?' · Select':'')+(xo.adaptive?' · Auto':'');
   btn.style.color=xo.diagnostic?'var(--amber)':'var(--accent)';
   btn.style.borderColor=xo.diagnostic?'rgba(251,191,36,0.5)':'';
  }
  applyDiagnosticLock();
 }
 async function labInit(){
- try{xo=await window.pywebview.api.lab_options();labLabel();
+ try{xo=await window.pywebview.api.lab_options();if(xo.safe&&$('methodSelect')&&$('methodSelect').value!=='safe'){$('methodSelect').value='safe';}labLabel();
  const tick=async()=>{try{const r=await window.pywebview.api.lab_tick(false);if(r.error)showToast(r.error,'err')}catch(e){showToast(String(e),'err')}};
  setInterval(tick,60000);
  const pending=await window.pywebview.api.lab_pending();
@@ -11599,16 +11619,18 @@ async function labInit(){
  }catch(e){showToast(String(e),'err')}
 }
 function labPolicy(c){
- if(xo.safe||xo.selective)Object.assign(c,{method:'move',anti_jitter:true,verify_move_sha:true,thermal_guard:true,skip_onedrive:true,auto_trim:xo.auto});
+ if(c.method==='safe'||xo.selective){
+  const nextMethod=(c.method==='safe')?'safe':'move';
+  Object.assign(c,{method:nextMethod,anti_jitter:true,verify_move_sha:true,thermal_guard:true,skip_onedrive:true,full_refresh:false,auto_trim:!!xo.auto});
+ }
 }
 async function labEstimate(c){
- let s='\n\nSSD Lab · '+[xo.safe&&'System Safe',xo.selective&&'Selective',xo.adaptive&&lx('adaptivní','adaptive'),c.method,c.auto_trim?'TRIM':''].filter(Boolean).join(' · ');
+ let s='\n\nSSD Lab · '+[(c.method==='safe')&&'v4 System Safe',xo.selective&&'Selective',xo.adaptive&&lx('adaptivní','adaptive'),c.method,c.auto_trim?'TRIM':''].filter(Boolean).join(' · ');
  if(!c.use_dry_queue)return s+'\n'+lx('Pro odhad zápisu a času použij frontu Scanu.','Use a Scan queue for write and time estimates.');
  const r=await window.pywebview.api.lab_estimate();
  return s+'\n'+lx('Odhad zápisu','Estimated writes')+' ≈ '+(r.bytes/1073741824).toFixed(3)+' GiB · '+lx('čas','time')+' ≈ '+(r.seconds?Math.ceil(r.seconds/60)+' min':'—')
 }
 function xfields(){return [
- ['safe','System Safe',lx('Pro systémový disk. Pouze Move, SHA, SMART, teplota, opakovaný test a výluky.','For OS drives. Move only, SHA, SMART, temperature, retest and exclusions.')],
  ['adaptive',lx('Adaptivní práh','Adaptive threshold'),lx('Po pěti vzorcích použije polovinu 75. percentilu v dané velikostní třídě.','After five samples uses half the 75th percentile in each size class.')],
  ['selective','Selective Block Refresh · '+lx('experimentální','experimental'),lx('Pouze potvrzené pomalé clustery. Vyžaduje novou frontu a zálohu.','Confirmed slow clusters only. Requires a new queue and backup.')],
  ['diagnostic',lx('Jen diagnostika','Diagnostics only'),lx('Blokuje Refresh, obnovu kopie i TRIM (tlačítka se zamknou). Výsledky se ukládají.','Blocks Refresh, restoring copies and TRIM (buttons are locked). Results are saved.')],
@@ -11628,6 +11650,7 @@ function xnum(k,t){return '<label>'+t+' <input class="input" type="number" style
 async function xsave(){
  const opt={...xo};
  for(const k in opt){let el=$('xx'+k);if(el)opt[k]=el.type==='checkbox'?el.checked:el.value}
+ opt.safe=isSafeMethod();
  try{const res=await window.pywebview.api.lab_save(opt,collectConfig());if(!res.ok)return xnote(res.error);
  xo=res.options;labLabel();await xrender(xt);xnote(lx('Uloženo','Saved'))}catch(e){xnote(e)}
 }
@@ -11711,7 +11734,7 @@ async function xrecover(id,a){
  xnote(r.error||r.out||(r.copies?JSON.stringify(r.copies,null,2):'OK'))}catch(e){xnote(e)}
 }
 function xhelp(){
- return [...xfields(),...xplans(),['','Scan → Refresh',lx('Zálohuj. Ulož volby, vypni Full Refresh a spusť Scan. Pro System Safe a Selective použij jeho dokončenou frontu na témže místním NTFS se stejnou velikostí bloku. Přepínače mají přednost před hlavním panelem. Při chybějícím SMART se chráněný zápis zablokuje.','Back up first. Save settings, turn off Full Refresh and run Scan. Protected modes require its complete queue on the same local NTFS with identical block size. Switches override main settings. Missing SMART blocks protected writes.')],
+ return [['safe','v4 System Safe',lx('Nyní přímo v hlavním seznamu Metoda obnovy jako v4 System Safe. Pro systémový disk: jen Move, povinné SHA-256, SMART, teplota, Anti-jitter a systémové výluky.','Now directly in the main Refresh method dropdown as v4 System Safe. For OS drives: Move only, mandatory SHA-256, SMART, temperature, Anti-jitter and system exclusions.')],...xfields(),...xplans(),['','Scan → Refresh',lx('Zálohuj. Ulož volby, vypni Full Refresh a spusť Scan. Pro System Safe a Selective použij jeho dokončenou frontu na témže místním NTFS se stejnou velikostí bloku. Přepínače mají přednost před hlavním panelem. Při chybějícím SMART se chráněný zápis zablokuje.','Back up first. Save settings, turn off Full Refresh and run Scan. Protected modes require its complete queue on the same local NTFS with identical block size. Switches override main settings. Missing SMART blocks protected writes.')],
  ['','Score · 0–100',lx('Vyšší skóre značí větší zpomalení. Zohledňuje AVG, P5, nejhorší blok, podíl pomalých bloků, historii, teplotu, zátěž a opakování. O zápisu rozhodují prahy. Velikostní hranice jsou 16, 64, 256 a 1024 MiB.','Higher scores mean more slowdown. Uses AVG, P5, worst block, slow fraction, history, temperature, load and retest. Thresholds control writes. Size boundaries are 16, 64, 256 and 1024 MiB.')],
  ['','NTFS',lx('Mapa ukazuje logické clustery při měření. Přesun nezaručuje konkrétní umístění v NAND. Selektivní režim čte SHA celého souboru a přesouvá jen opakovaně pomalé rozsahy.','Map shows logical clusters at scan time. Placement in NAND is unknown. Selective mode hashes the entire file and moves only repeatedly slow ranges.')],
  ['','MB/s · I/O',lx('Orientační limit mezi bloky. Nula vypne omezení. Čítače a SMART zahrnují i jiné procesy. ⚠ označuje nulové či záporné zlepšení.','Approximate limit between blocks. Zero disables it. Counters and SMART include other processes. ⚠ indicates no improvement.')]].map(([k,t,d])=>'<h3>'+t+'</h3>'+d).join('')
@@ -11760,7 +11783,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.19.1")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.19.2")
     except Exception:
         pass
 
@@ -11825,7 +11848,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v9.19.1",
+                    "SSD Gentle Refresh v9.19.2",
                     0x10,
                 )
             sys.exit(1)
@@ -11834,7 +11857,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v9.19.1",
+                "SSD Gentle Refresh v9.19.2",
                 0x10,
             )
         sys.exit(1)

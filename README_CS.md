@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-9.19.1_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-9.19.2_WebView-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-100%25_offline-10b981" />
@@ -52,8 +52,11 @@ U dlouho nepřepisovaných dat na NAND flash pamětech se jako běžná příči
 
 ---
 
-## Hlavní funkce (v9.19.1 WebView)
+## Hlavní funkce (v9.19.2 WebView)
 
+- **Intuitivní metody `v1–v4` a přesunutý `System Safe` (v9.19.2)**:
+  - Roll box metod obnovy přehledně přečíslován na **`v1 Bezpečný přepis`** (`replace`), **`v2 Systémový hybrid`** (`hybrid`), **`v3 Čistý NTFS Move`** (`move`) a **`v4 System Safe`** (`safe`).
+  - Režim **`System Safe`** přesunut z `SSD Lab → Nastavení` přímo mezi metody jako **`v4 System Safe`** se zachováním všech přísných ochran (jen `Move`, povinné `SHA-256`, `Anti-jitter`, tepelná i SMART kontrola, systémové výluky, nutnost dokončeného `Scanu`). Starší `sgr20.options.json` se `safe: true` se při načtení automaticky přepne na `v4`.
 - **Zámek režimu Jen diagnostika a přejmenování tlačítek (v9.19.1)**:
   - Po zapnutí a uložení **`Jen diagnostika`** v `SSD Lab → Nastavení` se rovnou zamknou a zašedí tlačítka **`Refresh`**, **`TRIM (defrag /L)`**, **`Auto-TRIM`** i **`+ TMP` / `+ BAK`** (a `SSD Lab · Jen čtení` se zvýrazní oranžově; aplikace se přepne zpět na **`Scan`** a zámek zůstane aktivní i po dokončení skenu).
   - Uživatelské popisky přejmenovány z `DRY-RUN` / `APPLY` na **`Scan`** / **`Refresh`** v češtině i angličtině (interní klíče v configu/SQLite/JSONL zůstaly beze změny).
@@ -101,7 +104,7 @@ U dlouho nepřepisovaných dat na NAND flash pamětech se jako běžná příči
 ## Rychlé spuštění
 
 ### Možnost A — Předkompilované `.exe` (Releases)
-1. Stáhni `SSDGentleRefresh_v9.19.1.exe` ze sekce [Releases](../../releases).
+1. Stáhni `SSDGentleRefresh_v9.19.2.exe` ze sekce [Releases](../../releases).
 2. *(Volitelně)* Ověř kontrolní součet SHA-256 podle přiloženého `.sha256` souboru.
 3. Protože `.exe` není digitálně podepsané, může Windows SmartScreen zobrazit *„Systém Windows ochránil váš počítač“*: klikni **Další informace → Přesto spustit**. Podrobnosti najdeš v [`SECURITY.md`](SECURITY.md).
 4. Nejdřív spusť výchozí režim **`DRY-RUN (čtení)`**, teprve potom přepni na **`APPLY`**.
@@ -113,11 +116,11 @@ Požadavky: Windows 10/11 (64-bit) s Edge WebView2 Runtime, Python 3.11+.
 git clone https://github.com/Tarkin94-a11y/ssd-gentle-refresh.git
 cd ssd-gentle-refresh
 pip install -r requirements.txt
-pythonw src\ssd_gentle_refresh_v9.19.1_webview.py
+pythonw src\ssd_gentle_refresh_v9.19.2_webview.py
 ```
 
 ### Vlastní sestavení `.exe`
-Spusť `build.bat` (vytvoří `dist\SSDGentleRefresh_v9.19.1.exe`) nebo použij připravený GitHub Actions workflow v [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
+Spusť `build.bat` (vytvoří `dist\SSDGentleRefresh_v9.19.2.exe`) nebo použij připravený GitHub Actions workflow v [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
 
 ---
 
