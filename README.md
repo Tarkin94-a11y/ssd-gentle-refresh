@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-10.2_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-10.3_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -26,7 +26,7 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Download for Windows x64 · v10.2](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.2)** · [User guide](docs/GUIDE_10_2_EN.md) · [Test report (Czech)](docs/TESTS_10_2_CS.md)
+**[Download for Windows x64 · v10.3](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.3)** · [User guide](docs/GUIDE_10_3_EN.md) · [Test report (Czech)](docs/TESTS_10_3_CS.md)
 
 ---
 
@@ -52,6 +52,16 @@
 | **V3 · Pure NTFS Move** | Relocates clusters within the volume without creating a backup copy. | Requires administrator rights and local NTFS. SHA verification defaults to on. |
 | **V4 · System Safe** | Requires a completed protected Scan of the same volume and uses Move with fixed safeguards. | Some files remain unavailable on a running system. |
 
+## 10.3 · How EZ chooses a threshold
+
+Select a drive or folder and check the link, threshold and method in EZ. Scan and Quick Scan use the same starting threshold for the resolved volume. System volumes retain V4 safeguards and the 4 MiB minimum. Higher thresholds may flag more files. Rescan and review the queue before refreshing.
+
+### Updating and missing icons
+
+If updating from 10.2 fails, download 10.3 manually from GitHub Releases into a local folder outside OneDrive. Compare the output of Get-FileHash .\SSDGentleRefresh_v10.3.exe with the supplied SHA-256. For access errors or missing icons, check local availability, permissions and Windows Security protection history. Do not run a flagged or mismatched file or disable protection.
+
+Starting in 10.3, SSD Lab saves future updates to %LOCALAPPDATA%\SSDGentleRefresh\Updates, checks size and SHA-256 again on disk and never runs or overwrites the EXE. Portable settings and history remain in the original folder. Close the old version and place the verified file in that same local folder to keep them. Back up the entire application data folder before moving from OneDrive.
+
 ## 10.2 · Choosing what to refresh
 
 Select a drive in Pro. A check mark identifies the speed profile matched to the current PCIe generation. Disable automatic profiles in SSD Lab if preferred. Use Quick Scan to sample files and a regular Scan to create a refresh queue.
@@ -63,11 +73,11 @@ Select a drive in Pro. A check mark identifies the speed profile matched to the 
 - **Connection** shows reported link speed, width, firmware and volume information.
 - **Results V1–V4** compares verified refreshes and estimates one sequential read. **Schedule** adds 30, 90 and 180 day checks.
 
-[Read the complete guide](docs/GUIDE_10_2_EN.md) or open SSD Lab → Help.
+[Read the complete guide](docs/GUIDE_10_3_EN.md) or open SSD Lab → Help.
 
-### Verification for 10.2
+### Verification for 10.3
 
-350 Python tests and 335 WebView2 checks passed on Windows. Isolated NTFS VHDX testing covered V1–V4, file mapping, 0.25%, 2% and 10% sampling, resuming after recreating the application backend, file integrity, block rereads, write planning and game filters. Successful V4 cases used simulated SMART. Game process detection and future schedules used fixtures and simulated time. Actual 180-day retention, live system SSD refresh and power failure were outside the test scope.
+352 Python tests and 363 WebView2 checks passed. See the [test report in Czech](docs/TESTS_10_3_CS.md).
 
 ## Saved queue handling
 
@@ -80,11 +90,11 @@ Run a fresh Scan after upgrading from 10.0. Check the selection before applying 
 
 ## Account-free updates
 
-In Pro mode open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.2 executable manually from [Releases](../../releases).
+In Pro mode open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.3 executable manually from [Releases](../../releases).
 
 - **Check at startup** is off by default. The switch on the Updates tab saves immediately. When enabled the app checks metadata at launch. Executables are downloaded only on request.
 - **Not now** dismisses the notice. **Skip version** suppresses automatic notifications for that version. Manual checks still show it.
-- **Download and verify** checks release immutability, file name, URL, size and SHA-256 against GitHub API metadata. It saves the new EXE beside the original. Close the old version before starting the new one. The app never launches or overwrites executables automatically.
+- **Download and verify** checks release immutability, file name, URL, size and SHA-256 against GitHub API metadata. It saves the new EXE to %LOCALAPPDATA%\SSDGentleRefresh\Updates. Close the old version before starting the new one. The app never launches or overwrites executables automatically.
 - Downloads are disabled during jobs and in diagnostics-only mode. Anonymous checks cannot see private releases even if your browser is signed in. If authorized, download the EXE from Releases manually in that case.
 
 ## V4 requirements
@@ -108,16 +118,16 @@ The budget tracks logical operations requested by the app. Cluster verification 
 
 ## Installation and build
 
-Windows 10/11 x64, WebView2 Runtime and Python 3.11+ for source builds. [Published releases](../../releases) may differ from main. For 10.2 use this source tree or a matching release.
+Windows 10/11 x64, WebView2 Runtime and Python 3.11+ for source builds. [Published releases](../../releases) may differ from main. For 10.3 use this source tree or a matching release.
 
 From the project root in PowerShell run
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v10.2_webview.py
+pythonw .\src\ssd_gentle_refresh_v10.3_webview.py
 ~~~
 
-**build.bat** produces **dist/SSDGentleRefresh_v10.2.exe**. See the [security policy](SECURITY.md).
+**build.bat** produces **dist/SSDGentleRefresh_v10.3.exe**. See the [security policy](SECURITY.md).
 
 ## Run the tests
 

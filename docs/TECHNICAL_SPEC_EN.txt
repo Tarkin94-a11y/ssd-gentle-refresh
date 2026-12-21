@@ -1,3 +1,23 @@
+## 10.3 · How EZ chooses a threshold
+
+Select a drive or folder and check the link, threshold and method in EZ. Scan and Quick Scan use the same starting threshold for the resolved volume. System volumes retain V4 safeguards and the 4 MiB minimum. Higher thresholds may flag more files. Rescan and review the queue before refreshing.
+
+| PCIe | ×1 | ×2 | ≥ ×4 |
+|---|---:|---:|---:|
+| Gen1 | 100 | 200 | 400 |
+| Gen2 | 200 | 400 | 800 |
+| Gen3 | 400 | 800 | 1500 |
+| Gen4 | 800 | 1600 | 2500 |
+| Gen5+ | 1600 | 3200 | 3500 |
+
+Presets are in MB/s. SATA, ATA and USB use 250 MB/s. Missing current generation uses 1500 MB/s. Missing width uses the ×4 column. EZ labels both fallbacks. Pro supports manual settings. Regular Scan uses 60% of AVG for P5. Adaptive thresholds can adjust the regular Scan baseline by file size and history. Quick Scan samples files at a fixed threshold.
+
+### Updating and missing icons
+
+If updating from 10.2 fails, download 10.3 manually from GitHub Releases into a local folder outside OneDrive. Compare the output of Get-FileHash .\SSDGentleRefresh_v10.3.exe with the supplied SHA-256. For access errors or missing icons, check local availability, permissions and Windows Security protection history. Do not run a flagged or mismatched file or disable protection.
+
+Starting in 10.3, SSD Lab saves future updates to %LOCALAPPDATA%\SSDGentleRefresh\Updates, checks size and SHA-256 again on disk and never runs or overwrites the EXE. Portable settings and history remain in the original folder. Close the old version and place the verified file in that same local folder to keep them. Back up the entire application data folder before moving from OneDrive.
+
 ## 10.2 · Choosing what to refresh
 
 Select a drive in Pro. A check mark identifies the speed profile matched to the current PCIe generation. Disable automatic profiles in SSD Lab if preferred. Use Quick Scan to sample files and a regular Scan to create a refresh queue.
@@ -9,13 +29,13 @@ Select a drive in Pro. A check mark identifies the speed profile matched to the 
 - **Connection** shows reported link speed, width, firmware and volume information.
 - **Results V1–V4** compares verified refreshes and estimates one sequential read. **Schedule** adds 30, 90 and 180 day checks.
 
-[Read the complete guide](docs/GUIDE_10_2_EN.md) or open SSD Lab → Help.
+[Read the complete guide](docs/GUIDE_10_3_EN.md) or open SSD Lab → Help.
 
 ### Verification for 10.2
 
 350 Python tests and 335 WebView2 checks passed on Windows. Isolated NTFS VHDX testing covered V1–V4, file mapping, 0.25%, 2% and 10% sampling, resuming after recreating the application backend, file integrity, block rereads, write planning and game filters. Successful V4 cases used simulated SMART. Game process detection and future schedules used fixtures and simulated time. Actual 180-day retention, live system SSD refresh and power failure were outside the test scope.
 
-SSD Gentle Refresh 10.2 – user guide
+SSD Gentle Refresh 10.3 – user guide
 
 Back up important data first. Stop testing a drive with read errors or critical SMART warnings and prioritize data recovery. Neither a sample nor a completed scan proves that an SSD is healthy.
 
@@ -86,7 +106,7 @@ In Pro mode open **SSD Lab → Updates → Check version**. The app reads the la
 
 - **Check at startup** is off by default. The switch on the Updates tab saves immediately. When enabled the app checks metadata at launch. Executables are downloaded only on request.
 - **Not now** dismisses the notice. **Skip version** suppresses automatic notifications for that version. Manual checks still show it.
-- **Download and verify** checks release immutability, file name, URL, size and SHA-256 against GitHub API metadata. It saves the new EXE beside the original. Close the old version before starting the new one. The app never launches or overwrites executables automatically.
+- **Download and verify** checks release immutability, file name, URL, size and SHA-256 against GitHub API metadata. It saves the new EXE to %LOCALAPPDATA%\SSDGentleRefresh\Updates. Close the old version before starting the new one. The app never launches or overwrites executables automatically.
 - Downloads are disabled during jobs and in diagnostics-only mode. Anonymous checks cannot see private releases even if your browser is signed in. If authorized, download the EXE from Releases manually in that case.
 
 ## v9.19.11 WebView

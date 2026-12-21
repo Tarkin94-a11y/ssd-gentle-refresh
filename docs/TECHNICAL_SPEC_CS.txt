@@ -1,3 +1,23 @@
+## 10.3 · Jak EZ vybírá práh
+
+Po výběru disku nebo složky EZ ukáže připojení, práh a metodu. Běžný Scan i Quick Scan volí stejný základ podle skutečného svazku. Na systémovém svazku zůstávají ochrany V4 a minimum 4 MiB. Vyšší práh může označit víc souborů. Před obnovou zopakuj Scan a zkontroluj frontu.
+
+| PCIe | ×1 | ×2 | ≥ ×4 |
+|---|---:|---:|---:|
+| Gen1 | 100 | 200 | 400 |
+| Gen2 | 200 | 400 | 800 |
+| Gen3 | 400 | 800 | 1500 |
+| Gen4 | 800 | 1600 | 2500 |
+| Gen5+ | 1600 | 3200 | 3500 |
+
+Předvolby jsou v MB/s. SATA, ATA a USB používají 250 MB/s. Bez aktuální generace PCIe použije EZ 1500 MB/s, bez šířky sloupec ×4. V obou případech upozorní na náhradní práh. V Pro můžeš zadat vlastní hodnotu. Běžný Scan odvozuje P5 jako 60 % prahu AVG. Volitelný adaptivní práh může při běžném Scanu měnit základ podle historie a velikosti souboru. Quick Scan měří vzorek s pevným prahem.
+
+### Aktualizace a chybějící ikona
+
+Při potížích s přechodem z 10.2 stáhni 10.3 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v10.3.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
+
+Od 10.3 ukládá SSD Lab nové verze do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Po uložení znovu ověří velikost a SHA-256. Soubor nespouští ani nepřepisuje. Přenosná historie a nastavení zůstávají u původního EXE. Chceš-li je zachovat, ukonči starou verzi a umísti ověřené EXE do stejné místní složky jako dosud. Před stěhováním z OneDrivu zálohuj celou složku s daty programu.
+
 ## 10.2 · Výběr dat k obnově
 
 V Pro režimu vyber disk. ✓ označí rychlostní předvolbu podle aktuální generace PCIe. V SSD Lab můžeš automatiku vypnout. Pro první orientační měření otevři Quick Scan. Před obnovou spusť běžný Scan a zkontroluj frontu.
@@ -9,13 +29,13 @@ V Pro režimu vyber disk. ✓ označí rychlostní předvolbu podle aktuální g
 - **Připojení** ukáže dostupnou generaci, šířku linky, firmware a vlastnosti svazku.
 - **Výsledky V1–V4** porovnávají ověřené obnovy a odhadují čas jednoho čtení. V **Plánování** lze přidat kontrolu po 30, 90 a 180 dnech.
 
-[Podrobný návod ke všem novinkám](docs/GUIDE_10_2_CS.md) je také v aplikaci pod SSD Lab → Nápověda.
+[Podrobný návod ke všem novinkám](docs/GUIDE_10_3_CS.md) je také v aplikaci pod SSD Lab → Nápověda.
 
 ### Rozsah testů 10.2
 
 Na Windows prošlo 350 testů Pythonu a 335 kontrol WebView2. Na izolovaném NTFS VHDX jsme ověřili V1–V4, mapování souborů, vzorky 0,25 %, 2 % a 10 %, pokračování po znovuvytvoření aplikačního rozhraní, zachování dat, kontrolní čtení, plán zápisů a filtry herních souborů. Úspěšné scénáře V4 používaly simulovaný SMART. Testy herního zámku a budoucích termínů používaly simulované procesy a čas. Reálný běh 180 dní, obnova živého systémového SSD a výpadek napájení nebyly testovány.
 
-SSD Gentle Refresh 10.2 – průvodce
+SSD Gentle Refresh 10.3 – průvodce
 
 Nejdřív vyber zařízení. Na důležitých datech měj aktuální zálohu. Pokud se objeví chyby čtení nebo varování SMART, ukonči zátěž a dej přednost záchraně dat. Quick Scan ani žádná mapa nepotvrzují bezvadnost celého SSD.
 
@@ -86,7 +106,7 @@ V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplika
 
 - **Kontrola při spuštění** je standardně vypnutá. Přepínač na záložce Aktualizace se uloží okamžitě. Při zapnutí se aplikace pokusí načíst informace při startu. Samotné EXE se stahuje jen na vyžádání.
 - **Nyní ne** zavře upozornění. **Přeskočit verzi** potlačí automatické upozornění pro danou verzi. Ruční kontrola ji stále zobrazí.
-- **Stáhnout a ověřit** zkontroluje neměnnost vydání, název, adresu, velikost a SHA-256 podle údajů GitHub API. Uloží nové EXE vedle původního. Před spuštěním nové verze ukonči starou. Aplikace žádné EXE sama nespouští ani nepřepisuje.
+- **Stáhnout a ověřit** zkontroluje neměnnost vydání, název, adresu, velikost a SHA-256 podle údajů GitHub API. Uloží nové EXE do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Před spuštěním nové verze ukonči starou. Aplikace žádné EXE sama nespouští ani nepřepisuje.
 - Během úlohy a v režimu Jen diagnostika je stahování zablokované. Soukromá vydání anonymní kontrola neuvidí ani při přihlášení v prohlížeči. Pokud máš oprávnění, stáhni v takovém případě EXE přímo ze stránky Releases.
 
 ## v9.19.11 WebView

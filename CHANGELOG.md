@@ -2,6 +2,12 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v10.3 · EZ thresholds and SSD Lab updates
+
+- EZ shows the active PCIe link, threshold and method. Both scans resolve folder targets. Active generation and lane count determine system and data defaults. Missing telemetry is labeled. V4 protections remain enabled.
+- SSD Lab uses a local update folder, records the Internet zone and verifies the saved EXE again. The existing app stays intact.
+- [Český návod](docs/GUIDE_10_3_CS.md) · [English guide](docs/GUIDE_10_3_EN.md) · [Test report](docs/TESTS_10_3_CS.md)
+
 ## v10.2 · Choosing what to refresh
 
 Select a drive in Pro. A check mark identifies the speed profile matched to the current PCIe generation. Disable automatic profiles in SSD Lab if preferred. Use Quick Scan to sample files and a regular Scan to create a refresh queue.
