@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-9.19_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-9.19.1_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-100%25_offline-10b981" />
@@ -52,8 +52,11 @@ Over time, electrical charge in rarely rewritten NAND flash cells is commonly hy
 
 ---
 
-## Key Features (v9.19 WebView)
+## Key Features (v9.19.1 WebView)
 
+- **Diagnostics-Only UI Lock & Renamed Labels (v9.19.1)**:
+  - Enabling **`Diagnostics only`** in `SSD Lab → Settings` now visibly disables and greys out **`Refresh`**, **`TRIM (defrag /L)`**, **`Auto-TRIM`**, and **`+ TMP` / `+ BAK`** (plus highlights `SSD Lab · Read only` in amber, switches back to **`Scan`**, and keeps the lock active even after a `Scan` completes).
+  - UI labels renamed from `DRY-RUN` / `APPLY` to **`Scan`** / **`Refresh`** in both `CS` and `EN` (internal config/DB/JSONL machine keys stay untouched for backward compatibility).
 - **SSD Lab + Dedicated Heatmap Tab (v9.19)** — full details & screenshots in [`CHANGELOG.md`](CHANGELOG.md):
   - **Adaptive Speed Threshold** (5 file-size classes, auto-calibrated at 50% of 75th percentile after 5 valid samples) and **Slowdown Score (0–100)** combining AVG, P5, worst block, slow-block ratio, history delta, retest, load, and temperature.
   - **Selective Block Refresh *(experimental)*** — moves only confirmed slow cluster ranges via `NTFS Move` (full-file SHA-256 verification before move).
@@ -98,7 +101,7 @@ Over time, electrical charge in rarely rewritten NAND flash cells is commonly hy
 ## Quick Start
 
 ### Option A — Prebuilt Windows EXE (Releases)
-1. Download `SSDGentleRefresh_v9.19.exe` from the [Releases](../../releases) page.
+1. Download `SSDGentleRefresh_v9.19.1.exe` from the [Releases](../../releases) page.
 2. *(Optional)* Verify the SHA-256 checksum against the attached `.sha256` file.
 3. Because the binary is currently unsigned, Windows SmartScreen may show *"Windows protected your PC"*: click **More info → Run anyway**. See [`SECURITY.md`](SECURITY.md) for details.
 4. Keep the default **`DRY-RUN (read)`** mode first to inspect slow files safely before switching to **`APPLY`**.
@@ -110,11 +113,11 @@ Requirements: Windows 10/11 (64-bit) with Edge WebView2 Runtime, Python 3.11+.
 git clone https://github.com/Tarkin94-a11y/ssd-gentle-refresh.git
 cd ssd-gentle-refresh
 pip install -r requirements.txt
-pythonw src\ssd_gentle_refresh_v9.19_webview.py
+pythonw src\ssd_gentle_refresh_v9.19.1_webview.py
 ```
 
 ### Build `.exe` Locally
-Run `build.bat` (outputs `dist\SSDGentleRefresh_v9.19.exe`), or inspect the automated GitHub Actions build workflow in [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
+Run `build.bat` (outputs `dist\SSDGentleRefresh_v9.19.1.exe`), or inspect the automated GitHub Actions build workflow in [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
 
 ---
 

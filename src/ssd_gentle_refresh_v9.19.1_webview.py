@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v9.19 WebView
+# SSD Gentle Refresh v9.19.1 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "9.19 WebView"
+VERSION = "9.19.1 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -4018,8 +4018,8 @@ def x_report_html(db,rid,lang):
     def table(labels,rows):
         return '<table><tr>'+''.join('<th>'+esc(x)+'</th>' for x in labels)+'</tr>'+''.join('<tr>'+''.join('<td>'+esc(y)+'</td>' for y in row)+'</tr>' for row in rows)+'</table>'
     d=r['data']
-    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 9.19</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
-    content+='<h1>SSD Gentle Refresh 9.19 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
+    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 9.19.1</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
+    content+='<h1>SSD Gentle Refresh 9.19.1 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
     content+=table(['SSD Lab',tr('Hodnota','Value')],[(k,d.get(k,0)) for k in ('seconds','excluded','interval_skips','busy_skips','no_gain','program_gib')])
     content+='<p>Device GiB · '+esc(d.get('device_gib'))+'</p>'
     content+='<h2>SMART</h2>'+table(['SMART',tr('Před','Before'),tr('Po','After'),'Δ'],[[k,d['before'].get(k),d.get('after',{}).get(k),d.get('delta',{}).get(k)] for k in sorted(set(d['before'])|set(d.get('after',{})))])
@@ -7790,7 +7790,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v9.19</title>
+<title>SSD Gentle Refresh v9.19.1</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -8113,7 +8113,7 @@ HTML_UI = r"""<!DOCTYPE html>
   }
   .seg-btn.active { background: var(--accent-soft); color: var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
   .seg-btn.apply.active { background: var(--amber-soft); color: var(--amber); }
-  .seg-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .seg-btn:disabled { opacity: 0.38; cursor: not-allowed; filter: grayscale(0.4); }
 
   /* DRY-RUN queue card */
   .queue-card {
@@ -8389,7 +8389,7 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.19</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.19.1</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">SSD Lab · ReplaceFileW &amp; NTFS Defrag API · 4Kn / 512e</div>
       </div>
     </div>
@@ -8431,18 +8431,18 @@ HTML_UI = r"""<!DOCTYPE html>
         <div>
           <div class="sec-title"><span data-i18n="secMode">Režim běhu</span></div>
           <div class="segmented">
-            <button id="segDry" class="seg-btn active" onclick="setMode(false)" data-i18n="segDry" data-i18n-hint="hintSegDry" data-hint="">DRY-RUN (čtení)</button>
-            <button id="segApply" class="seg-btn apply" onclick="setMode(true)" data-i18n="segApply" data-i18n-hint="hintSegApply" data-hint="">APPLY (obnova)</button>
+            <button id="segDry" class="seg-btn active" onclick="setMode(false)" data-i18n="segDry" data-i18n-hint="hintSegDry" data-hint="">Scan (čtení)</button>
+            <button id="segApply" class="seg-btn apply" onclick="setMode(true)" data-i18n="segApply" data-i18n-hint="hintSegApply" data-hint="">Refresh (obnova)</button>
           </div>
           <div id="queueCard" class="queue-card" data-i18n-hint="hintQueueCard" data-hint="">
             <label class="queue-main">
               <input id="chkUseDryQueue" type="checkbox" onchange="onQueueToggle()">
               <div class="queue-info">
-                <div id="queueTitle" class="queue-title">Jen z DRY-RUN: 0 soub.</div>
+                <div id="queueTitle" class="queue-title">Jen ze Scanu: 0 soub.</div>
                 <div id="queueSub" class="queue-sub"></div>
               </div>
             </label>
-            <button id="btnClearQueue" class="queue-clear" data-i18n-title="btnClearQueueTitle" title="Vyčistit frontu DRY-RUN" onclick="clearDryQueue()">×</button>
+            <button id="btnClearQueue" class="queue-clear" data-i18n-title="btnClearQueueTitle" title="Vyčistit frontu Scanu" onclick="clearDryQueue()">×</button>
           </div>
         </div>
 
@@ -8523,7 +8523,7 @@ HTML_UI = r"""<!DOCTYPE html>
               <span class="switch"><input id="chkAvgOnly" type="checkbox" onchange="updateP5();scheduleSaveConfig()"><span class="slider"></span></span>
             </label>
             <label class="toggle-row" data-i18n-hint="hintAutoTrim" data-hint="">
-              <div><div class="toggle-text" data-i18n="togAutoTrim">Auto-TRIM po dokončení APPLY</div></div>
+              <div><div class="toggle-text" data-i18n="togAutoTrim">Auto-TRIM po dokončení Refresh</div></div>
               <span class="switch"><input id="chkAutoTrim" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
             </label>
           </div>
@@ -8645,7 +8645,7 @@ HTML_UI = r"""<!DOCTYPE html>
             </div>
             <div class="row-inline">
               <button id="btnResetZoom" class="btn btn-sm" style="display:none;" onclick="resetGraphZoom()" data-i18n="btnResetZoom">Reset zoom</button>
-              <button id="btnCompareCsv" class="btn btn-sm" onclick="loadCompareCsv()" data-i18n="btnCompareCsv" data-i18n-title="btnCompareCsvTitle" title="Načte CSV z předchozího DRY-RUN a vykreslí ho jako baseline">Porovnat CSV</button>
+              <button id="btnCompareCsv" class="btn btn-sm" onclick="loadCompareCsv()" data-i18n="btnCompareCsv" data-i18n-title="btnCompareCsvTitle" title="Načte CSV z předchozího Scanu a vykreslí ho jako baseline">Porovnat CSV</button>
               <button id="btnClearCompare" class="btn btn-sm" style="display:none;" data-i18n-title="btnClearCompareTitle" title="Skrýt porovnání CSV" onclick="clearCompareCsv()">×</button>
               <button class="btn btn-sm" onclick="exportCsv()" data-i18n="btnExportCsv">Export CSV</button>
               <button class="btn btn-sm" onclick="exportPng()" data-i18n="btnSavePng">Uložit PNG</button>
@@ -8843,12 +8843,12 @@ const I18N = {
     btnBrowse: "Vybrat",
     hintBrowse: "Otevře výběr konkrétní složky pro cílený sken nebo obnovu.",
     secMode: "Režim běhu",
-    segDry: "DRY-RUN (čtení)",
-    hintSegDry: "DRY-RUN: Bezpečná analýza bez jediného zápisu. Změří čtení mimo RAM cache Windows, vykreslí graf a uloží studené soubory do fronty pro APPLY.",
-    segApply: "APPLY (obnova)",
-    hintSegApply: "APPLY: Reálná obnova zpomalených souborů do čerstvých buněk NAND (vyžaduje potvrzení). Při aktivní frontě přeskočí druhý sken.",
-    hintQueueCard: "Použije jen studené soubory uložené z posledního chytrého DRY-RUN bez opakovaného skenu disku. Nedokončené nebo TBW limitem zastavené položky zůstanou ve frontě.",
-    btnClearQueueTitle: "Vyčistit frontu DRY-RUN",
+    segDry: "Scan (čtení)",
+    hintSegDry: "Scan: Bezpečná analýza bez jediného zápisu. Změří čtení mimo RAM cache Windows, vykreslí graf a uloží studené soubory do fronty pro Refresh.",
+    segApply: "Refresh (obnova)",
+    hintSegApply: "Refresh: Reálná obnova zpomalených souborů do čerstvých buněk NAND (vyžaduje potvrzení). Při aktivní frontě přeskočí druhý sken.",
+    hintQueueCard: "Použije jen studené soubory uložené z posledního chytrého Scanu bez opakovaného skenu disku. Nedokončené nebo TBW limitem zastavené položky zůstanou ve frontě.",
+    btnClearQueueTitle: "Vyčistit frontu Scanu",
     secPresets: "Rychlé profily",
     btnSaveProf: "+ Uložit",
     hintSaveProf: "Uloží aktuální nastavení jako vlastní pojmenovaný profil do ssd_gentle_refresh_config.json.",
@@ -8883,8 +8883,8 @@ const I18N = {
     hintVerifySha: "Ověří SHA-256 před a po NTFS Move a změří rychlost po přesunu pro zelené body v grafu. Profil Full C: ji vypíná kvůli rychlosti.",
     togAvgOnly: "Jen průměr (avg), ignorovat P5",
     hintAvgOnly: "Hlídat jen průměrnou rychlost (avg < práh) a ignorovat propady jednotlivých P5 bloků. Vhodné, když nechceš přepisovat rychlé soubory kvůli jednomu pomalému bloku.",
-    togAutoTrim: "Auto-TRIM po dokončení APPLY",
-    hintAutoTrim: "Po úspěšném dokončení APPLY (při právech Správce a lokálním disku) automaticky spustí TRIM (defrag /L).",
+    togAutoTrim: "Auto-TRIM po dokončení Refresh",
+    hintAutoTrim: "Po úspěšném dokončení Refresh (při právech Správce a lokálním disku) automaticky spustí TRIM (defrag /L).",
     secFilters: "Filtry a ochrana TBW",
     togJitter: "Filtr falešných propadů (Anti-jitter)",
     hintJitter: "Při propadu P5 nebo Avg si program pomalá místa přeměří znovu (u velkých souborů i více zón), aby šetřil TBW.",
@@ -8896,9 +8896,9 @@ const I18N = {
     togIgnoreLog: "Ignorovat historii (.jsonl)",
     hintIgnoreLog: "Vypne přeskakování dříve obnovených souborů ze souboru ssd_gentle_refresh_log.jsonl.",
     defaultHint: "Najeď myší na libovolné nastavení nebo volbu pro srozumitelné vysvětlení.",
-    btnStartDry: "▶ Spustit DRY-RUN",
-    btnStartQueue: "▶ Obnovit z DRY-RUN",
-    btnStartApply: "▶ Spustit APPLY",
+    btnStartDry: "▶ Spustit Scan",
+    btnStartQueue: "▶ Obnovit ze Scanu",
+    btnStartApply: "▶ Spustit Refresh",
     btnPause: "⏸ Pauza",
     btnResume: "▶ Pokračovat",
     btnStop: "■ Stop",
@@ -8932,13 +8932,13 @@ const I18N = {
     gOnlyCold: "Jen studené/obnovené/chyby",
     btnResetZoom: "Reset zoom",
     btnCompareCsv: "Porovnat CSV",
-    btnCompareCsvTitle: "Načte CSV z předchozího DRY-RUN a vykreslí ho jako baseline",
+    btnCompareCsvTitle: "Načte CSV z předchozího Scanu a vykreslí ho jako baseline",
     btnClearCompareTitle: "Skrýt porovnání CSV",
     btnExportCsv: "Export CSV",
     btnSavePng: "Uložit PNG",
     graphSummaryFmt: "Min avg: {minA}  |  Průměr avg: {meanA}  |  Max avg: {maxA}  |  Min P5: {minP5}  |  Po obnově: {after}  |  Bodů: {pts}",
     ptsInGraph: "{tot} (v grafu {inG})",
-    chartEmpty: "Zatím žádná naměřená data. Spusť DRY-RUN nebo APPLY — graf se vykreslí živě.",
+    chartEmpty: "Zatím žádná naměřená data. Spusť Scan nebo Refresh — graf se vykreslí živě.",
     chartFilterEmpty: "Filtr 'Jen studené/obnovené/chyby' neobsahuje žádné body (nebo běží Full Refresh bez měření).",
     axisXGib: "Objem proskenovaných dat (GiB)",
     axisXIdx: "Pořadí změřených souborů (#)",
@@ -8958,7 +8958,7 @@ const I18N = {
     tipErr: "CHYBA ({e})",
     tipAfter: "Po obnově: {v} MB/s{g}",
     tipFooter: "Klik = Průzkumník · Kolečko/tažení = zoom",
-    queueCardTitle: "Jen z DRY-RUN: {cnt} soub. ({gib} GiB)",
+    queueCardTitle: "Jen ze Scanu: {cnt} soub. ({gib} GiB)",
     queueStopTag: " · neúplný",
     queueDiskTag: " · uloženo",
     queueSearchPh: "Filtrovat frontu podle cesty...",
@@ -8971,7 +8971,7 @@ const I18N = {
     qBtnNone: "Nic",
     qBtnInvert: "Invertovat",
     qBtnRemoveUnchecked: "Odstranit nezaškrtl.",
-    qEmpty: "Fronta je prázdná. Spusť chytrý DRY-RUN — uloží se do ssd_gentle_refresh_queue.json.",
+    qEmpty: "Fronta je prázdná. Spusť chytrý Scan — uloží se do ssd_gentle_refresh_queue.json.",
     qMetaFmt: "Vybráno: {sel} / {tot} soub. ({selG} / {totG} GiB)  |  Cíl: {tgt}  |  Práh: {thr} MB/s  |  Uloženo na disku",
     qColTrigger: "Spouštěč",
     qColSize: "Velikost",
@@ -9001,19 +9001,19 @@ const I18N = {
     delHistTitle: "Smazat historii (.jsonl)?",
     delHistBody: "Trvale smaže soubor ssd_gentle_refresh_log.jsonl. Příští běh začne úplně načisto.",
     delHistBtn: "Smazat log",
-    applyTitle: "Potvrzení reálné obnovy (APPLY)",
-    applyQueueTitle: "Potvrzení obnovy z fronty DRY-RUN",
-    applyBtn: "Spustit APPLY",
-    applyQueueBtn: "Obnovit z DRY-RUN",
+    applyTitle: "Potvrzení reálné obnovy (Refresh)",
+    applyQueueTitle: "Potvrzení obnovy z fronty Scanu",
+    applyBtn: "Spustit Refresh",
+    applyQueueBtn: "Obnovit ze Scanu",
     spaceWarn: "Upozornění na místo: Na {d} zbývá jen {f} GiB volného místa (v6 Replace potřebuje místo pro dočasnou .tmp kopii).",
     yes: "ANO",
     no: "NE",
     extraLineFmt: "Tepelná pojistka: {th} | Auto-TRIM: {at}",
-    qWarnStopped: "Upozornění: Předchozí běh/DRY-RUN nebyl dokončen — fronta obsahuje jen zachycené/zbývající položky.",
-    qWarnMethod: 'Upozornění: DRY-RUN běžel s metodou "{a}", nyní je zvolena "{b}".',
+    qWarnStopped: "Upozornění: Předchozí běh/Scan nebyl dokončen — fronta obsahuje jen zachycené/zbývající položky.",
+    qWarnMethod: 'Upozornění: Scan běžel s metodou "{a}", nyní je zvolena "{b}".',
     qWarnTarget: "Upozornění: Zpracuje se cíl z fronty ({a}), nikoli aktuální pole ({b}).",
     qWarnAvgOnly: "Režim JEN PRŮMĚR: soubory z fronty s avg >= původního prahu budou přeskočeny (zůstanou ve frontě).",
-    qApplyBody: "Zdroj: Fronta z DRY-RUN ({sel} / {tot} vybraných souborů, {gib} GiB — bez opakovaného skenu)\nCíl: {tgt}\nMetoda: {method} | Řazení: {order}\nTBW limit: {tbw} GiB | Blok: {blk} MiB\n{extra}\n\nKaždý soubor se před zápisem znovu ověří (existence, velikost, mtime, cloud, hardlinky).{warns}\n\nPřed spuštěním ulož rozdělanou práci a zavři aplikace intenzivně zapisující na disk.",
+    qApplyBody: "Zdroj: Fronta ze Scanu ({sel} / {tot} vybraných souborů, {gib} GiB — bez opakovaného skenu)\nCíl: {tgt}\nMetoda: {method} | Řazení: {order}\nTBW limit: {tbw} GiB | Blok: {blk} MiB\n{extra}\n\nKaždý soubor se před zápisem znovu ověří (existence, velikost, mtime, cloud, hardlinky).{warns}\n\nPřed spuštěním ulož rozdělanou práci a zavři aplikace intenzivně zapisující na disk.",
     applyModeFull: "FULL REFRESH (obnoví všechny nalezené soubory)",
     applyModeAvg: "CHYTRÝ — jen průměr (avg < {t} MB/s, P5 ignorováno)",
     applyModeSmart: "CHYTRÝ (avg < {t} MB/s nebo P5 < 60 %)",
@@ -9082,8 +9082,8 @@ const I18N = {
     dtLblUnsafe: "Nečekaná vypnutí",
     dtLblErr: "Chyby médií",
     dtLblErrLog: "Záznamy chyb",
-    smartWarnCrit: "S.M.A.R.T. VAROVÁNÍ: Kritický příznak NVMe {w} na disku {d} — před APPLY zálohuj data!",
-    smartWarnErr: "S.M.A.R.T. VAROVÁNÍ: Disk {d} hlásí chyby médií / realokované sektory ({e}) — před APPLY zálohuj data!",
+    smartWarnCrit: "S.M.A.R.T. VAROVÁNÍ: Kritický příznak NVMe {w} na disku {d} — před Refresh zálohuj data!",
+    smartWarnErr: "S.M.A.R.T. VAROVÁNÍ: Disk {d} hlásí chyby médií / realokované sektory ({e}) — před Refresh zálohuj data!",
     smartWarnSpare: "S.M.A.R.T. VAROVÁNÍ: Disk {d} má nízkou rezervu náhradních bloků ({s}%, limit {t}%).",
     smartWarnHealth: "S.M.A.R.T. VAROVÁNÍ: Disk {d} má snížené zdraví ({h}%) — zvaž zálohu před intenzivním zápisem!",
     hddWarn: "VAROVÁNÍ HDD: Disk {d} hlásí rotační zpoždění (plotnový HDD) — tento nástroj je určen pro flash SSD!",
@@ -9102,11 +9102,11 @@ const I18N = {
     toastRevealErr: "Soubor nelze otevřít v Průzkumníku.",
     toastNoUnchecked: "Nejsou žádné nezaškrtnuté položky.",
     toastRemovedQ: "Odstraněno {n} položek z fronty.",
-    toastClearedQ: "Fronta z DRY-RUN byla vyčištěna.",
+    toastClearedQ: "Fronta ze Scanu byla vyčištěna.",
     toastStartErr: "Nelze spustit operaci.",
-    toastStartedQueue: "Spuštěna obnova z fronty DRY-RUN (bez skenu).",
-    toastStartedApply: "Spuštěna obnova (APPLY).",
-    toastStartedDry: "Spuštěn test (DRY-RUN).",
+    toastStartedQueue: "Spuštěna obnova z fronty Scanu (bez skenu).",
+    toastStartedApply: "Spuštěna obnova (Refresh).",
+    toastStartedDry: "Spuštěn test (Scan).",
     toastTrimErr: "TRIM nelze spustit.",
     toastTrimStarted: "Spuštěn TRIM na {d}",
     toastCopied: "Výpis zkopírován do schránky.",
@@ -9132,18 +9132,19 @@ const I18N = {
         <h3>Doporučený postup</h3>
         <ul>
           <li>Pro systémový disk <code>C:\\</code> a <code>TRIM</code> spusť program jako Správce (vpravo nahoře zelený štítek <strong>Správce</strong> a <code>Backup/Volume OK</code>).</li>
-          <li>Nejprve vždy spusť <strong>DRY-RUN</strong> a podívej se na <strong>Graf měření</strong>. Studené soubory se uloží trvale do <code>ssd_gentle_refresh_queue.json</code> a zobrazí v záložce <strong>Fronta</strong>.</li>
+          <li>Nejprve vždy spusť <strong>Scan</strong> a podívej se na <strong>Graf měření</strong>. Studené soubory se uloží trvale do <code>ssd_gentle_refresh_queue.json</code> a zobrazí v záložce <strong>Fronta</strong>.</li>
           <li>V záložce <strong>Fronta</strong> můžeš položky filtrovat, řadit (např. nejpomalejší první) a odškrtnout to, co teď nechceš obnovovat.</li>
-          <li>Přepni na <strong>APPLY</strong> a nech zapnutou volbu <strong>Jen z DRY-RUN</strong> — program obnoví jen vybrané soubory bez opakovaného skenu disku.</li>
-          <li>Před <strong>APPLY</strong> zavři herní launchery, prohlížeče a aplikace zapisující na disk. Zámek fyzického disku navíc hlídá, aby neběžely dvě instance nad stejným SSD (např. <code>C:\\</code> a <code>D:\\</code> na <code>Disk 0</code>).</li>
-<li>v9.19 · Heatmapa (512 oblastí NTFS + soubory a vývoj) je v záložce <strong>Heatmapa</strong> hned vedle Grafu měření. SSD Lab v horní liště obsahuje nastavení, historii/SMART, plánovač, obnovu a nápovědu. System Safe a experimentální výběr bloků vyžadují nový DRY-RUN. Před obnovou zálohuj data.</li>
+          <li>Přepni na <strong>Refresh</strong> a nech zapnutou volbu <strong>Jen ze Scanu</strong> — program obnoví jen vybrané soubory bez opakovaného skenu disku.</li>
+          <li>Před <strong>Refresh</strong> zavři herní launchery, prohlížeče a aplikace zapisující na disk. Zámek fyzického disku navíc hlídá, aby neběžely dvě instance nad stejným SSD (např. <code>C:\\</code> a <code>D:\\</code> na <code>Disk 0</code>).</li>
+<li>v9.19 · Heatmapa (512 oblastí NTFS + soubory a vývoj) je v záložce <strong>Heatmapa</strong> hned vedle Grafu měření. SSD Lab v horní liště obsahuje nastavení, historii/SMART, plánovač, obnovu a nápovědu. System Safe a experimentální výběr bloků vyžadují nový Scan. Před obnovou zálohuj data.</li>
           <li>Pro herní/datové disky nech <strong>v6 Bezpečný přepis</strong>, pro systémový <code>C:\\</code> zvol <strong>v7 Systémový hybrid</strong> a po dokončení použij <strong>TRIM (defrag /L)</strong> nebo přepínač <strong>Auto-TRIM</strong>.</li>
         </ul>
       </div>
       <div class="help-card">
-        <h3>Novinky v9.6–v9.19 WebView</h3>
+        <h3>Novinky v9.6–v9.19.1 WebView</h3>
         <ul>
-          <li><strong>v9.19</strong> Po výměně se ověřuje i výsledný soubor. Při konfliktu zkontrolujte cesty v logu. Záložní složky se vynechávají.</li>
+          <li><strong>v9.19.1</strong> Režim <em>Jen diagnostika</em> nyní rovnou zamyká a zašedí tlačítka <code>Refresh</code>, <code>TRIM</code>, <code>Auto-TRIM</code> i <code>+ TMP / + BAK</code>. Popisky rozhraní přejmenovány z <code>DRY-RUN</code> / <code>APPLY</code> na <code>Scan</code> / <code>Refresh</code>.</li>
+      <li><strong>v9.19</strong> Po výměně se ověřuje i výsledný soubor. Při konfliktu zkontrolujte cesty v logu. Záložní složky se vynechávají.</li>
           <li><strong>Izolovaná záloha a atomický úklid (v9.18):</strong> záloha <code>ReplaceFileW</code> se ukládá do exkluzivního podadresáře vytvořeného přes <code>os.mkdir</code>, ověřuje se (<code>GetFileInformationByHandle</code> + <code>SHA-256</code>) a maže přes tentýž handle (<code>FILE_SHARE_READ</code> + <code>SetFileInformationByHandle(FileDispositionInfo)</code>) bez okna mezi zavřením a smazáním; při kolizi obnovy <code>1176</code>/<code>1177</code> zůstává ověřený <code>.tmp</code> zachován; zápisy z konfliktů se započítávají do <code>TBW</code> limitu na jednom místě; neúplný sken nepřepíše uloženou frontu ani s novými nálezy; chyba startu vlákna ručního/auto <code>TRIM</code> uvolní zámek i stav běhu.</li>
       <li><strong>Kryptografická uzávěrka auditu (v9.17):</strong> před smazáním zálohy <code>.ssdrefresh.bak</code> po <code>ReplaceFileW</code> se její obsah ověří přes <code>SHA-256</code> proti originálu (při zamčeném <code>FILE_SHARE_READ</code>); stav <code>unknown</code>/<code>missing</code> či nesoulad zachová obě verze a ohlásí <code>ReplaceConflictError</code> (CSV <code>conflict_post_replace</code>); recovery pro chyby <code>1176</code>/<code>1177</code> používá <code>os.rename</code> (nepřepíše mezitím vzniklý soubor); publikace a start workeru i <code>TRIM</code> probíhají pod jedním zámkem s kontrolou <code>_closing</code> (a <code>_shutdown_graceful</code> čeká i na <code>_starting</code>); nečitelné podsložky se evidují a chrání uloženou frontu před vymazáním.</li>
           <li><strong>Finální uzávěrka auditu (v9.16):</strong> přidána konstanta <code>ERROR_FILE_EXISTS = 80</code>, unikátní záloha <code>lpBackupFileName</code> v <code>ReplaceFileW</code> (zachová i úpravu z posledního okna před výměnou a při konfliktu ji ponechá na disku), zarovnání TBW rozpočtu na velikost clusteru i pro přímý <code>NTFS Move</code>, ochrana před spuštěním <code>Move</code>/<code>TRIM</code>/teploty na hostitelském disku při připojení svazku do složky, opětovná kontrola <code>_closing</code> pod zámkem před startem workeru (zavření okna se odloží při živém vlákně), oprava dvojitého započtení SLC pauzy u částečného <code>Move</code> a propagace chyby <code>os.scandir</code> kořene pro ochranu uložené fronty.</li>
@@ -9161,7 +9162,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v9.19</h3>
+        <h3>Co na živém C:\\ nepřesune ani v9.19.1</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -9190,12 +9191,12 @@ const I18N = {
     btnBrowse: "Browse",
     hintBrowse: "Opens a folder picker for a targeted scan or refresh.",
     secMode: "Run mode",
-    segDry: "DRY-RUN (read)",
-    hintSegDry: "DRY-RUN: Safe read-only benchmark with zero writes. Bypasses Windows RAM cache, plots the graph, and saves cold files to the queue for APPLY.",
-    segApply: "APPLY (refresh)",
-    hintSegApply: "APPLY: Actually refreshes slow files into fresh NAND cells (requires confirmation). Skips re-scanning when the queue is active.",
-    hintQueueCard: "Uses only cold files captured by the last smart DRY-RUN without re-scanning the drive. Unfinished or TBW-capped items stay in the queue.",
-    btnClearQueueTitle: "Clear DRY-RUN queue",
+    segDry: "Scan (read)",
+    hintSegDry: "Scan: Safe read-only benchmark with zero writes. Bypasses Windows RAM cache, plots the graph, and saves cold files to the queue for Refresh.",
+    segApply: "Refresh (write)",
+    hintSegApply: "Refresh: Actually refreshes slow files into fresh NAND cells (requires confirmation). Skips re-scanning when the queue is active.",
+    hintQueueCard: "Uses only cold files captured by the last smart Scan without re-scanning the drive. Unfinished or TBW-capped items stay in the queue.",
+    btnClearQueueTitle: "Clear Scan queue",
     secPresets: "Quick profiles",
     btnSaveProf: "+ Save",
     hintSaveProf: "Saves current settings as a custom named profile in ssd_gentle_refresh_config.json.",
@@ -9230,8 +9231,8 @@ const I18N = {
     hintVerifySha: "Checks SHA-256 before and after NTFS Move and measures post-move speed for green dots. Full C: disables this for speed.",
     togAvgOnly: "Average only (avg), ignore P5",
     hintAvgOnly: "Checks only avg < threshold and ignores single P5 block dips. Useful to avoid rewriting fast files for one slow block.",
-    togAutoTrim: "Auto-TRIM after APPLY completes",
-    hintAutoTrim: "Automatically runs TRIM (defrag /L) after APPLY completes successfully (requires Admin and local volume).",
+    togAutoTrim: "Auto-TRIM after Refresh completes",
+    hintAutoTrim: "Automatically runs TRIM (defrag /L) after Refresh completes successfully (requires Admin and local volume).",
     secFilters: "Filters & TBW protection",
     togJitter: "False-dip filter (Anti-jitter)",
     hintJitter: "Re-tests slow zones (multiple zones for large files) on P5 or Avg dips to avoid wasting TBW on background spikes.",
@@ -9243,9 +9244,9 @@ const I18N = {
     togIgnoreLog: "Ignore history (.jsonl)",
     hintIgnoreLog: "Disables skipping previously refreshed files recorded in ssd_gentle_refresh_log.jsonl.",
     defaultHint: "Hover over any setting or toggle for a clear explanation.",
-    btnStartDry: "▶ Start DRY-RUN",
-    btnStartQueue: "▶ Refresh from DRY-RUN",
-    btnStartApply: "▶ Start APPLY",
+    btnStartDry: "▶ Start Scan",
+    btnStartQueue: "▶ Refresh from Scan",
+    btnStartApply: "▶ Start Refresh",
     btnPause: "⏸ Pause",
     btnResume: "▶ Resume",
     btnStop: "■ Stop",
@@ -9279,13 +9280,13 @@ const I18N = {
     gOnlyCold: "Only cold/refreshed/errors",
     btnResetZoom: "Reset zoom",
     btnCompareCsv: "Compare CSV",
-    btnCompareCsvTitle: "Loads a previous DRY-RUN CSV and draws it as baseline",
+    btnCompareCsvTitle: "Loads a previous Scan CSV and draws it as baseline",
     btnClearCompareTitle: "Hide CSV comparison",
     btnExportCsv: "Export CSV",
     btnSavePng: "Save PNG",
     graphSummaryFmt: "Min avg: {minA}  |  Mean avg: {meanA}  |  Max avg: {maxA}  |  Min P5: {minP5}  |  After refresh: {after}  |  Points: {pts}",
     ptsInGraph: "{tot} ({inG} plotted)",
-    chartEmpty: "No measurement data yet. Start DRY-RUN or APPLY — the graph plots live.",
+    chartEmpty: "No measurement data yet. Start Scan or Refresh — the graph plots live.",
     chartFilterEmpty: "Filter 'Only cold/refreshed/errors' matched no points (or Full Refresh is running without measurements).",
     axisXGib: "Scanned data volume (GiB)",
     axisXIdx: "Measured file order (#)",
@@ -9305,7 +9306,7 @@ const I18N = {
     tipErr: "ERROR ({e})",
     tipAfter: "After refresh: {v} MB/s{g}",
     tipFooter: "Click = Explorer · Wheel/drag = zoom",
-    queueCardTitle: "DRY-RUN only: {cnt} files ({gib} GiB)",
+    queueCardTitle: "From Scan: {cnt} files ({gib} GiB)",
     queueStopTag: " · incomplete",
     queueDiskTag: " · saved",
     queueSearchPh: "Filter queue by path...",
@@ -9318,7 +9319,7 @@ const I18N = {
     qBtnNone: "None",
     qBtnInvert: "Invert",
     qBtnRemoveUnchecked: "Remove unchecked",
-    qEmpty: "Queue is empty. Run a smart DRY-RUN — it saves to ssd_gentle_refresh_queue.json.",
+    qEmpty: "Queue is empty. Run a smart Scan — it saves to ssd_gentle_refresh_queue.json.",
     qMetaFmt: "Selected: {sel} / {tot} files ({selG} / {totG} GiB)  |  Target: {tgt}  |  Threshold: {thr} MB/s  |  Saved on disk",
     qColTrigger: "Trigger",
     qColSize: "Size",
@@ -9348,19 +9349,19 @@ const I18N = {
     delHistTitle: "Delete history (.jsonl)?",
     delHistBody: "Permanently deletes ssd_gentle_refresh_log.jsonl. The next run starts fresh.",
     delHistBtn: "Delete log",
-    applyTitle: "Confirm live refresh (APPLY)",
-    applyQueueTitle: "Confirm refresh from DRY-RUN queue",
-    applyBtn: "Start APPLY",
-    applyQueueBtn: "Refresh from DRY-RUN",
+    applyTitle: "Confirm live refresh (Refresh)",
+    applyQueueTitle: "Confirm refresh from Scan queue",
+    applyBtn: "Start Refresh",
+    applyQueueBtn: "Refresh from Scan",
     spaceWarn: "Free-space warning: Only {f} GiB free on {d} (v6 Replace needs space for a temporary .tmp copy).",
     yes: "YES",
     no: "NO",
     extraLineFmt: "Thermal guard: {th} | Auto-TRIM: {at}",
-    qWarnStopped: "Note: Previous run/DRY-RUN did not finish — queue contains only captured/remaining items.",
-    qWarnMethod: 'Note: DRY-RUN used method "{a}", APPLY is now set to "{b}".',
+    qWarnStopped: "Note: Previous run/Scan did not finish — queue contains only captured/remaining items.",
+    qWarnMethod: 'Note: Scan used method "{a}", Refresh is now set to "{b}".',
     qWarnTarget: "Note: The queue target ({a}) will be processed, not the current input ({b}).",
     qWarnAvgOnly: "AVG-ONLY mode: queued files with avg >= original threshold will be skipped (kept in queue).",
-    qApplyBody: "Source: DRY-RUN queue ({sel} / {tot} selected files, {gib} GiB — no re-scan)\nTarget: {tgt}\nMethod: {method} | Order: {order}\nTBW limit: {tbw} GiB | Block: {blk} MiB\n{extra}\n\nEach file is re-verified before writing (existence, size, mtime, cloud, hardlinks).{warns}\n\nSave your work and close disk-heavy apps before starting.",
+    qApplyBody: "Source: Scan queue ({sel} / {tot} selected files, {gib} GiB — no re-scan)\nTarget: {tgt}\nMethod: {method} | Order: {order}\nTBW limit: {tbw} GiB | Block: {blk} MiB\n{extra}\n\nEach file is re-verified before writing (existence, size, mtime, cloud, hardlinks).{warns}\n\nSave your work and close disk-heavy apps before starting.",
     applyModeFull: "FULL REFRESH (refreshes all matching files)",
     applyModeAvg: "SMART — average only (avg < {t} MB/s, P5 ignored)",
     applyModeSmart: "SMART (avg < {t} MB/s or P5 < 60%)",
@@ -9429,8 +9430,8 @@ const I18N = {
     dtLblUnsafe: "Unsafe shutdowns",
     dtLblErr: "Media errors",
     dtLblErrLog: "Error log entries",
-    smartWarnCrit: "S.M.A.R.T. WARNING: NVMe Critical Warning {w} on {d} — back up data before APPLY!",
-    smartWarnErr: "S.M.A.R.T. WARNING: Drive {d} reports media errors / reallocated sectors ({e}) — back up before APPLY!",
+    smartWarnCrit: "S.M.A.R.T. WARNING: NVMe Critical Warning {w} on {d} — back up data before Refresh!",
+    smartWarnErr: "S.M.A.R.T. WARNING: Drive {d} reports media errors / reallocated sectors ({e}) — back up before Refresh!",
     smartWarnSpare: "S.M.A.R.T. WARNING: Drive {d} has low spare blocks ({s}%, threshold {t}%).",
     smartWarnHealth: "S.M.A.R.T. WARNING: Drive {d} has reduced health ({h}%) — consider backing up before heavy writes!",
     hddWarn: "HDD WARNING: Drive {d} reports rotational seek penalty (mechanical HDD) — this tool is designed for flash SSDs!",
@@ -9449,11 +9450,11 @@ const I18N = {
     toastRevealErr: "Cannot open file in Explorer.",
     toastNoUnchecked: "There are no unchecked items.",
     toastRemovedQ: "Removed {n} items from queue.",
-    toastClearedQ: "DRY-RUN queue cleared.",
+    toastClearedQ: "Scan queue cleared.",
     toastStartErr: "Cannot start operation.",
-    toastStartedQueue: "Started refresh from DRY-RUN queue (no re-scan).",
-    toastStartedApply: "Started refresh (APPLY).",
-    toastStartedDry: "Started benchmark (DRY-RUN).",
+    toastStartedQueue: "Started Refresh from Scan queue (no re-scan).",
+    toastStartedApply: "Started Refresh.",
+    toastStartedDry: "Started Scan.",
     toastTrimErr: "Cannot start TRIM.",
     toastTrimStarted: "Started TRIM on {d}",
     toastCopied: "Log copied to clipboard.",
@@ -9479,18 +9480,19 @@ const I18N = {
         <h3>Recommended workflow</h3>
         <ul>
           <li>For system drive <code>C:\\</code> and <code>TRIM</code>, run the app as Administrator (green <strong>Administrator</strong> badge and <code>Backup/Volume OK</code> in the top bar).</li>
-          <li>Always run <strong>DRY-RUN</strong> first and review the <strong>Measurement Graph</strong>. Cold files are saved persistently to <code>ssd_gentle_refresh_queue.json</code> and shown in the <strong>Queue</strong> tab.</li>
+          <li>Always run <strong>Scan</strong> first and review the <strong>Measurement Graph</strong>. Cold files are saved persistently to <code>ssd_gentle_refresh_queue.json</code> and shown in the <strong>Queue</strong> tab.</li>
           <li>In the <strong>Queue</strong> tab, filter, sort (e.g. slowest first), and uncheck any files you do not want to refresh right now.</li>
-          <li>Switch to <strong>APPLY</strong> and keep <strong>DRY-RUN only</strong> enabled — only selected cold files will be refreshed without re-scanning the drive.</li>
-          <li>Close game launchers, browsers, and disk-heavy apps before <strong>APPLY</strong>. The physical-disk lock also blocks running two instances on the same SSD (e.g. <code>C:\\</code> and <code>D:\\</code> on <code>Disk 0</code>).</li>
-<li>v9.19 · The 512-region NTFS heatmap (plus files &amp; trends) lives in the <strong>Heatmap</strong> tab right next to Measurement Graph. Open SSD Lab in the header for settings, history/SMART, schedules, recovery and help. System Safe and experimental block selection require a new DRY-RUN. Back up your files before APPLY.</li>
+          <li>Switch to <strong>Refresh</strong> and keep <strong>From Scan</strong> enabled — only selected cold files will be refreshed without re-scanning the drive.</li>
+          <li>Close game launchers, browsers, and disk-heavy apps before <strong>Refresh</strong>. The physical-disk lock also blocks running two instances on the same SSD (e.g. <code>C:\\</code> and <code>D:\\</code> on <code>Disk 0</code>).</li>
+<li>v9.19 · The 512-region NTFS heatmap (plus files &amp; trends) lives in the <strong>Heatmap</strong> tab right next to Measurement Graph. Open SSD Lab in the header for settings, history/SMART, schedules, recovery and help. System Safe and experimental block selection require a new Scan. Back up your files before Refresh.</li>
           <li>Use <strong>v6 Safe Replace</strong> for game/data drives, <strong>v7 System Hybrid</strong> for <code>C:\\</code>, and run <strong>TRIM (defrag /L)</strong> (or enable <strong>Auto-TRIM</strong>) afterwards.</li>
         </ul>
       </div>
       <div class="help-card">
-        <h3>New in v9.6–v9.19 WebView</h3>
+        <h3>New in v9.6–v9.19.1 WebView</h3>
         <ul>
-          <li><strong>v9.19</strong> The destination is verified after replacement. Check the logged paths if a conflict occurs. Backup directories are excluded.</li>
+          <li><strong>v9.19.1</strong> <em>Diagnostics only</em> mode now visibly disables <code>Refresh</code>, <code>TRIM</code>, <code>Auto-TRIM</code>, and <code>+ TMP / + BAK</code>. UI labels renamed from <code>DRY-RUN</code> / <code>APPLY</code> to <code>Scan</code> / <code>Refresh</code>.</li>
+      <li><strong>v9.19</strong> The destination is verified after replacement. Check the logged paths if a conflict occurs. Backup directories are excluded.</li>
           <li><strong>Isolated backup &amp; handle-bound cleanup (v9.18):</strong> <code>ReplaceFileW</code> backup lives in an exclusive per-operation directory created with <code>os.mkdir</code>, is verified (<code>GetFileInformationByHandle</code> + <code>SHA-256</code>) and deleted on the very same handle (<code>FILE_SHARE_READ</code> + <code>SetFileInformationByHandle(FileDispositionInfo)</code>) with no close-then-delete window; <code>1176</code>/<code>1177</code> recovery collisions keep the verified <code>.tmp</code> intact; bytes written before any conflict/error count toward the <code>TBW</code> budget in one place; incomplete scans preserve the saved queue even when partial hits exist; manual/auto <code>TRIM</code> thread-start failures cleanly reset running state and release locks.</li>
       <li><strong>Cryptographic audit closure (v9.17):</strong> before deleting the <code>.ssdrefresh.bak</code> backup after <code>ReplaceFileW</code>, its contents are verified via <code>SHA-256</code> under a <code>FILE_SHARE_READ</code> handle; <code>unknown</code>/<code>missing</code> backup state or mismatch keeps both versions and raises <code>ReplaceConflictError</code> (CSV <code>conflict_post_replace</code>); <code>1176</code>/<code>1177</code> recovery uses <code>os.rename</code> (never overwrites a newly created target); worker &amp; <code>TRIM</code> publication/start execute under a single lock checking <code>_closing</code> (while <code>_shutdown_graceful</code> also waits on <code>_starting</code>); unreadable child folders are tracked to prevent wiping saved queues.</li>
           <li><strong>Audit closure (v9.16):</strong> defined <code>ERROR_FILE_EXISTS = 80</code>, unique <code>lpBackupFileName</code> passed to <code>ReplaceFileW</code> (preserves even last-window concurrent edits on disk and reports conflict), cluster-aligned TBW budget check on direct <code>NTFS Move</code>, folder-mount volume guard preventing host-drive <code>Move</code>/<code>TRIM</code>/telemetry, <code>_closing</code> re-check under lock before spawning worker (and deferred close while worker alive), fixed double-counted cooldown on partial <code>Move</code>, and propagated root <code>os.scandir</code> errors so saved queues are never wiped.</li>
@@ -9508,7 +9510,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v9.19 cannot move on live C:\\</h3>
+        <h3>What even v9.19.1 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -9967,6 +9969,7 @@ async function clearDryQueue() {
 
 function setMode(apply) {
   if (state.running) return;
+  if (apply && xo.diagnostic) { showToast(lx('Jen diagnostika — Refresh je zablokován.', 'Diagnostics only — Refresh is blocked.'), 'err'); return; }
   state.applyMode = !!apply;
   $("segDry").classList.toggle("active", !state.applyMode);
   $("segApply").classList.toggle("active", state.applyMode);
@@ -10106,6 +10109,7 @@ function setControlsDisabled(disabled) {
   document.querySelectorAll("#queueBody input[type=checkbox]").forEach(cb => { cb.disabled = disabled; });
   $("btnStop").disabled = !disabled;
   $("btnPause").disabled = !disabled;
+  if (!disabled) applyDiagnosticLock();
 }
 
 function renderDrives(drives) {
@@ -11124,7 +11128,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.19 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.19.1 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -11500,7 +11504,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "9.19 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "9.19.1 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
@@ -11540,11 +11544,50 @@ function lx(c,e){return state.lang==='en'?e:c}
 function xe(v){return escapeHtml(String(v??'—'))}
 function xd(t){return t?new Date(t*1000).toLocaleString():'—'}
 function xn(v){return typeof v==='number'?+v.toFixed(2):'—'}
-function xbtn(label,action,cl='btn btn-sm'){return '<button type="button" class="'+cl+'" onclick="'+action+'">'+xe(label)+'</button>'}
+function xbtn(label,action,cl='btn btn-sm',disabled=false,title=''){return '<button type="button" class="'+cl+'" onclick="'+action+'"'+(disabled?' disabled':'')+(title?' title="'+xe(title)+'"':'')+'>'+xe(label)+'</button>'}
 function xnote(s){const el=$('xnote');if(el)el.textContent=String(s||'')}
 function hmNote(s){const el=$('hmNote');if(el)el.textContent=String(s||'')}
+function applyDiagnosticLock(){
+ const diag=!!xo.diagnostic;
+ const running=!!state.running;
+ const lockMsg=lx('Blokováno režimem Jen diagnostika (SSD Lab → Nastavení).','Blocked by Diagnostics-only mode (SSD Lab → Settings).');
+ if(diag&&state.applyMode&&!running){
+  state.applyMode=false;
+  $('segDry')?.classList.add('active');
+  $('segApply')?.classList.remove('active');
+  renderDryQueue(state.dryQueue);
+ }
+ const segApply=$('segApply');
+ if(segApply){
+  segApply.disabled=running||diag;
+  segApply.setAttribute('data-hint',diag?lockMsg:t('hintSegApply'));
+  segApply.title=diag?lockMsg:'';
+ }
+ const btnTrim=$('btnTrim');
+ if(btnTrim){
+  btnTrim.disabled=running||diag;
+  btnTrim.title=diag?lockMsg:'';
+ }
+ const chkAuto=$('chkAutoTrim');
+ if(chkAuto){
+  chkAuto.disabled=running||diag;
+  if(diag)chkAuto.checked=false;
+ }
+ const btnStart=$('btnStart');
+ if(btnStart&&!running){
+  btnStart.disabled=!!(diag&&state.applyMode);
+  btnStart.title=(diag&&state.applyMode)?lockMsg:'';
+ }
+ updateStartButton();
+}
 function labLabel(){
- $('labBtn').textContent='SSD Lab'+(xo.diagnostic?' · '+lx('Jen čtení','Read only'):'')+(xo.safe?' · Safe':'')+(xo.selective?' · Select':'')+(xo.adaptive?' · Auto':'');
+ const btn=$('labBtn');
+ if(btn){
+  btn.textContent='SSD Lab'+(xo.diagnostic?' · '+lx('Jen čtení','Read only'):'')+(xo.safe?' · Safe':'')+(xo.selective?' · Select':'')+(xo.adaptive?' · Auto':'');
+  btn.style.color=xo.diagnostic?'var(--amber)':'var(--accent)';
+  btn.style.borderColor=xo.diagnostic?'rgba(251,191,36,0.5)':'';
+ }
+ applyDiagnosticLock();
 }
 async function labInit(){
  try{xo=await window.pywebview.api.lab_options();labLabel();
@@ -11560,7 +11603,7 @@ function labPolicy(c){
 }
 async function labEstimate(c){
  let s='\n\nSSD Lab · '+[xo.safe&&'System Safe',xo.selective&&'Selective',xo.adaptive&&lx('adaptivní','adaptive'),c.method,c.auto_trim?'TRIM':''].filter(Boolean).join(' · ');
- if(!c.use_dry_queue)return s+'\n'+lx('Pro odhad zápisu a času použij frontu DRY-RUN.','Use a DRY-RUN queue for write and time estimates.');
+ if(!c.use_dry_queue)return s+'\n'+lx('Pro odhad zápisu a času použij frontu Scanu.','Use a Scan queue for write and time estimates.');
  const r=await window.pywebview.api.lab_estimate();
  return s+'\n'+lx('Odhad zápisu','Estimated writes')+' ≈ '+(r.bytes/1073741824).toFixed(3)+' GiB · '+lx('čas','time')+' ≈ '+(r.seconds?Math.ceil(r.seconds/60)+' min':'—')
 }
@@ -11568,9 +11611,9 @@ function xfields(){return [
  ['safe','System Safe',lx('Pro systémový disk. Pouze Move, SHA, SMART, teplota, opakovaný test a výluky.','For OS drives. Move only, SHA, SMART, temperature, retest and exclusions.')],
  ['adaptive',lx('Adaptivní práh','Adaptive threshold'),lx('Po pěti vzorcích použije polovinu 75. percentilu v dané velikostní třídě.','After five samples uses half the 75th percentile in each size class.')],
  ['selective','Selective Block Refresh · '+lx('experimentální','experimental'),lx('Pouze potvrzené pomalé clustery. Vyžaduje novou frontu a zálohu.','Confirmed slow clusters only. Requires a new queue and backup.')],
- ['diagnostic',lx('Jen diagnostika','Diagnostics only'),lx('Blokuje APPLY, obnovu kopie i TRIM. Výsledky se ukládají.','Blocks APPLY, restoring copies and TRIM. Results are saved.')],
- ['history',lx('Historie a mapa','History and map'),lx('Ukládat cesty a měření DRY-RUN lokálně. Obnovy se evidují vždy.','Store DRY-RUN paths and measurements locally. Refreshes always logged.')],
- ['auto',lx('Auto-TRIM chráněných režimů','Protected mode Auto-TRIM'),lx('Pouze po APPLY. Při diagnostice vypnuto.','Only after APPLY. Off for diagnostics.')],
+ ['diagnostic',lx('Jen diagnostika','Diagnostics only'),lx('Blokuje Refresh, obnovu kopie i TRIM (tlačítka se zamknou). Výsledky se ukládají.','Blocks Refresh, restoring copies and TRIM (buttons are locked). Results are saved.')],
+ ['history',lx('Historie a mapa','History and map'),lx('Ukládat cesty a měření Scanu lokálně. Obnovy se evidují vždy.','Store Scan paths and measurements locally. Refreshes always logged.')],
+ ['auto',lx('Auto-TRIM chráněných režimů','Protected mode Auto-TRIM'),lx('Pouze po Refresh. Při diagnostice vypnuto.','Only after Refresh. Off for diagnostics.')],
  ['load',lx('Hlídat vytížení','Watch disk load'),lx('Při vysoké frontě či latenci počká až 10 s, poté soubor přeskočí.','Wait up to 10 s for queue or latency to settle, then skip.')],
  ['low',lx('Nízká priorita','Low priority'),lx('Pracovní vlákno poběží na pozadí.','Use background mode for the worker.')],
  ['battery',lx('Pauza na baterii','Pause on battery'),lx('Pokračuje po připojení napájení.','Resume on AC power.')]
@@ -11578,7 +11621,7 @@ function xfields(){return [
 function xplans(){return [
  ['delay',lx('Ověřit po 24 h a 7 dnech','Verify after 24 h and 7 days'),lx('Pro nové obnovy s ověřeným SHA. Vypnutí pozastaví čekající kontroly.','New SHA-verified refreshes. Disabling pauses pending checks.')],
  ['reboot',lx('Také po restartu','Also after reboot'),lx('Doplňuje odloženou kontrolu.','Requires delayed verification.')],
- ['schedule',lx('Periodický DRY-RUN','Periodic DRY-RUN'),lx('Uloží aktuální cíl a parametry. Každé uložení posune začátek.','Saves current target and settings. Saving resets next start.')]
+ ['schedule',lx('Periodický Scan','Periodic Scan'),lx('Uloží aktuální cíl a parametry. Každé uložení posune začátek.','Saves current target and settings. Saving resets next start.')]
 ]}
 function xform(rows){return '<div id="xfields">'+rows.map(([k,t,d])=>'<label><input id="xx'+k+'" type="checkbox" '+(xo[k]?'checked':'')+'><b>'+t+'</b><small>'+d+'</small></label>').join('')+'</div>'}
 function xnum(k,t){return '<label>'+t+' <input class="input" type="number" style="width:92px" min="0" id="xx'+k+'" value="'+xo[k]+'"></label>'}
@@ -11611,7 +11654,7 @@ async function loadHeatmapTab(){
  if(!b.innerHTML.trim())b.innerHTML='<div class="hm-empty">…</div>';
  try{
  const v=await window.pywebview.api.lab_view(xr,xq,xc);if(gen!==hmGen)return;
- if(!v.run){b.innerHTML='<div class="hm-empty">'+lx('Nejprve spusť DRY-RUN se zapnutou historií (SSD Lab → Nastavení → Historie a mapa).','Run DRY-RUN with history enabled first (SSD Lab → Settings → History and map).')+'</div>';return}
+ if(!v.run){b.innerHTML='<div class="hm-empty">'+lx('Nejprve spusť Scan se zapnutou historií (SSD Lab → Nastavení → Historie a mapa).','Run Scan with history enabled first (SSD Lab → Settings → History and map).')+'</div>';return}
  xr=v.run.id;const d=v.run.data;
  let s=xrunToolbar(v,d,'loadHeatmapTab()','hmNote');
  s+='<div class="hm-legend">'+lx('512 oblastí NTFS · minimum MB/s · klikni pro filtr oblasti','512 NTFS regions · minimum MB/s · click to filter region');
@@ -11633,9 +11676,9 @@ async function xrender(tab){
  if(tab===4){b.innerHTML=xhelp();return}
  try{
  const v=await window.pywebview.api.lab_view(xr,xq,xc);if(gen!==xgen)return;
- if(tab===2){b.innerHTML=xform(xplans())+'<p>'+xnum('hours',lx('Interval DRY-RUN v hodinách','DRY-RUN interval in hours'))+'</p>'+lx('Jen při otevřené aplikaci. Žádné automatické APPLY.','Only while app is open. No automatic APPLY.')+'<p>'+xe(xo.target)+' · '+xd(v.plan)+'</p>'+xbtn(lx('Spustit čekající kontroly hned','Run pending checks now'),'xnow()')+xtable([lx('Kdy','When'),lx('Soubor','File'),'Status'],v.due.map(d=>[d.boot?'Restart':xd(d.due),xe(d.path),d.done===1?'SHA ✓':d.done?'⚠':'…']));return}
- if(tab===3){b.innerHTML=xbtn(lx('Najít TMP / BAK v aktuálním cíli','Find TMP / BAK in current target'),'xfind()')+'<p>'+lx('Nedokončené operace. Obnova vytvoří novou kopii vedle originálu. Porovnej nejdřív SHA-256.','Unfinished operations. Recovery creates a new copy beside the original. Compare SHA-256 first.')+xtable(['Status',lx('Cesta','Path'),''],v.journal.map(j=>[xe(j.stage)+'<br>'+xd(j.ts),xe(j.path)+'<br>'+xe(j.data.tmp)+'<br>'+xe(j.data.bak),['compare','resume','tmp','bak','dismiss'].map((a,i)=>xbtn([lx('Porovnat','Compare'),'DRY-RUN','+ TMP','+ BAK',lx('Uzavřít','Dismiss')][i],"xrecover("+j.id+",'"+a+"')")).join(' ')]));return}
- if(!v.run){b.textContent=lx('Nejprve spusť DRY-RUN se zapnutou historií.','Run DRY-RUN with history enabled first.');return}
+ if(tab===2){b.innerHTML=xform(xplans())+'<p>'+xnum('hours',lx('Interval Scanu v hodinách','Scan interval in hours'))+'</p>'+lx('Jen při otevřené aplikaci. Žádný automatický Refresh.','Only while app is open. No automatic Refresh.')+'<p>'+xe(xo.target)+' · '+xd(v.plan)+'</p>'+xbtn(lx('Spustit čekající kontroly hned','Run pending checks now'),'xnow()')+xtable([lx('Kdy','When'),lx('Soubor','File'),'Status'],v.due.map(d=>[d.boot?'Restart':xd(d.due),xe(d.path),d.done===1?'SHA ✓':d.done?'⚠':'…']));return}
+ if(tab===3){const dMsg=xo.diagnostic?lx('Blokováno režimem Jen diagnostika (SSD Lab → Nastavení).','Blocked by Diagnostics-only mode (SSD Lab → Settings).'):'';b.innerHTML=xbtn(lx('Najít TMP / BAK v aktuálním cíli','Find TMP / BAK in current target'),'xfind()')+'<p>'+lx('Nedokončené operace. Obnova vytvoří novou kopii vedle originálu. Porovnej nejdřív SHA-256.','Unfinished operations. Recovery creates a new copy beside the original. Compare SHA-256 first.')+(xo.diagnostic?'<p style="color:var(--amber);font-weight:600;">'+xe(dMsg)+'</p>':'')+xtable(['Status',lx('Cesta','Path'),''],v.journal.map(j=>[xe(j.stage)+'<br>'+xd(j.ts),xe(j.path)+'<br>'+xe(j.data.tmp)+'<br>'+xe(j.data.bak),['compare','resume','tmp','bak','dismiss'].map((a,i)=>{const dis=xo.diagnostic&&['tmp','bak'].includes(a);return xbtn([lx('Porovnat','Compare'),'Scan','+ TMP','+ BAK',lx('Uzavřít','Dismiss')][i],"xrecover("+j.id+",'"+a+"')",'btn btn-sm',dis,dis?dMsg:'')}).join(' ')]));return}
+ if(!v.run){b.textContent=lx('Nejprve spusť Scan se zapnutou historií.','Run Scan with history enabled first.');return}
  xr=v.run.id;const d=v.run.data;
  let s=xrunToolbar(v,d,'xrender(xt)','xnote');
  s+='<h3>SMART · '+xe(v.run.disk)+'</h3>'+xtable(['SMART',lx('Před','Before'),lx('Po','After'),'Δ'],Object.keys(d.before).map(k=>[xe(k),xe(d.before[k]),xe(d.after?.[k]),xe(d.delta?.[k])]));
@@ -11657,6 +11700,7 @@ async function xnow(){const r=await window.pywebview.api.lab_tick(true);if(r.ok)
 async function xfind(){try{xnote('…');const r=await window.pywebview.api.lab_find($('targetInput').value.trim());xnote(JSON.stringify(r,null,2))}catch(e){xnote(e)}}
 async function xrecover(id,a){
  const restore=['tmp','bak'].includes(a);
+ if(restore&&xo.diagnostic){xnote(lx('Blokováno režimem Jen diagnostika.','Blocked by Diagnostics-only mode.'));return}
  if((restore||a==='dismiss')&&arguments[2]!==true){
  xnote(restore?lx('Vytvořit samostatnou kopii? Může být neúplná.','Create separate copy? It may be incomplete.'):lx('Skrýt záznam bez smazání souborů?','Dismiss entry without deleting files?'));
  $('xfoot').innerHTML=xbtn(lx('Potvrdit','Confirm')+' '+a+' #'+id,"xrecover("+id+",'"+a+"',true)")+xbtn(lx('Zrušit','Cancel'),'xrender(3)');return}
@@ -11667,7 +11711,7 @@ async function xrecover(id,a){
  xnote(r.error||r.out||(r.copies?JSON.stringify(r.copies,null,2):'OK'))}catch(e){xnote(e)}
 }
 function xhelp(){
- return [...xfields(),...xplans(),['','DRY-RUN → APPLY',lx('Zálohuj. Ulož volby, vypni Full Refresh a spusť DRY-RUN. Pro System Safe a Selective použij jeho dokončenou frontu na témže místním NTFS se stejnou velikostí bloku. Přepínače mají přednost před hlavním panelem. Při chybějícím SMART se chráněný zápis zablokuje.','Back up first. Save settings, turn off Full Refresh and run DRY-RUN. Protected modes require its complete queue on the same local NTFS with identical block size. Switches override main settings. Missing SMART blocks protected writes.')],
+ return [...xfields(),...xplans(),['','Scan → Refresh',lx('Zálohuj. Ulož volby, vypni Full Refresh a spusť Scan. Pro System Safe a Selective použij jeho dokončenou frontu na témže místním NTFS se stejnou velikostí bloku. Přepínače mají přednost před hlavním panelem. Při chybějícím SMART se chráněný zápis zablokuje.','Back up first. Save settings, turn off Full Refresh and run Scan. Protected modes require its complete queue on the same local NTFS with identical block size. Switches override main settings. Missing SMART blocks protected writes.')],
  ['','Score · 0–100',lx('Vyšší skóre značí větší zpomalení. Zohledňuje AVG, P5, nejhorší blok, podíl pomalých bloků, historii, teplotu, zátěž a opakování. O zápisu rozhodují prahy. Velikostní hranice jsou 16, 64, 256 a 1024 MiB.','Higher scores mean more slowdown. Uses AVG, P5, worst block, slow fraction, history, temperature, load and retest. Thresholds control writes. Size boundaries are 16, 64, 256 and 1024 MiB.')],
  ['','NTFS',lx('Mapa ukazuje logické clustery při měření. Přesun nezaručuje konkrétní umístění v NAND. Selektivní režim čte SHA celého souboru a přesouvá jen opakovaně pomalé rozsahy.','Map shows logical clusters at scan time. Placement in NAND is unknown. Selective mode hashes the entire file and moves only repeatedly slow ranges.')],
  ['','MB/s · I/O',lx('Orientační limit mezi bloky. Nula vypne omezení. Čítače a SMART zahrnují i jiné procesy. ⚠ označuje nulové či záporné zlepšení.','Approximate limit between blocks. Zero disables it. Counters and SMART include other processes. ⚠ indicates no improvement.')]].map(([k,t,d])=>'<h3>'+t+'</h3>'+d).join('')
@@ -11716,7 +11760,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.19")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.19.1")
     except Exception:
         pass
 
@@ -11781,7 +11825,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v9.19",
+                    "SSD Gentle Refresh v9.19.1",
                     0x10,
                 )
             sys.exit(1)
@@ -11790,7 +11834,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v9.19",
+                "SSD Gentle Refresh v9.19.1",
                 0x10,
             )
         sys.exit(1)

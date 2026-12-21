@@ -2,6 +2,21 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v9.19.1 WebView (2026-12-21)
+
+UX hardening patch release on top of `v9.19 WebView`:
+
+- **Diagnostics-only visual & functional lock (`SSD Lab → Settings → Diagnostics only`):**
+  - Enabling and saving **`Diagnostics only`** now immediately highlights `SSD Lab · Read only` / `SSD Lab · Jen čtení` in amber, switches back to **`Scan`**, and visibly **disables and greys out** **`Refresh (write)` / `Refresh (obnova)`**, **`TRIM (defrag /L)`**, **`Auto-TRIM`**, and **`+ TMP` / `+ BAK`** inside `SSD Lab → Recovery` with localized tooltips explaining why.
+  - Blocks programmatic `setMode(true)` and `xrecover(..., "tmp"|"bak")`, and preserves the lock when `setControlsDisabled(false)` re-enables controls after a `Scan` finishes.
+- **Clearer button & UI terminology (`DRY-RUN` → `Scan`, `APPLY` → `Refresh`):**
+  - Updated 91 UI-facing strings across HTML, `I18N.cs`, `I18N.en`, Help, tooltips, confirmation modals, toasts, and `SSD Lab` (`Scan (read)` / `Refresh (write)`, `▶ Start Scan`, `▶ Refresh from Scan`, `▶ Start Refresh`, `Periodic Scan`, `Scan → Refresh`, etc.).
+  - Internal machine keys (`apply`, `use_dry_queue`, `mode: "dry-run"`, `ssd_gentle_refresh_queue.json`, `sgr20.sqlite`, `sgr20.options.json`) remain untouched for backward compatibility.
+
+![Diagnostics-only Mode Lock & Scan/Refresh Labels](assets/screenshot_diag_lock.png)
+
+*Verified: `9/9` headless Edge CDP checks (`0` JS exceptions), static audit `dup_top={} api=38/38 missing=[] i18n=301/301 diff=[] synwarn=0`, local EXE `0` bytecode diffs (without `--uac-admin`).*
+
 ## v9.19 WebView (2026-12-21)
 
 Major feature release integrating **SSD Lab** (diagnostics, SQLite history, safety profiles, crash recovery, scheduling, experimental selective cluster refresh), moving the **512-region NTFS Heatmap** into a dedicated main tab right next to *Measurement Graph*, and folding in the **post-replace destination verification** and **backup-directory exclusion** hardening from the v9.18 audit.
