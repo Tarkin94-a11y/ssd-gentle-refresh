@@ -1,3 +1,14 @@
+## v10.0 WebView · Aktualizace bez přihlášení
+
+V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.0 ručním stažením EXE ze stránky [Releases](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases).
+
+- **Kontrola při spuštění** je standardně vypnutá. Přepínač na záložce Aktualizace se uloží okamžitě. Při zapnutí se aplikace pokusí načíst informace při startu. Samotné EXE se stahuje jen na vyžádání.
+- **Nyní ne** zavře upozornění. **Přeskočit verzi** potlačí automatické upozornění pro danou verzi. Ruční kontrola ji stále zobrazí.
+- **Stáhnout a ověřit** zkontroluje neměnnost vydání, název, adresu, velikost a SHA-256 podle údajů GitHub API. Uloží nové EXE vedle původního. Před spuštěním nové verze ukonči starou. Aplikace žádné EXE sama nespouští ani nepřepisuje.
+- Během úlohy a v režimu Jen diagnostika je stahování zablokované. Soukromá vydání anonymní kontrola neuvidí ani při přihlášení v prohlížeči. Pokud máš oprávnění, stáhni v takovém případě EXE přímo ze stránky Releases.
+
+Verze 10.0 prošla 277 testy programu včetně 17 testů aktualizací a 310 kontrolami WebView2. Ověřili jsme odpověď soukromého repozitáře a lokálně přehráli stažení s metadaty GitHubu a skutečným EXE 9.19.11. Veřejné stažení z tohoto repozitáře zatím nebylo ověřeno. Výsledky reálných přesunů na NTFS VHDX se vztahují k verzi 9.19.11.
+
 ## v9.19.11 WebView
 
 - **SMART** – když V4 nezíská údaje o zdraví nebo teplotě, zastaví chráněnou operaci a vysvětlí proč. Samotné chybějící údaje nevytvoří trvalou blokaci V1–V3. Program rozpozná i starší záznamy 9.19.10, které obsahují jen neúplné údaje bez známek závady. Skutečné alarmy a závažné chyby média nadále blokují Refresh na daném svazku. Nejprve zálohuj data a prověř disk. Blokaci odstraní úspěšný Scan V4 s vyhovující telemetrií.
@@ -42,7 +53,7 @@ V2 kontroluje identitu, čas, velikost, skutečné rozsahy a zbývající limit 
 - **Heatmapa** nabízí 512, 2 048 a 8 192 oblastí NTFS. Kolečkem měníš přiblížení. Volič přepíná minimum rychlosti, maximální dobu čtení bloku, stáří podle času změny, podíl pomalých bloků, obnovené soubory, chyby čtení a změnu AVG souboru. Poloha odpovídá měření před obnovou. U starších skenů je k dispozici původní mapa 512 oblastí.
 - **Výsledky obnovy** uvádějí průměry AVG a P5 pro dostupné dvojice, počty pomalých bloků, objem souborů podle změny rychlosti (tolerance ±5 %), zápis a teplotu. U Replace vychází hodnota po obnově z ověřovacího čtení kopie. Následné kontroly po 24 h, 7 dnech a restartu najdeš u příslušného běhu v historii, pokud byly zapnuté.
 - **SSD Lab → Nastavení** nabízí dvě volitelné pojistky. Přeskočení souboru po dvou měřeních s přínosem pod 10 % porovnává svazek, cestu, velikost a čas změny. Druhá volba zastaví běh při mediánu zlepšení pod 10 % za posledních 10 ověřených obnov.
-- **SSD Lab → Aktualizace** zkontroluje vydání na vyžádání. Vyžaduje aktuální GitHub CLI (gh.exe) v Program Files\GitHub CLI nebo LocalAppData\Programs\GitHub CLI a přihlášení s přístupem k projektu. Po úspěšném ověření přes gh release verify-asset se nové EXE uloží vedle původního. Aplikaci zavři a spusť novou verzi. Pro návrat spusť původní EXE. Obě verze používají stejnou datovou složku. Výchozí provoz je offline.
+- Pro aktualizace platí postup v části 10.0.
 
 Vydání zahrnuje také upravitelné předvolby v1–v3, uzamčené ochrany v4, obnovu výchozího nastavení, sedm skupin výluk a zjednodušený EZ. EZ ověří svazek Windows a zvolí v4 pro systém, v1 pro data nebo odpovídající metodu datové fronty.
 

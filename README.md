@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-9.19.11_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-10.0_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -50,6 +50,15 @@
 | **V3 · Pure NTFS Move** | Relocates clusters within the volume without creating a backup copy. | Requires administrator rights and local NTFS. SHA verification defaults to on. |
 | **V4 · System Safe** | Requires a completed protected Scan of the same volume and uses Move with fixed safeguards. | Some files remain unavailable on a running system. |
 
+## v10.0 WebView · Account-free updates
+
+In Pro mode open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.0 executable manually from [Releases](../../releases).
+
+- **Check at startup** is off by default. The switch on the Updates tab saves immediately. When enabled the app checks metadata at launch. Executables are downloaded only on request.
+- **Not now** dismisses the notice. **Skip version** suppresses automatic notifications for that version. Manual checks still show it.
+- **Download and verify** checks release immutability, file name, URL, size and SHA-256 against GitHub API metadata. It saves the new EXE beside the original. Close the old version before starting the new one. The app never launches or overwrites executables automatically.
+- Downloads are disabled during jobs and in diagnostics-only mode. Anonymous checks cannot see private releases even if your browser is signed in. If authorized, download the EXE from Releases manually in that case.
+
 ## v9.19.11 WebView
 
 - **SMART** – V4 stops and explains when required health or temperature readings are unavailable. Missing readings alone no longer create a persistent V1–V3 hold. This also covers 9.19.10 records containing only missing readings without evidence of a fault. Actual SMART alarms and serious media errors still block Refresh on the affected volume. Back up data and investigate the disk first. A successful V4 Scan with satisfactory telemetry clears the hold.
@@ -77,31 +86,32 @@ The budget tracks logical operations requested by the app. Cluster verification 
 
 ## Installation and build
 
-Windows 10/11 x64, WebView2 Runtime and Python 3.11+ for source builds. [Published releases](../../releases) may differ from main. For 9.19.11 use this source tree or a matching release.
+Windows 10/11 x64, WebView2 Runtime and Python 3.11+ for source builds. [Published releases](../../releases) may differ from main. For 10.0 use this source tree or a matching release.
 
 From the project root in PowerShell run
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v9.19.11_webview.py
+pythonw .\src\ssd_gentle_refresh_v10.0_webview.py
 ~~~
 
-**build.bat** produces **dist/SSDGentleRefresh_v9.19.11.exe**. On-demand update checks in SSD Lab use an authenticated GitHub CLI. See the [security policy](SECURITY.md).
+**build.bat** produces **dist/SSDGentleRefresh_v10.0.exe**. See the [security policy](SECURITY.md).
 
 ## Verification scope
 
-On Windows, 260 program tests, 303 WebView2 checks and 12 isolated NTFS VHDX scenarios passed. Backend tests covered real relocation, SHA-256, hard links, permissions, selected ranges, resume, budget enforcement and queue reload after unlocking. Without required telemetry V4 stopped the Scan. Successful V4 moves used simulated SMART and temperature readings. The tests did not establish safety on a live system, behavior across a real reboot or NAND benefits.
+Version 10.0 passed 277 program tests including 17 updater tests and 310 WebView2 checks. We tested the private repository response and replayed the download locally with GitHub metadata and the actual 9.19.11 EXE. The full public download path for this repository remains untested. The NTFS VHDX relocation results refer to version 9.19.11.
 
 Run the suites from the repository root
 
 ~~~powershell
-python -X utf8 tests/test_v91911.py
-python -X utf8 tests/test_hybrid_91911.py
-python -X utf8 tests/test_move_91911.py
+python -X utf8 tests/test_v100.py
+python -X utf8 tests/test_hybrid_100.py
+python -X utf8 tests/test_move_100.py
 python -X utf8 tests/test_v4.py
 python -X utf8 tests/test_compat.py
 python -X utf8 tests/test_fix11.py
-python -X utf8 tests/test_ui_91911.py
+python -X utf8 tests/test_updates.py
+python -X utf8 tests/test_ui_100.py
 ~~~
 
 ## Screenshots

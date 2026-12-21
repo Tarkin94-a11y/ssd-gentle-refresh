@@ -1,7 +1,7 @@
 """V2 behavioral probes, Windows. No real volume, replace, move or disk scan."""
 import runpy,unittest,ctypes,json
 from pathlib import Path
-suite=runpy.run_path(str(Path(__file__).resolve().parents[1]/'tests/test_v91911.py'))
+suite=runpy.run_path(str(Path(__file__).resolve().parents[1]/'tests/test_v100.py'))
 m,N,A=suite['m'],suite['N'],suite['Audit']
 sysfile=m.SYSTEM_DRIVE_PREFIX+r'Windows\sample.dll'
 data=r'C:\test\game.pak'

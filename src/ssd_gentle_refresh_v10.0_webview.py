@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v9.19.11 WebView
+# SSD Gentle Refresh v10.0 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "9.19.11 WebView"
+VERSION = "10.0 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -3752,7 +3752,7 @@ from pathlib import Path
 _X = threading.local()
 METHOD_SWITCHES = {'replace': {'include_system': False, 'full_refresh': False, 'verify_move_sha': False, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False, 'retry_locked': False, 'prefer_contiguous': False, 'verify_clusters': False}, 'hybrid': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': True, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}, 'move': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}, 'safe': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': True, 'system_exclusions': True, 'hybrid_fallback': False, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}}
 
-X_DEFAULTS = dict(adaptive=False, selective=False, safe=False, diagnostic=False,
+X_DEFAULTS = dict(check_updates=False, skipped_release="", adaptive=False, selective=False, safe=False, diagnostic=False,
                   load=False, battery=True, low=False, delay=False, reboot=False,
                   schedule=False, rate=0, interval=0, hours=168, exclude="",
                   target="", auto=False, due=0, history=True, skip_low=False, stop_low=False)
@@ -4220,37 +4220,81 @@ def x_locked(path,identity):
 
 RELEASE_REPO = "Tarkin94-a11y/ssd-gentle-refresh"
 
-def release_command(*args):
-    """Use the installed GitHub CLI and its current account, only on explicit request."""
-    cli = next((str(path) for path in (
-        Path(os.environ.get("ProgramFiles", r"C:\Program Files"))/"GitHub CLI"/"gh.exe",
-        Path(os.environ.get("LOCALAPPDATA",""))/"Programs"/"GitHub CLI"/"gh.exe"
-    ) if path.is_absolute() and path.is_file()), None)
-    if not cli:
-        raise RuntimeError("GitHub CLI · gh auth login")
-    proc = subprocess.run([cli, "release", *args, "--repo", RELEASE_REPO],
-                          capture_output=True, timeout=180, creationflags=CREATE_NO_WINDOW,
-                          env=dict(os.environ, GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1"))
-    if proc.returncode:
-        raise RuntimeError(proc.stderr.decode("utf8","replace")[:600] or "GitHub CLI")
-    return proc.stdout.decode("utf8","replace")
+import urllib.request
+import urllib.parse
+import urllib.error
+
+RELEASE_API='https://api.github.com/repos/'+RELEASE_REPO+'/releases/latest'
+MAX_UPDATE=256*1024*1024
 
 def release_version(tag):
-    if not re.fullmatch(r'v\d+\.\d+(?:\.\d+)?',tag):
+    if not isinstance(tag,str) or not re.fullmatch(r'v[0-9]{1,6}\.[0-9]{1,6}(?:\.[0-9]{1,6})?',tag):
         raise ValueError("Invalid version")
-    parts = tuple(map(int,tag[1:].split('.')))
-    return parts + (0,)*(3-len(parts))
+    parts=tuple(map(int,tag[1:].split('.')))
+    return parts+(0,)*(3-len(parts))
 
-def verified_download(tag, folder):
-    if release_version(tag) <= release_version('v'+VERSION.split()[0]):
-        raise ValueError("Version")
-    name = "SSDGentleRefresh_"+tag+".exe"
-    dest = os.path.join(folder,name)
+class UpdateRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        dest=urllib.parse.urlsplit(newurl)
+        if (req.full_url==RELEASE_API or dest.scheme!='https' or
+                dest.netloc not in ('release-assets.githubusercontent.com','objects.githubusercontent.com')):
+            raise ValueError('Unexpected update redirect')
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+def update_open(url):
+    headers={'User-Agent':'SSD-Gentle-Refresh/'+VERSION.split()[0],
+             'Accept':'application/vnd.github+json' if url==RELEASE_API else 'application/octet-stream'}
+    req=urllib.request.Request(url,headers=headers)
+    return urllib.request.build_opener(UpdateRedirect()).open(req,timeout=15)
+
+def latest_release():
+    with update_open(RELEASE_API) as response:
+        if response.status!=200:raise ValueError('HTTP')
+        raw=response.read(1048577)
+    if len(raw)>1048576:raise ValueError('Response too large')
+    data=json.loads(raw)
+    tag=data['tag_name']
+    newer=release_version(tag)>release_version('v'+VERSION.split()[0])
+    if data.get('draft') is not False or data.get('prerelease') is not False:
+        raise ValueError('Not a stable release')
+    result=dict(tag=tag,notes=str(data.get('body') or '')[:32000],newer=newer)
+    if not newer:return result
+    name='SSDGentleRefresh_'+tag+'.exe'
+    url='https://github.com/'+RELEASE_REPO+'/releases/download/'+tag+'/'+name
+    assets=[a for a in data['assets'] if a.get('name')==name]
+    if data.get('immutable') is not True or len(assets)!=1:raise ValueError('Invalid release')
+    asset=assets[0]
+    size=asset.get('size')
+    digest=asset.get('digest') or ''
+    if (asset.get('browser_download_url')!=url or asset.get('state')!='uploaded' or
+            type(size)!=int or not 0<size<=MAX_UPDATE or not re.fullmatch('sha256:[0-9a-f]{64}',digest)):
+        raise ValueError('Invalid download metadata')
+    return dict(result,name=name,url=url,size=size,sha256=digest[7:])
+
+def verified_download(tag,folder,expected=None):
+    if release_version(tag)<=release_version('v'+VERSION.split()[0]):raise ValueError('Version')
+    info=latest_release()
+    if tag!=info['tag'] or (expected is not None and expected!=info['sha256']):
+        raise ValueError('Version changed')
+    dest=os.path.join(folder,info['name'])
+    if os.path.lexists(dest):raise FileExistsError(dest)
     with tempfile.TemporaryDirectory(dir=folder) as temp:
-        release_command("download",tag,"--pattern",name,"--dir",temp)
-        candidate = os.path.join(temp,name)
-        release_command("verify-asset",tag,candidate)
-        os.rename(candidate,dest)  # On Windows an existing destination is never replaced.
+        candidate=os.path.join(temp,'download.part')
+        digest=hashlib.sha256()
+        left=info['size']
+        deadline=time.monotonic()+180
+        with update_open(info['url']) as response,open(candidate,'xb') as f:
+            if response.status!=200:raise ValueError('HTTP')
+            while left:
+                if time.monotonic()>deadline:raise TimeoutError()
+                block=response.read(min(left,262144))
+                if not block:raise ValueError('Incomplete download')
+                f.write(block)
+                digest.update(block)
+                left-=len(block)
+            if response.read(1) or digest.hexdigest()!=info['sha256']:
+                raise ValueError('SHA-256')
+        os.rename(candidate,dest)  # Windows refuses to overwrite an existing destination.
     return dest
 
 def recommend_file(candidate):
@@ -4602,8 +4646,8 @@ def x_report_html(db,rid,lang):
     def table(labels,rows):
         return '<table><tr>'+''.join('<th>'+esc(x)+'</th>' for x in labels)+'</tr>'+''.join('<tr>'+''.join('<td>'+esc(y)+'</td>' for y in row)+'</tr>' for row in rows)+'</table>'
     d=r['data']
-    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 9.19.11</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
-    content+='<h1>SSD Gentle Refresh 9.19.11 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
+    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 10.0</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
+    content+='<h1>SSD Gentle Refresh 10.0 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
     content+=table(['SSD Lab',tr('Hodnota','Value')],[(k,d.get(k,0)) for k in ('seconds','excluded','interval_skips','busy_skips','no_gain','program_gib')])
     if d.get("stats",{}).get("move_mode"):
         content+=table([d["stats"]["move_mode"],tr("Počet","Count"),"GiB"],[(name,count,f"{amount:.3f}") for name,count,amount in hybrid_report(d["stats"],lang)])
@@ -4813,17 +4857,39 @@ class RefreshBackendAPI:
         finally:
             with self._lock:self._starting=False
 
-    def release_info(self, download=''):
+    def update_preferences(self,enabled,skip=''):
+        try:
+            if skip:release_version(skip)
+            with self._lock:
+                if self._starting or self._running or self._closing:raise ValueError('Busy')
+                opt=dict(self._opt20,check_updates=enabled is True,skipped_release=skip)
+                _atomic_write_json(os.path.join(self._data_dir,'sgr20.options.json'),opt)
+                self._opt20=opt
+                return dict(ok=True)
+        except Exception as exc:return dict(error=str(exc))
+
+    def release_info(self,download='',expected=''):
+        lang=self._lang
+        if download:
+            with self._lock:
+                if self._running or self._starting or self._closing or self._opt20['diagnostic']:
+                    return dict(error=_tr(lang,'Probíhá úloha nebo je aktivní diagnostika.','Busy or diagnostics only.'))
+                self._starting=True
         try:
             if download:
-                if self._running or self._starting or self._opt20['diagnostic']:
-                    raise ValueError('Busy / Jen diagnostika')
-                return dict(path=verified_download(download,get_app_dir()))
-            data=json.loads(release_command('view','--json','tagName,body'))
-            tag=data['tagName']
-            return dict(tag=tag,notes=data['body'],newer=release_version(tag)>release_version('v'+VERSION.split()[0]))
-        except Exception as exc:
-            return dict(error=str(exc))
+                return dict(path=verified_download(download,get_app_dir(),expected))
+            return latest_release()
+        except urllib.error.HTTPError as e:
+            if e.code==404:return dict(error=_tr(lang,'Veřejné vydání není dostupné. Repozitář může být soukromý.','No public release available. The repository may be private.'))
+            if e.code in (403,429):return dict(error=_tr(lang,'GitHub omezil přístup. Zkus to později.','GitHub access limited. Try again later.'))
+            return dict(error='GitHub HTTP '+str(e.code))
+        except FileExistsError:return dict(error=_tr(lang,'Soubor již existuje. Nebyl přepsán.','File already exists. It was not overwritten.'))
+        except PermissionError:return dict(error=_tr(lang,'Do složky aplikace nelze zapisovat.','Cannot write to the application folder.'))
+        except (OSError,urllib.error.URLError):return dict(error=_tr(lang,'Zkontroluj připojení a volné místo.','Check your connection and free space.'))
+        except Exception:return dict(error=_tr(lang,'Vydání nebo SHA-256 nelze ověřit. Zopakuj kontrolu.','Cannot verify release or SHA-256. Check again.'))
+        finally:
+            if download:
+                with self._lock:self._starting=False
 
     def review_result(self, choice='', version=-1):
         with self._lock:
@@ -8903,7 +8969,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v9.19.11</title>
+<title>SSD Gentle Refresh v10.0</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -9539,7 +9605,7 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.19.11</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v10.0</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno GPT-6.3 Astra</div>
       </div>
     </div>
@@ -10372,8 +10438,9 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Novinky v9.6–v9.19.11 WebView</h3>
+        <h3>Novinky v9.6–v10.0 WebView</h3>
         <ul>
+          <li><strong>10.0</strong> Aktualizace bez přihlášení v SSD Lab. Kontrola při spuštění je volitelná a výchozí stav je vypnuto.</li>
           <li><strong>9.19.11</strong> Rozlišení chyb SMART a chybějících údajů, samostatné vykázání zámků a hledání souvislého prostoru před přesunem.</li>
           <li><strong>9.19.10</strong> V4 kontroluje stáří fronty, SMART a údržbu před potvrzením. Kontrolu po restartu lze zapnout samostatně.</li>
           <li><strong>9.19.9</strong> V3 používá pouze NTFS Move. V2, V3 a V4 sdílejí kontrolu identity souboru a svazku, zámek během přesunu a kontrolu zbývajícího limitu před každým požadavkem. Při zapnutém SHA je před přesunem nutné úplné čtení. Po potvrzené neshodě SHA nebo závažné chybě čtení se další zápisy i Auto-TRIM zastaví. Ve V3 jsou standardně zapnuté volby Zopakovat zamčené soubory, Preferovat souvislé přesuny a Ověřit přesun clusterů. Druhý průchod zopakuje dočasný konflikt sdílení jen jednou. Při chybě výstupní kontroly lze v SSD Lab dokončit SHA bez dalšího přesunu. Kontrola clusterů porovnává umístění v NTFS, fyzické rozložení v NAND nezná. Přednost souvislých rozsahů nezaručuje snížení fragmentace. Pro starší frontu bez ID souborů spusť nový Scan. Při přerušeném přesunu se ukládají dokončené logické rozsahy. Při dalším spuštění V3 se pokračuje po ověření identity, SHA, rozsahů a aktuální mapy NTFS. Pokud údaje nejsou důvěryhodné, spusť nový Scan a prověř soubor. Volba Ignorovat historii u nově změřené fronty dovolí začít danou operaci znovu od začátku a může zvýšit zápisy. Čekající kontrola SHA má stále přednost.</li>
@@ -10399,7 +10466,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v9.19.11</h3>
+        <h3>Co na živém C:\\ nepřesune ani v10.0</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -10752,8 +10819,9 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>New in v9.6–v9.19.11 WebView</h3>
+        <h3>New in v9.6–v10.0 WebView</h3>
         <ul>
+          <li><strong>10.0</strong> Account-free updates in SSD Lab. Startup checks are optional and off by default.</li>
           <li><strong>9.19.11</strong> Separate SMART faults from missing readings, count locked files separately and look ahead for contiguous space.</li>
           <li><strong>9.19.10</strong> V4 checks queue age, SMART and maintenance before confirmation. Reboot checks work independently.</li>
           <li><strong>9.19.9</strong> V3 uses NTFS Move only. V2, V3 and V4 share file and volume identity checks, file locking and per-request write budget enforcement. Enabling SHA requires a complete read before relocation. Confirmed hash mismatches and serious read errors stop further writes and Auto-TRIM. Retry locked files, Prefer contiguous moves and Verify cluster relocation default to on in V3. Temporary sharing violations are retried once. Pending SHA checks can be completed in SSD Lab without rewriting data. Verification checks NTFS locations only. It cannot determine NAND placement. Preferring contiguous runs does not guarantee fewer fragments. Rescan legacy queues without file identities. Interrupted moves record completed logical ranges. On a subsequent V3 run the application checks identity, SHA, ranges and the current NTFS mapping before resuming. If the checkpoint is unverifiable, rescan and inspect the file. Ignore history with a newly scanned queue allows restarting the operation from scratch, potentially increasing writes. Pending SHA verification still takes priority.</li>
@@ -10779,7 +10847,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v9.19.11 cannot move on live C:\\</h3>
+        <h3>What even v10.0 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -12518,7 +12586,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.19.11 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "10.0 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -12895,7 +12963,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "9.19.11 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "10.0 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
@@ -13145,6 +13213,7 @@ function labLabel(){
 }
 async function labInit(){
  try{xo=await window.pywebview.api.lab_options();labLabel();
+ if(xo.check_updates===true)setTimeout(startupUpdate,1500);
  const tick=async()=>{try{const r=await window.pywebview.api.lab_tick(false);if(r.error)showToast(r.error,'err')}catch(e){showToast(String(e),'err')}};
  setInterval(tick,60000);
  const pending=await window.pywebview.api.lab_pending();
@@ -13253,18 +13322,47 @@ async function chooseReview(choice,version){
  highlightActiveDrive();
  setMode(true);
 }
-function renderUpdates(b){
- b.innerHTML='<h3>GitHub Releases</h3><p>'+lx('Kontrola vyžaduje GitHub CLI přihlášené k repozitáři. Stažený soubor se uloží vedle aplikace až po ověření podpisu vydání. Pro návrat spusť původní EXE.','Requires GitHub CLI signed in with repository access. The download is saved beside the app after release signature verification. Launch the original EXE to roll back.')+'</p>'+xbtn(lx('Zkontrolovat verzi','Check version'),'checkRelease()')+'<div id="releaseResult"></div>';
+async function updatePrefs(enabled,skip){
+ const r=await window.pywebview.api.update_preferences(enabled,skip);
+ if(r.error){showToast(r.error,'err');return false}
+ xo.check_updates=enabled;xo.skipped_release=skip;
+ return true
 }
-async function checkRelease(tag=''){
- const box=$('releaseResult');
- box.textContent='…';
+function renderUpdates(b){
+ b.innerHTML='<h3>GitHub Releases</h3><p>'+lx('Bez účtu a bez GitHub CLI. Nové EXE se po kontrole velikosti a SHA-256 uloží vedle aplikace. Spusť ho ručně po ukončení této verze.','No account or GitHub CLI required. The new EXE is saved beside this app after size and SHA-256 checks. Close this version and start the new one manually.')+'</p>'+
+ '<label><input type="checkbox" id="checkStartup"> '+lx('Při spuštění zkontrolovat aktualizace na GitHubu','Check GitHub for updates at startup')+'</label><p>'+
+ xbtn(lx('Zkontrolovat verzi','Check version'),'checkRelease()')+'</p><div id="releaseResult"></div>';
+ $('xstate').textContent=lx('Volba se ukládá ihned.','Changes are saved immediately.');
+ const c=$('checkStartup');c.checked=!!xo.check_updates;
+ c.onchange=async()=>{c.disabled=true;try{if(!await updatePrefs(c.checked,xo.skipped_release||''))c.checked=!c.checked}finally{c.disabled=false}};
+}
+function displayRelease(box,r){
+ box.replaceChildren();
+ const h=document.createElement('h3');h.textContent=r.tag;box.append(h);
+ const pre=document.createElement('pre');pre.style.cssText='max-height:30vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
+ pre.textContent=r.notes;box.append(pre);
+ if(!r.newer){box.append(lx('Používáš aktuální verzi.','Up to date.'));return}
+ function button(label,fn){const b=document.createElement('button');b.className='btn btn-sm';b.textContent=label;b.onclick=fn;box.append(b)}
+ if(!xo.diagnostic)button(lx('Stáhnout a ověřit','Download and verify'),()=>checkRelease(r.tag,r.sha256));
+ else box.append(lx('Stahování vypnuto v diagnostice.','Downloads disabled in diagnostics mode.'));
+ button(lx('Nyní ne','Not now'),()=>$('lab20').close());
+ button(lx('Přeskočit verzi','Skip version'),async()=>{if(await updatePrefs(!!xo.check_updates,r.tag))$('lab20').close()});
+}
+async function startupUpdate(){
  try{
-   const r=await window.pywebview.api.release_info(tag);
-   if(r.error||r.path){box.textContent=r.error||r.path;return}
-   box.innerHTML='<h3>'+xe(r.tag)+'</h3><pre>'+xe(r.notes)+'</pre>';
-   if(r.newer&&!xo.diagnostic)box.innerHTML+=xbtn(lx('Stáhnout a ověřit','Download and verify'),"checkRelease('"+r.tag+"')");
-   else if(!r.newer)box.append(lx('Používáš aktuální verzi.','Up to date.'));
+  if(!xo.check_updates||state.running)return;
+  const r=await window.pywebview.api.release_info();
+  if(!r.newer||!xo.check_updates||xo.skipped_release===r.tag||state.running||document.querySelector('dialog[open]'))return;
+  labOpen();await xrender(5);displayRelease($('releaseResult'),r)
+ }catch(e){/* Offline startup stays quiet. */}
+}
+async function checkRelease(tag='',digest=''){
+ const box=$('releaseResult');
+ box.textContent=tag?lx('Stahuji a ověřuji…','Downloading and verifying…'):'…';
+ try{
+   const r=await window.pywebview.api.release_info(tag,digest);
+   if(r.error||r.path){box.textContent=r.error||(lx('SHA-256 ověřeno. Soubor uložen do ','SHA-256 verified. Saved to ')+r.path);return}
+   displayRelease(box,r)
  }catch(e){box.textContent=String(e)}
 }
 
@@ -13426,7 +13524,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.19.11")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v10.0")
     except Exception:
         pass
 
@@ -13491,7 +13589,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v9.19.11",
+                    "SSD Gentle Refresh v10.0",
                     0x10,
                 )
             sys.exit(1)
@@ -13500,7 +13598,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v9.19.11",
+                "SSD Gentle Refresh v10.0",
                 0x10,
             )
         sys.exit(1)

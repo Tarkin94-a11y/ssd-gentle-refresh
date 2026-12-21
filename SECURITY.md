@@ -1,7 +1,8 @@
 # Security Policy / Bezpečnostní zásady
 
 ## Offline & Privacy Guarantee
-- **Offline by default** — scans and refreshes run locally. Only the explicit update controls contact GitHub using the signed-in GitHub CLI. Downloaded files are checked with gh release verify-asset before being saved alongside the current executable.
+- **Offline by default** — the updater contacts GitHub only on request or if the user opts into startup checks. It sends a versioned User-Agent and does not send scan results, file names, disk telemetry or a GitHub access token.
+- **Update verification** — version 10.0 requires a public stable immutable release from Tarkin94-a11y/ssd-gentle-refresh. It checks the expected versioned filename, HTTPS source, size and SHA-256 from the GitHub API before saving. The download stays separate from the current program. This integrity check trusts GitHub metadata and does not independently verify a publisher signature. Users with GitHub CLI can additionally run gh release verify-asset v10.0 SSDGentleRefresh_v10.0.exe.
 - **Read-only by default** — the app launches in `DRY-RUN` mode and never writes to your drives unless you explicitly switch to `APPLY` and confirm the modal.
 - **Data integrity** — `v1 Safe Replace` writes to a temporary copy, verifies SHA-256 before swapping via `ReplaceFileW`, and preserves NTFS timestamps and extended attributes.
 - **Concurrency protection** — a kernel `Global\SSDGentleRefresh_Disk_<N>` Win32 mutex prevents two instances from running simultaneously on the same physical SSD.
@@ -15,7 +16,7 @@ How to verify and run safely:
 3. Alternatively, build locally with `build.bat` or run directly from source using Python:
    ```powershell
    pip install pywebview
-   pythonw src\ssd_gentle_refresh_v9.19.11_webview.py
+   pythonw src\ssd_gentle_refresh_v10.0_webview.py
    ```
 
 ## Reporting a Vulnerability

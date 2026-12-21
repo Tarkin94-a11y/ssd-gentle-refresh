@@ -79,5 +79,20 @@ for(const kind of ['speed','latency','age','slow','errors','refresh','gain']){
 }
 ok(outcomeHtml({outcome:{avg:[100,200],paired:1,flat:0,slower:0,improved:1024}}).includes('100.0%'),'gain');
 labOpen();await xrender(5);ok(!!$('releaseResult'),'update tab');$('lab20').close();
+xo.diagnostic=false;
+labOpen();await xrender(5);
+ok(!$('checkStartup').checked,'opt-in');
+await checkRelease();
+ok($('releaseResult').textContent.includes('v10.1'),'version');
+ok(!$('releaseResult').querySelector('b')&&$('releaseResult').textContent.includes('<b>Demo</b>'),'notes escaped');
+ok($('releaseResult').querySelectorAll('button').length===3,'update choices');
+await checkRelease('v10.1','a'.repeat(64));
+ok($('releaseResult').textContent.includes('Test.exe'),'download result');
+$('lab20').close();
+await updatePrefs(true,'v10.1');await startupUpdate();
+ok(!$('lab20').open,'skip release');
+await updatePrefs(true,'');await startupUpdate();
+ok($('lab20').open&&$('releaseResult').textContent.includes('v10.1'),'automatic update');
+$('lab20').close();
 return tests
 })()

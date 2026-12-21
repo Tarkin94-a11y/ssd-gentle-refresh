@@ -1,4 +1,4 @@
-"""9.19.11 regressions. All relocation requests are simulated."""
+"""10.0 regressions. All relocation requests are simulated."""
 import ctypes,runpy,unittest,threading
 from unittest.mock import patch,Mock
 from pathlib import Path

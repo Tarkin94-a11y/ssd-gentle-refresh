@@ -1,12 +1,12 @@
-"""Regresní testy v9.19.11, Windows, Python 3.13. Regrese 9.19 a nové kontroly SSD Lab. WindowsIO pracuje jen s vlastními dočasnými soubory."""
+"""Regresní testy v10.0, Windows, Python 3.13. Regrese 9.19 a nové kontroly SSD Lab. WindowsIO pracuje jen s vlastními dočasnými soubory."""
 from pathlib import Path
 from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v9.19.11_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v10.0_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != 'c102d438538d508a0e07c15aab1dc93da74cf720bb72ea2302117491c51d132e':
+if hashlib.sha256(raw).hexdigest() != 'f26c92cba82ea50a1d9443cb3eb16c655d8ca459cf233646ec30bc9da29e575f':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 m = ModuleType('review')
 m.__file__ = str(source)
@@ -1184,15 +1184,12 @@ class NewFeatures(unittest.TestCase):
         c['metrics']['busy']=True
         self.assertFalse(m.recommend_file(c))
     def test_versions(self):
-        self.assertGreater(m.release_version('v9.19.12'),m.release_version('v9.19.11'))
-        self.assertRaises(ValueError,m.release_version,'v9.19.12-alpha')
+        self.assertGreater(m.release_version('v10.1'),m.release_version('v10.0'))
+        self.assertRaises(ValueError,m.release_version,'v10.1-alpha')
     def test_block_download(self):
         with tempfile.TemporaryDirectory() as folder:
-            def cli(action,*args):
-                if action=='download':(Path(args[-1])/args[2]).write_bytes(b'test')
-                else:raise RuntimeError('invalid')
-            with patch.object(m,'release_command',cli):
-                self.assertRaises(RuntimeError,m.verified_download,'v9.19.12',folder)
+            with patch.object(m,'latest_release',side_effect=RuntimeError('invalid')):
+                self.assertRaises(RuntimeError,m.verified_download,'v10.1',folder)
             self.assertFalse(list(Path(folder).iterdir()))
     def test_gain(self):
         row=dict(avg=50,after=100,size=4096,after_avg=100)

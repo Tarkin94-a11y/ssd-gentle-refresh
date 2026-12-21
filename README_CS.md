@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-9.19.11_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-10.0_WebView-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -50,6 +50,15 @@ V režimu **EZ** aplikace rozpozná svazek Windows a zvolí V4 pro systém, V1 p
 | **V3 · Čistý NTFS Move** | Přesouvá clustery na stejném svazku bez pomocné kopie. | Vyžaduje správce a místní NTFS. Ověření SHA je ve výchozím nastavení zapnuté. |
 | **V4 · System Safe** | Vyžaduje dokončený chráněný Scan stejného svazku a používá Move s pevnými ochranami. | Na živém systému zůstávají některé soubory nedostupné. |
 
+## v10.0 WebView · Aktualizace bez přihlášení
+
+V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.0 ručním stažením EXE ze stránky [Releases](../../releases).
+
+- **Kontrola při spuštění** je standardně vypnutá. Přepínač na záložce Aktualizace se uloží okamžitě. Při zapnutí se aplikace pokusí načíst informace při startu. Samotné EXE se stahuje jen na vyžádání.
+- **Nyní ne** zavře upozornění. **Přeskočit verzi** potlačí automatické upozornění pro danou verzi. Ruční kontrola ji stále zobrazí.
+- **Stáhnout a ověřit** zkontroluje neměnnost vydání, název, adresu, velikost a SHA-256 podle údajů GitHub API. Uloží nové EXE vedle původního. Před spuštěním nové verze ukonči starou. Aplikace žádné EXE sama nespouští ani nepřepisuje.
+- Během úlohy a v režimu Jen diagnostika je stahování zablokované. Soukromá vydání anonymní kontrola neuvidí ani při přihlášení v prohlížeči. Pokud máš oprávnění, stáhni v takovém případě EXE přímo ze stránky Releases.
+
 ## v9.19.11 WebView
 
 - **SMART** – když V4 nezíská údaje o zdraví nebo teplotě, zastaví chráněnou operaci a vysvětlí proč. Samotné chybějící údaje nevytvoří trvalou blokaci V1–V3. Program rozpozná i starší záznamy 9.19.10, které obsahují jen neúplné údaje bez známek závady. Skutečné alarmy a závažné chyby média nadále blokují Refresh na daném svazku. Nejprve zálohuj data a prověř disk. Blokaci odstraní úspěšný Scan V4 s vyhovující telemetrií.
@@ -77,31 +86,32 @@ Limit zápisu sleduje logický objem operací aplikace. Ověření clusterů se 
 
 ## Instalace a sestavení
 
-Windows 10/11 x64, WebView2 Runtime a pro spuštění ze zdroje Python 3.11+. [Vydání ke stažení](../../releases) mohou mít jinou verzi než větev main. Pro verzi 9.19.11 použij zdroj z této větve nebo odpovídající vydání.
+Windows 10/11 x64, WebView2 Runtime a pro spuštění ze zdroje Python 3.11+. [Vydání ke stažení](../../releases) mohou mít jinou verzi než větev main. Pro verzi 10.0 použij zdroj z této větve nebo odpovídající vydání.
 
 V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v9.19.11_webview.py
+pythonw .\src\ssd_gentle_refresh_v10.0_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v9.19.11.exe**. Kontrola aktualizací v SSD Lab používá na vyžádání přihlášené GitHub CLI. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v10.0.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Rozsah ověření
 
-Ve Windows prošlo 260 testů programu, 303 kontrol rozhraní WebView2 a 12 scénářů na izolovaném NTFS VHDX. Testy backendu ověřily skutečné přesuny, SHA-256, hardlinky, oprávnění, vybraný rozsah, pokračování, limit a obnovení fronty po uvolnění zámku. Bez potřebné telemetrie V4 správně zastavila Scan. Pro úspěšné přesuny V4 byly údaje SMART a teplota simulované. Živý systém, skutečný restart ani přínos pro NAND jsme tímto testem neověřili.
+Verze 10.0 prošla 277 testy programu včetně 17 testů aktualizací a 310 kontrolami WebView2. Ověřili jsme odpověď soukromého repozitáře a lokálně přehráli stažení s metadaty GitHubu a skutečným EXE 9.19.11. Veřejné stažení z tohoto repozitáře zatím nebylo ověřeno. Výsledky reálných přesunů na NTFS VHDX se vztahují k verzi 9.19.11.
 
 Testy spouštěj v tomto pořadí z kořene projektu
 
 ~~~powershell
-python -X utf8 tests/test_v91911.py
-python -X utf8 tests/test_hybrid_91911.py
-python -X utf8 tests/test_move_91911.py
+python -X utf8 tests/test_v100.py
+python -X utf8 tests/test_hybrid_100.py
+python -X utf8 tests/test_move_100.py
 python -X utf8 tests/test_v4.py
 python -X utf8 tests/test_compat.py
 python -X utf8 tests/test_fix11.py
-python -X utf8 tests/test_ui_91911.py
+python -X utf8 tests/test_updates.py
+python -X utf8 tests/test_ui_100.py
 ~~~
 
 ## Screenshoty

@@ -2,7 +2,7 @@
 from pathlib import Path
 import runpy,unittest,ctypes,json
 from unittest.mock import patch
-suite=runpy.run_path(str(Path(__file__).with_name('test_v91911.py')))
+suite=runpy.run_path(str(Path(__file__).with_name('test_v100.py')))
 m,N=suite['m'],suite['N']
 ok=(100,50,0,N,'sha')
 good=dict(temp_c=30,health_pct=98)
