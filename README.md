@@ -10,6 +10,13 @@
 </p>
 
 <p align="center">
+  <strong>Diagnostics</strong> — Quick Scan · SMART monitoring · PCIe link checks · Automatic speed profiles<br />
+  <strong>Analysis</strong> — File age · Block latency · LBA heatmaps · Disk coverage · Game libraries<br />
+  <strong>Refresh</strong> — V1–V4 methods · Write budget · SHA-256 verification · Temperature limits<br />
+  <strong>Results</strong> — Before and after · Estimated time saved · Follow-up checks up to 180 days
+</p>
+
+<p align="center">
   <a href="README_CS.md">Česká verze (Czech README)</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="docs/TECHNICAL_SPEC_EN.txt">Technical Spec</a> ·

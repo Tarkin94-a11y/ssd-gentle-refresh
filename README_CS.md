@@ -10,6 +10,13 @@
 </p>
 
 <p align="center">
+  <strong>Diagnostika</strong> — Quick Scan · SMART · Kontrola PCIe · Automatické rychlostní profily<br />
+  <strong>Analýza</strong> — Stáří souborů · Latence bloků · Mapa LBA · Pokrytí disku · Herní knihovny<br />
+  <strong>Obnova</strong> — Metody V1–V4 · Rozpočet zápisů · Ověření SHA-256 · Tepelná pojistka<br />
+  <strong>Výsledky</strong> — Srovnání před a po · Odhad úspory času · Kontroly až po 180 dnech
+</p>
+
+<p align="center">
   <a href="README.md">English README</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="docs/TECHNICAL_SPEC_CS.txt">Technická specifikace</a> ·
