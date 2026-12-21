@@ -1,4 +1,16 @@
-﻿================================================================================
+## v9.19.6 WebView
+
+- **Po Scanu** můžeš vybrat doporučené soubory, všechny pomalé nebo výsledek zavřít. Refresh vždy vyžádá potvrzení. Do doporučení vstupuje opakované měření s AVG pod 60 % prahu nebo P5 pod 36 % prahu AVG. Vytížená měření se vynechají.
+- **Heatmapa** nabízí 512, 2 048 a 8 192 oblastí NTFS. Kolečkem měníš přiblížení. Volič přepíná minimum rychlosti, maximální dobu čtení bloku, stáří podle času změny, podíl pomalých bloků, obnovené soubory, chyby čtení a změnu AVG souboru. Poloha odpovídá měření před obnovou. U starších skenů je k dispozici původní mapa 512 oblastí.
+- **Výsledky obnovy** uvádějí průměry AVG a P5 pro dostupné dvojice, počty pomalých bloků, objem souborů podle změny rychlosti (tolerance ±5 %), zápis a teplotu. U Replace vychází hodnota po obnově z ověřovacího čtení kopie. Následné kontroly po 24 h, 7 dnech a restartu najdeš u příslušného běhu v historii, pokud byly zapnuté.
+- **SSD Lab → Nastavení** nabízí dvě volitelné pojistky. Přeskočení souboru po dvou měřeních s přínosem pod 10 % porovnává svazek, cestu, velikost a čas změny. Druhá volba zastaví běh při mediánu zlepšení pod 10 % za posledních 10 ověřených obnov.
+- **SSD Lab → Aktualizace** zkontroluje vydání na vyžádání. Vyžaduje aktuální GitHub CLI (gh.exe) v Program Files\GitHub CLI nebo LocalAppData\Programs\GitHub CLI a přihlášení s přístupem k projektu. Po úspěšném ověření přes gh release verify-asset se nové EXE uloží vedle původního. Aplikaci zavři a spusť novou verzi. Pro návrat spusť původní EXE. Obě verze používají stejnou datovou složku. Výchozí provoz je offline.
+
+Vydání zahrnuje také upravitelné předvolby v1–v3, uzamčené ochrany v4, obnovu výchozího nastavení, sedm skupin výluk a zjednodušený EZ. EZ ověří svazek Windows a zvolí v4 pro systém, v1 pro data nebo odpovídající metodu datové fronty.
+
+
+Archiv specifikace předchozí verze
+================================================================================
 SSD GENTLE REFRESH v9.19 WEBVIEW (ČEŠTINA)
 Kompletní technická specifikace, návod k použití a souhrnný changelog (v6.0–v9.19)
 Selektivní obnova studených dat na NVMe SSD pro Windows 10/11 (4Kn / 512e / 512n)

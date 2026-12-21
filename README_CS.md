@@ -17,10 +17,10 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-9.19.2_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-9.19.6_WebView-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
-  <img alt="Offline" src="https://img.shields.io/badge/síť-100%25_offline-10b981" />
+  <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
   <img alt="Licence" src="https://img.shields.io/badge/licence-MIT-green" />
   <a href="https://ko-fi.com/tarkin94"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Podpořit-ff5e5b?logo=ko-fi&logoColor=white" /></a>
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
@@ -38,6 +38,22 @@
 | :---: | :---: | :---: |
 | ![SMART Popover Screenshot](assets/screenshot_smart_popover.png) | ![SSD Lab History](assets/screenshot_ssdlab_history.png) | ![EZ Mode Screenshot](assets/screenshot_cs_ez.png) |
 
+| Scan | Refresh | GitHub |
+| :---: | :---: | :---: |
+| ![Scan](assets/screenshot_recommendations.png) | ![Refresh](assets/screenshot_results.png) | ![GitHub](assets/screenshot_updates.png) |
+
+Ukázkové snímky používají simulovaná data.
+
+## v9.19.6 WebView
+
+- **Po Scanu** můžeš vybrat doporučené soubory, všechny pomalé nebo výsledek zavřít. Refresh vždy vyžádá potvrzení. Do doporučení vstupuje opakované měření s AVG pod 60 % prahu nebo P5 pod 36 % prahu AVG. Vytížená měření se vynechají.
+- **Heatmapa** nabízí 512, 2 048 a 8 192 oblastí NTFS. Kolečkem měníš přiblížení. Volič přepíná minimum rychlosti, maximální dobu čtení bloku, stáří podle času změny, podíl pomalých bloků, obnovené soubory, chyby čtení a změnu AVG souboru. Poloha odpovídá měření před obnovou. U starších skenů je k dispozici původní mapa 512 oblastí.
+- **Výsledky obnovy** uvádějí průměry AVG a P5 pro dostupné dvojice, počty pomalých bloků, objem souborů podle změny rychlosti (tolerance ±5 %), zápis a teplotu. U Replace vychází hodnota po obnově z ověřovacího čtení kopie. Následné kontroly po 24 h, 7 dnech a restartu najdeš u příslušného běhu v historii, pokud byly zapnuté.
+- **SSD Lab → Nastavení** nabízí dvě volitelné pojistky. Přeskočení souboru po dvou měřeních s přínosem pod 10 % porovnává svazek, cestu, velikost a čas změny. Druhá volba zastaví běh při mediánu zlepšení pod 10 % za posledních 10 ověřených obnov.
+- **SSD Lab → Aktualizace** zkontroluje vydání na vyžádání. Vyžaduje aktuální GitHub CLI (gh.exe) v Program Files\GitHub CLI nebo LocalAppData\Programs\GitHub CLI a přihlášení s přístupem k projektu. Po úspěšném ověření přes gh release verify-asset se nové EXE uloží vedle původního. Aplikaci zavři a spusť novou verzi. Pro návrat spusť původní EXE. Obě verze používají stejnou datovou složku. Výchozí provoz je offline.
+
+Vydání zahrnuje také upravitelné předvolby v1–v3, uzamčené ochrany v4, obnovu výchozího nastavení, sedm skupin výluk a zjednodušený EZ. EZ ověří svazek Windows a zvolí v4 pro systém, v1 pro data nebo odpovídající metodu datové fronty.
+
 ---
 
 ## Proč SSD Gentle Refresh?
@@ -46,17 +62,17 @@ U dlouho nepřepisovaných dat na NAND flash pamětech se jako běžná příči
 
 - **Obchází RAM cache Windows** (`FILE_FLAG_NO_BUFFERING` + zarovnaný `VirtualAlloc` buffer) a měří reálnou rychlost z disku.
 - **Obnovuje jen skutečně zpomalené soubory** (pod prahem `avg` nebo `P5`, s Anti-jitter ověřením) — šetří TBW.
-- **Zvládá i živý systémový disk `C:\`** přes `v7 Systémový hybrid` (NTFS `FSCTL_MOVE_FILE` Defrag API pro systémové/zamčené soubory, `v6 Bezpečný přepis` s `.tmp` + SHA-256 + `ReplaceFileW` pro běžná data).
+- **Zvládá i živý systémový disk `C:\`** přes `v2 Systémový hybrid` (NTFS `FSCTL_MOVE_FILE` Defrag API pro systémové/zamčené soubory, `v6 Bezpečný přepis` s `.tmp` + SHA-256 + `ReplaceFileW` pro běžná data).
 - **Nepřepisuje volné místo** a zachovává zdravý TRIM / FTL (volitelný `TRIM (defrag /L)` i `Auto-TRIM`).
-- **100 % offline** — nulová telemetrie, žádný internet ani automatické aktualizace.
+- Ve výchozím stavu offline. GitHub se kontaktuje na vyžádání v SSD Lab.
 
 ---
 
-## Hlavní funkce (v9.19.2 WebView)
+## Hlavní funkce (v9.19.6 WebView)
 
 - **Intuitivní metody `v1–v4` a přesunutý `System Safe` (v9.19.2)**:
   - Roll box metod obnovy přehledně přečíslován na **`v1 Bezpečný přepis`** (`replace`), **`v2 Systémový hybrid`** (`hybrid`), **`v3 Čistý NTFS Move`** (`move`) a **`v4 System Safe`** (`safe`).
-  - Režim **`System Safe`** přesunut z `SSD Lab → Nastavení` přímo mezi metody jako **`v4 System Safe`** se zachováním všech přísných ochran (jen `Move`, povinné `SHA-256`, `Anti-jitter`, tepelná i SMART kontrola, systémové výluky, nutnost dokončeného `Scanu`). Starší `sgr20.options.json` se `safe: true` se při načtení automaticky přepne na `v4`.
+  - Pro systémový svazek použij v4 se všemi sedmi výlukami a dokončeným Scanem.
 - **Zámek režimu Jen diagnostika a přejmenování tlačítek (v9.19.1)**:
   - Po zapnutí a uložení **`Jen diagnostika`** v `SSD Lab → Nastavení` se rovnou zamknou a zašedí tlačítka **`Refresh`**, **`TRIM (defrag /L)`**, **`Auto-TRIM`** i **`+ TMP` / `+ BAK`** (a `SSD Lab · Jen čtení` se zvýrazní oranžově; aplikace se přepne zpět na **`Scan`** a zámek zůstane aktivní i po dokončení skenu).
   - Uživatelské popisky přejmenovány z `DRY-RUN` / `APPLY` na **`Scan`** / **`Refresh`** v češtině i angličtině (interní klíče v configu/SQLite/JSONL zůstaly beze změny).
@@ -80,11 +96,11 @@ U dlouho nepřepisovaných dat na NAND flash pamětech se jako běžná příči
   - Přepočet TBW před `hybrid` → `NTFS Move` fallbackem, oddělení post-Replace `lstat` od výměny, jednotný svazek z `real_root` / `final_target` pro zámek, teplotu, Move i `Auto-TRIM`, průběžné SLC/tepelné pauzy uvnitř obřích souborů, zachování uložené cesty při startu UI, ochrana fronty při `OneDrive` skipu či chybě skenu, `_shutdown_done` zůstává `False` při živém workeru a ochrana proti `OverflowError` před zamknutím disku.
 - **Auditovaný engine napříč řadiči (v9.14)**:
   - Kompletní 4-agentový audit stability a kompatibility pro NVMe, SATA, USB můstky, Storage Spaces / dynamické svazky, `ReFS` / `exFAT` / `FAT32` i souběžné instance na Windows (jádrový mutex `Global\SSDGentleRefresh_Disk_<N>` s bezpečným DACL a `OpenMutexW`).
-  - Bezpečný pád `hybrid` → `v6 Replace` bez Správce nebo na ne-NTFS oddílu, automatický fallback do `%LOCALAPPDATA%\SSDGentleRefresh` při read-only instalaci, izolovaná WebView2 složka pro každé PID a srozumitelná hláška `MessageBoxW` při chybějícím WebView2 Runtime.
+  - Bezpečný pád `hybrid` → `v1 Replace` bez Správce nebo na ne-NTFS oddílu, automatický fallback do `%LOCALAPPDATA%\SSDGentleRefresh` při read-only instalaci, izolovaná WebView2 složka pro každé PID a srozumitelná hláška `MessageBoxW` při chybějícím WebView2 Runtime.
 
 - **Přepínač `EZ | Pro`** (ukládá se do `ssd_gentle_refresh_config.json`):
-  - **`EZ` režim** skryje pokročilé volby a použije bezpečné výchozí nastavení (`SHA-256`, `Anti-jitter`, přeskočení `OneDrive`, tepelná pojistka `70 °C`, `TBW 120 GiB`, `Blok 16 MiB`) — **aniž by přepsal** tvoje uložené volby v `Pro` režimu. Kliknutí na kartu disku samo vybere vhodný profil (`OS C:` / `Gen5` / `Gen4` / `Gen3` / `SATA`).
-  - **`Pro` režim** nabízí všech 9 přepínačů, vlastní profily, výběr metody i ruční úpravu limitů.
+  - **EZ** zobrazí cíl, automatickou metodu, průběh a výsledky.
+  - **Pro** nabízí vlastní přepínače, profily, graf, mapu a SSD Lab.
 - **Živé karty disků a instantní S.M.A.R.T. tooltip**:
   - Štítky `OS`, `NVMe` / `SATA` / `USB`, varování `HDD`, `PCIe Gen3/4/5`, `4Kn`/`512e`/`512n`, teploty a barevný štítek zdraví (`♥ %`).
   - Po najetí myši se okamžitě zobrazí stylovaný přehled: **celkem přečteno / zapsáno (TB)**, opotřebení, rezerva a limit, provozní doba, zapnutí, nečekaná vypnutí, chyby médií a záznamy chyb.
@@ -104,7 +120,7 @@ U dlouho nepřepisovaných dat na NAND flash pamětech se jako běžná příči
 ## Rychlé spuštění
 
 ### Možnost A — Předkompilované `.exe` (Releases)
-1. Stáhni `SSDGentleRefresh_v9.19.2.exe` ze sekce [Releases](../../releases).
+1. Stáhni `SSDGentleRefresh_v9.19.6.exe` ze sekce [Releases](../../releases).
 2. *(Volitelně)* Ověř kontrolní součet SHA-256 podle přiloženého `.sha256` souboru.
 3. Protože `.exe` není digitálně podepsané, může Windows SmartScreen zobrazit *„Systém Windows ochránil váš počítač“*: klikni **Další informace → Přesto spustit**. Podrobnosti najdeš v [`SECURITY.md`](SECURITY.md).
 4. Nejdřív spusť výchozí režim **`DRY-RUN (čtení)`**, teprve potom přepni na **`APPLY`**.
@@ -116,11 +132,11 @@ Požadavky: Windows 10/11 (64-bit) s Edge WebView2 Runtime, Python 3.11+.
 git clone https://github.com/Tarkin94-a11y/ssd-gentle-refresh.git
 cd ssd-gentle-refresh
 pip install -r requirements.txt
-pythonw src\ssd_gentle_refresh_v9.19.2_webview.py
+pythonw src\ssd_gentle_refresh_v9.19.6_webview.py
 ```
 
 ### Vlastní sestavení `.exe`
-Spusť `build.bat` (vytvoří `dist\SSDGentleRefresh_v9.19.2.exe`) nebo použij připravený GitHub Actions workflow v [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
+Spusť `build.bat` (vytvoří `dist\SSDGentleRefresh_v9.19.6.exe`) nebo použij připravený GitHub Actions workflow v [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
 
 ---
 

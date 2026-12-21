@@ -1,0 +1,69 @@
+(async()=>{
+const tests=[];
+function ok(c,label){if(!c)throw Error(label);tests.push(label)}
+for (const lang of ['cs','en']){
+ state.lang=lang;applyStaticI18n();
+ for(const m of ['safe','replace','move','hybrid']){
+  $('methodSelect').value=m;$('methodSelect').dispatchEvent(new Event('change'));
+  const config=collectConfig(true);
+  for(const [id,k] of Object.entries(methodSwitches)){
+    ok(config[k]===methodDefaults[m][k],m+' '+k);
+    ok($(id).disabled===(m==='safe'||(id==='chkFallback'&&m!=='hybrid')),m+' disabled '+id)
+  }
+  if(m!=='safe'){$('chkJitter').click();ok(!collectConfig(true).anti_jitter,'edit')}
+ }
+ $('groupDetails').open=true;
+ const sidebar=document.querySelector('.sidebar-scroll');
+ sidebar.style.width='340px';
+ ok(!sidebar.querySelector('.toggle-row .toggle-row'),'nested');
+ ok(sidebar.scrollWidth<=sidebar.clientWidth+1,'overflow '+sidebar.scrollWidth+' '+sidebar.clientWidth);
+ ok(exclusionInputs().length===7,'groups');
+ exclusionInputs()[0].click();
+ ok($('chkExclude').indeterminate && collectConfig(true).excluded_groups.length===1,'partial');
+ $('chkExclude').click();
+ ok(collectConfig(true).excluded_groups.length===7,'all');
+ $('chkExclude').click();
+ ok(collectConfig(true).excluded_groups.length===0,'none');
+ applySavedConfig({method:'move',system_exclusions:false,excluded_groups:['mail']});
+ ok(collectConfig(true).excluded_groups.join()==='mail','profile');
+ $('preOS').click();
+ ok(exclusionInputs().every(el=>el.checked&&el.disabled),'lock');
+ ok(isSafeMethod()&&$('chkSmart').checked&&$('chkSmart').disabled,'OS');
+ applySavedConfig({method:'safe',verify_move_sha:false,ignore_log:true,auto_trim:true,thermal_max_c:95});
+ setControlsDisabled(true);setControlsDisabled(false);
+ ok($('chkVerifySha').disabled&&$('chkVerifySha').checked&&!$('chkIgnoreLog').checked&&$('thermalMaxInput').value==='70','locked');
+ xo.diagnostic=true;labLabel();ok($('segApply').disabled&&$('btnTrim').disabled,'diag');
+ chooseMethod('move');ok($('chkAutoTrim').disabled,'diag trim');
+ const reset=resetDefaults();$('modalConfirmBtn').click();await reset;
+ ok(isSafeMethod()&&!state.applyMode&&xo.diagnostic,'reset');
+ xo.diagnostic=false;labLabel();
+ state.lastDrives=[{drive:'C:\\',is_system:true},{drive:'D:\\',is_system:false}];
+ applyUiMode('ez');
+ selectDrive('C:\\');
+ for(let i=0;i<20 && !state.ezVolume;i++)await new Promise(resolve=>setTimeout(resolve,100));
+ const visible=id=>$(id).getClientRects().length>0;
+ ok(visible('consoleBox')&&visible('ezStats')&&visible('btnStart'),'output');
+ ok(!visible('tab-graph')&&!visible('drivesStrip')&&!visible('labBtn')&&!visible('methodSelect'),'minimal');
+ ok($('brandSub').textContent==='Auditováno GPT-6.3 Astra','header');
+ ok(collectConfig().method==='safe'&&$('ezMethod').textContent.includes('v4'),'OS '+$('ezMethod').textContent);
+ selectDrive('D:\\');
+ for(let i=0;i<20 && !state.ezVolume;i++)await new Promise(resolve=>setTimeout(resolve,100));
+ ok(collectConfig().method==='replace'&&$('ezMethod').textContent.includes('v1'),'data');
+ state.dryQueue={target:'D:\\',count:1,method:'hybrid'};
+ setMode(true);
+ ok(collectConfig().method==='hybrid','queue');
+ state.dryQueue.safe=true;
+ ok(collectConfig().method==='safe','safe queue');
+ setMode(false);
+ state.dryQueue={count:0};
+ applyUiMode('advanced');
+ ok(visible('methodSelect')&&visible('labBtn'),'pro')
+}
+const examples=Array(512).fill(null);examples[0]=[25,50];
+for(const kind of ['speed','latency','age','slow','errors','refresh','gain']){
+ mapKind=kind;ok(mapHtml(examples).includes('xfilter(0)'),kind);
+}
+ok(outcomeHtml({outcome:{avg:[100,200],paired:1,flat:0,slower:0,improved:1024}}).includes('100.0%'),'gain');
+labOpen();await xrender(5);ok(!!$('releaseResult'),'update tab');$('lab20').close();
+return tests
+})()

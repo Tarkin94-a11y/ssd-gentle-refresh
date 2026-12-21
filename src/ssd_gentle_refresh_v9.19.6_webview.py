@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v9.19.2 WebView
+# SSD Gentle Refresh v9.19.6 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "9.19.2 WebView"
+VERSION = "9.19.6 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -3262,6 +3262,8 @@ def refresh_single_file_replace(
                 if n == 0:
                     break
 
+                run=getattr(_X,'run',None)
+                if run:run.after_blocks.append((verify_bytes,n,n/1e6/max(dt,1e-9)))
                 verify_bytes += n
                 x_throttle(n)
                 verify_time += max(dt, 1e-9)
@@ -3535,16 +3537,105 @@ from contextlib import closing, nullcontext
 from pathlib import Path
 
 _X = threading.local()
+METHOD_SWITCHES = {'replace': {'include_system': False, 'full_refresh': False, 'verify_move_sha': False, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False}, 'hybrid': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': True}, 'move': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False}, 'safe': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': True, 'system_exclusions': True, 'hybrid_fallback': False}}
+
 X_DEFAULTS = dict(adaptive=False, selective=False, safe=False, diagnostic=False,
                   load=False, battery=True, low=False, delay=False, reboot=False,
                   schedule=False, rate=0, interval=0, hours=168, exclude="",
-                  target="", auto=False, due=0, history=True)
-X_SYSTEM = ("*.vhd","*.vhdx","*.avhdx","*.vmdk","*.vdi","*.pst","*.ost","*.edb","*.sqlite*",
-            "*.db","*.db-*","*.mdf","*.ldf","*.mdb","*.accdb","*.db3","*.wal","*.log","*.log1",
-            "*.log2","ntuser.*","usrclass.*","*.regtrans-ms","*.blf","*.hiv","*.vmem","*.vmsn",
-            "*\\windows\\system32\\config\\*","*\\windows\\softwaredistribution\\*","*\\windows\\winsxs\\temp\\*",
-            "*\\appdata\\*\\mozilla\\*","*\\appdata\\*\\google\\chrome\\*","*\\microsoft\\edge\\user data\\*",
-            "*\\bravesoftware\\*","*\\opera software\\*","*\\windows\\system32\\catroot2\\*")
+                  target="", auto=False, due=0, history=True, skip_low=False, stop_low=False)
+EXCLUSION_GROUPS = {
+    "db": [
+        "*.edb",
+        "*.sqlite*",
+        "*.db",
+        "*.db-*",
+        "*.mdf",
+        "*.ndf",
+        "*.ldf",
+        "*.mdb",
+        "*.accdb",
+        "*.db3",
+        "*.wal",
+        "*.sdf",
+        "*.ibd",
+        "*.dbf",
+        "*.frm",
+        "*.myd",
+        "*.myi",
+        "*.db3-*",
+        "*.sqlite3-*"
+    ],
+    "vhd": [
+        "*.vhd",
+        "*.vhdx",
+        "*.avhd",
+        "*.avhdx",
+        "*.vhds",
+        "*.rct",
+        "*.mrt"
+    ],
+    "vm": [
+        "*.vmdk",
+        "*.vdi",
+        "*.vmem",
+        "*.vmsn",
+        "*.vmss",
+        "*.vmx",
+        "*.nvram",
+        "*.vmsd",
+        "*.vmrs",
+        "*.vmcx",
+        "*.vmgs",
+        "*.vbox",
+        "*.sav",
+        "*.qcow",
+        "*.qcow2",
+        "*.vsv"
+    ],
+    "mail": [
+        "*.pst",
+        "*.ost"
+    ],
+    "browser": [
+        "*\\appdata\\*\\mozilla\\*",
+        "*\\appdata\\*\\google\\chrome\\*",
+        "*\\microsoft\\edge\\user data\\*",
+        "*\\bravesoftware\\*",
+        "*\\opera software\\*",
+        "*\\vivaldi\\user data\\*",
+        "*\\chromium\\user data\\*"
+    ],
+    "registry": [
+        "*.log",
+        "*.log1",
+        "*.log2",
+        "ntuser.*",
+        "usrclass.*",
+        "*.regtrans-ms",
+        "*.blf",
+        "*.hiv",
+        "*\\windows\\system32\\config\\*"
+    ],
+    "updates": [
+        "*\\windows\\softwaredistribution\\*",
+        "*\\windows\\winsxs\\temp\\*",
+        "*\\windows\\system32\\catroot2\\*",
+        "*\\microsoft\\windows\\deliveryoptimization\\cache\\*"
+    ]
+}
+
+def selected_exclusions(config, safe=False):
+    if safe or config.get('system_exclusions'):
+        return list(EXCLUSION_GROUPS)
+    selected=config.get('excluded_groups', [])
+    if not isinstance(selected,list):
+        return []
+    return [key for key in EXCLUSION_GROUPS if key in selected]
+
+
+
+
+
 X_STAGES = ('DISCOVERED','SCANNED','COPYING','VERIFIED','REPLACING','REPLACED','MOVING','FINAL_VERIFIED','COMPLETED')
 
 def x_options(data):
@@ -3567,7 +3658,8 @@ def x_excluded(path,opt):
     if name.startswith(('sgr20.', 'ssd_gentle_refresh_', 'sgr-report-')) or _inside_refresh_backup(p):
         return True
     patterns=[x.strip().lower().replace('/','\\') for x in opt['exclude'].replace(';','\n').splitlines() if x.strip()]
-    if opt['safe']: patterns.extend(X_SYSTEM)
+    for group in selected_exclusions(opt,opt['safe']):
+        patterns.extend(EXCLUSION_GROUPS[group])
     for pat in patterns:
         if pat.startswith('.') and '\\' not in pat: pat='*'+pat
         if fnmatch.fnmatchcase(p,pat) or fnmatch.fnmatchcase(name,pat) or p.startswith(pat.rstrip('\\')+'\\'):
@@ -3629,6 +3721,10 @@ def x_disk_id(info):
 
 def x_fingerprint(st):
     return [str(st.st_dev),str(st.st_ino),str(st.st_size),str(st.st_mtime_ns)]
+
+def smart_warning(lang):
+    return _tr(lang, 'SMART hlásí vážný problém. Před obnovou nejprve zálohuj data na jiný disk a proveď diagnostiku disku.',
+               'SMART reports a serious problem. Back up your data to another drive and run drive diagnostics before refreshing.')
 
 def x_health(d):
     return bool(d.get('crit_warning') or (d.get('media_errors') or 0)>0 or
@@ -3819,6 +3915,112 @@ def x_locked(path,identity):
     finally:kernel32.CloseHandle(h)
 
 
+RELEASE_REPO = "Tarkin94-a11y/ssd-gentle-refresh"
+
+def release_command(*args):
+    """Use the installed GitHub CLI and its current account, only on explicit request."""
+    cli = next((str(path) for path in (
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files"))/"GitHub CLI"/"gh.exe",
+        Path(os.environ.get("LOCALAPPDATA",""))/"Programs"/"GitHub CLI"/"gh.exe"
+    ) if path.is_absolute() and path.is_file()), None)
+    if not cli:
+        raise RuntimeError("GitHub CLI · gh auth login")
+    proc = subprocess.run([cli, "release", *args, "--repo", RELEASE_REPO],
+                          capture_output=True, timeout=180, creationflags=CREATE_NO_WINDOW,
+                          env=dict(os.environ, GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1"))
+    if proc.returncode:
+        raise RuntimeError(proc.stderr.decode("utf8","replace")[:600] or "GitHub CLI")
+    return proc.stdout.decode("utf8","replace")
+
+def release_version(tag):
+    if not re.fullmatch(r'v\d+\.\d+(?:\.\d+)?',tag):
+        raise ValueError("Invalid version")
+    parts = tuple(map(int,tag[1:].split('.')))
+    return parts + (0,)*(3-len(parts))
+
+def verified_download(tag, folder):
+    if release_version(tag) <= release_version('v'+VERSION.split()[0]):
+        raise ValueError("Version")
+    name = "SSDGentleRefresh_"+tag+".exe"
+    dest = os.path.join(folder,name)
+    with tempfile.TemporaryDirectory(dir=folder) as temp:
+        release_command("download",tag,"--pattern",name,"--dir",temp)
+        candidate = os.path.join(temp,name)
+        release_command("verify-asset",tag,candidate)
+        os.rename(candidate,dest)  # On Windows an existing destination is never replaced.
+    return dest
+
+def recommend_file(candidate):
+    metrics = candidate.get("metrics") or {}
+    limit = metrics.get("threshold") or 0
+    if candidate.get('avg') is None or candidate.get('p5') is None:return False
+    if not limit or not metrics.get("repeat") or metrics.get("busy") or metrics.get("low_gain"):
+        return False
+    return (candidate.get("avg",limit) < .6*limit or candidate.get("p5",limit) < .36*limit)
+
+def low_gain_history(db,disk,path,size,mtime):
+    rows = db.execute("""SELECT avg,after FROM files WHERE disk=? AND path=? AND size=?
+        AND mtime=? AND status='refreshed' AND avg>0 AND after>0
+        ORDER BY id DESC LIMIT 2""",(disk,path,size,str(mtime))).fetchall()
+    return len(rows)==2 and all(after < avg*1.10 for avg,after in rows)
+
+def outcome(rows):
+    pairs=[r for r in rows if r['avg'] and r['after']]
+    result=dict(paired=len(pairs),improved=0,flat=0,slower=0,unpaired=len(rows)-len(pairs))
+    for row in pairs:
+        ratio=row['after']/row['avg']
+        key='improved' if ratio>1.05 else 'slower' if ratio<.95 else 'flat'
+        result[key]+=row['size']
+    for key in ('avg','p5','slow'):
+        values=[(r[key],r['after_'+key]) for r in pairs if r.get(key)!=None and r.get('after_'+key)!=None]
+        if values:
+            reducer=sum if key=='slow' else statistics.mean
+            result[key]=[round(reducer(series),1) for series in zip(*values)]
+    return result
+
+def region_details(rows,extents,cluster,capacity,threshold):
+    if not capacity or not cluster or not rows:return []
+    cells={}
+    index=0
+    for vcn,length,lcn in extents:
+        lo,hi=vcn*cluster,(vcn+length)*cluster
+        while index<len(rows) and sum(rows[index][:2])<=lo:index+=1
+        for i in range(index,len(rows)):
+            offset,n,speed=rows[i]
+            if offset>=hi:break
+            start=max(lo,offset)
+            end=min(hi,offset+n)
+            if start>=end:continue
+            base=lcn*cluster-lo
+            first=(base+start)*8192//capacity
+            last=(base+end-1)*8192//capacity
+            for slot in range(max(first,0),min(8192,last+1)):
+                item=cells.setdefault(slot,[speed,0,0,0])
+                item[0]=min(item[0],speed)
+                item[1]=max(item[1],n/max(.001,speed)/1000)
+                item[2]+=int(speed<threshold)
+                item[3]+=1
+    return [[slot,round(v,1),round(ms,3),slow,total] for slot,(v,ms,slow,total) in cells.items()]
+
+def project_regions(row,extra,resolution,metric):
+    detail=extra.get('regions')
+    if not detail:
+        if resolution!=512 or metric!='speed':return
+        for slot,speed in extra.get('cells',[]):yield slot,speed
+        return
+    for slot,speed,ms,slow,total in detail:
+        if row['status']=='read_error' and metric!='errors':continue
+        if metric=='speed':value=speed
+        elif metric=='latency':value=ms
+        elif metric=='age':value=max(0,(row['ts']-int(row['mtime'])/1e9)/86400)
+        elif metric=='slow':value=100*slow/max(1,total)
+        elif metric=='refresh' and row['status']=='refreshed':value=1
+        elif metric=='errors' and row['status']=='read_error':value=1
+        elif metric=='gain' and row['avg'] and row['after']:value=100*(row['after']/row['avg']-1)
+        else:continue
+        yield slot*resolution//8192,round(value,2)
+
+
 class XRun:
     def __init__(self,api,cfg,drive):
         self.api,self.cfg,self.opt,self.drive=api,cfg,cfg['x20'],drive
@@ -3839,6 +4041,8 @@ class XRun:
         self.ext=[]
         self.capture=False
         self.measure={}
+        self.comparisons=[]
+        self.after_blocks=[]
         self.strict=self.opt['safe'] or self.opt['selective']
         self.load=XLoad(api._active_disk_phys if self.opt['load'] else None)
         self.mode=cfg.get('xmode') or ('APPLY' if cfg['apply'] else 'DRY-RUN')
@@ -3860,9 +4064,19 @@ class XRun:
             self.data['delta']={k:round(self.data['after'][k]-v,6) for k,v in self.data['before'].items()
                 if isinstance(v,(float,int)) and isinstance(self.data['after'].get(k),(float,int))}
             self.data['program_gib']=round(stats.get('refreshed_bytes',0)/2**30,5)
+            if self.cfg['apply']:
+                pairs=[]
+                for row in self.db.execute("select * from files where run=? and status='refreshed'",(self.id,)):
+                    details=json.loads(row['extra'])
+                    pairs.append(dict(size=row['size'],avg=row['avg'],p5=row['p5'],slow=details.get('slow'),
+                                      after=row['after'],after_avg=row['after'],after_p5=details.get('after_p5'),
+                                      after_slow=details.get('after_slow')))
+                self.data['outcome']=outcome(pairs)
             if 'tb_written' in self.data['delta']:
                 self.data['device_gib']=round(self.data['delta']['tb_written']*1e12/2**30,5)
             self.db.execute('update runs set data=? where id=?',(x_json(self.data),self.id))
+            if self.cfg['apply']:
+                self.api._review=dict(mode='APPLY',id=self.id,data=self.data)
             self.db.commit()
             if self.cfg['apply']:self.log('SMART po obnově • ','SMART after refresh • ')
             if self.cfg['apply']:self.api._emit_log('Δ '+x_json(self.data['delta'])+'\n','info')
@@ -3871,10 +4085,21 @@ class XRun:
             if self.low:x_thread_priority(False)
             self.load.close()
             self.db.close()
+    def low_gain(self,path,size,mtime):
+        if not self.opt.get('skip_low'):return False
+        return low_gain_history(self.db,self.disk,path,size,mtime)
+
+    def skip_low(self,path,size,mtime):
+        if not self.cfg['apply'] or not self.low_gain(path,size,mtime):return False
+        self.data['low_gain_skipped']=self.data.get('low_gain_skipped',0)+1
+        self.log('Malý přínos ve dvou obnovách • '+path,'Low gain in two refreshes • '+path,'warn')
+        return True
+
     def before_file(self,p,size):
         self.current=None
         self.measure={}
         self.ext=[]
+        self.after_blocks=[]
         self.blocks=[]
         self.busy=False
         if x_excluded(p,self.opt):
@@ -3913,13 +4138,16 @@ class XRun:
         speeds=[r[2] for r in self.blocks]
         score=x_score(avg,p5,speeds,threshold,old[0] if old else None,repeat,self.busy)
         if (self.data['before'].get('temp_c') or 0)>=60:score=max(0,score-5)
+
         if not self.busy:self.samples[x_bucket(size)].append(avg)
         self.measure=dict(threshold=threshold,score=score,slow=sum(v<threshold for v in speeds),count=len(speeds),
             worst=round(min(speeds),2) if speeds else None,repeat=repeat,busy=self.busy,ranges=spans or [],
             cells=x_blocks_to_map(self.blocks,self.ext,self.cs,self.capacity))
+        self.measure['regions']=region_details(self.blocks,self.ext,self.cs,self.capacity,threshold)
+        self.measure['low_gain']=self.low_gain(p,size,mtime)
         self.save(p,size,mtime,avg,p5,None,'scan')
     def save(self,path,size,mtime,avg,p5,after,status):
-        if not self.opt['history'] and status=='scan':return
+        if not self.opt['history'] and status in ('scan','read_error'):return
         self.db.execute('insert into files(run,ts,disk,path,size,mtime,avg,p5,score,lim,after,status,extra) values(?,?,?,?,?,?,?,?,?,?,?,?,?)',
            (self.id,int(time.time()),self.disk,path,size,str(mtime),avg,p5,self.measure.get('score'),self.measure.get('threshold'),after,status,x_json(self.measure)))
         if self.db.total_changes%32==0:self.db.commit()
@@ -3942,15 +4170,25 @@ class XRun:
         if rec.get('after_avg') is not None and rec.get('before_avg') and rec['after_avg']<=rec['before_avg']:
             self.data['no_gain']=self.data.get('no_gain',0)+1
             self.log('Bez zlepšení • '+p,'No improvement • '+p,'warn')
+        if rec.get('sha_verified') and self.after_blocks:
+            speeds=[v for _,n,v in self.after_blocks if n>=min(MIN_P5_BLOCK_BYTES,self.cfg['block_mb']*2**20)]
+            self.measure['after_p5']=compute_p5(speeds or [v for _,_,v in self.after_blocks])
+            self.measure['after_slow']=sum(v<self.measure.get('threshold',self.cfg['threshold']) for _,_,v in self.after_blocks)
+        if rec.get('sha_verified') and rec.get('before_avg') and rec.get('after_avg'):
+            self.comparisons.append(rec['after_avg']/rec['before_avg'])
         self.save(p,rec['size'],rec['mtime_ns'],rec['before_avg'],rec.get('before_p5'),rec.get('after_avg'),'refreshed')
         if rec.get('sha_verified'):self.phase('FINAL_VERIFIED',sha=rec.get('sha256',''))
         if self.opt['delay'] and rec.get('sha_verified'):
             check=dict(size=rec['size'],mtime=str(rec['mtime_ns']),sha=rec['sha256'],target=self.cfg['target'],
-                       block=self.cfg['block_mb'],before=rec['before_avg'],after=rec.get('after_avg'))
+                       origin=self.id,block=self.cfg['block_mb'],before=rec['before_avg'],after=rec.get('after_avg'))
             for delta in [86400,604800]+([0] if self.opt['reboot'] else []):
                 self.db.execute('insert into due(disk,path,due,boot,data) values(?,?,?,?,?)',
                     (self.disk,p,int(time.time())+delta,x_boot() if not delta else '',x_json(check)))
         self.phase('COMPLETED')
+        if self.opt.get('stop_low') and len(self.comparisons)>=10 and statistics.median(self.comparisons[-10:])<1.10:
+            self.data['stop_low']=True
+            self.api._stop_event.set()
+            self.log('Zastavuji • medián přínosu 10 obnov pod 10 %','Stopping • median gain below 10% over 10 refreshes','warn')
         self.current=None
     def recheck(self,items,buf,block):
         for row in items:
@@ -3969,6 +4207,8 @@ class XRun:
                     self.start_capture()
                     avg,p5,_,_,digest=scan_file_blocks(win,buf,block,self.api._stop_event,self.api._pause_event,compute_sha=True)
                     if digest!=meta['sha']:raise ValueError('SHA-256')
+                    if meta.get('origin'):
+                        self.db.execute("update due set data=? where id=?",(x_json(dict(meta,measured=round(avg,1))),row['id']))
                     self.result(p,st.st_size,st.st_mtime_ns,avg,p5,self.limit(st.st_size))
                     self.db.execute("update files set status='verified' where id=last_insert_rowid() and run=?",(self.id,))
                     gain=round((avg/meta['after']-1)*100,1) if meta.get('after') else None
@@ -4020,8 +4260,8 @@ def x_report_html(db,rid,lang):
     def table(labels,rows):
         return '<table><tr>'+''.join('<th>'+esc(x)+'</th>' for x in labels)+'</tr>'+''.join('<tr>'+''.join('<td>'+esc(y)+'</td>' for y in row)+'</tr>' for row in rows)+'</table>'
     d=r['data']
-    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 9.19.2</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
-    content+='<h1>SSD Gentle Refresh 9.19.2 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
+    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 9.19.6</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
+    content+='<h1>SSD Gentle Refresh 9.19.6 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
     content+=table(['SSD Lab',tr('Hodnota','Value')],[(k,d.get(k,0)) for k in ('seconds','excluded','interval_skips','busy_skips','no_gain','program_gib')])
     content+='<p>Device GiB · '+esc(d.get('device_gib'))+'</p>'
     content+='<h2>SMART</h2>'+table(['SMART',tr('Před','Before'),tr('Po','After'),'Δ'],[[k,d['before'].get(k),d.get('after',{}).get(k),d.get('delta',{}).get(k)] for k in sorted(set(d['before'])|set(d.get('after',{})))])
@@ -4029,6 +4269,8 @@ def x_report_html(db,rid,lang):
     content+='<p>'+tr('Host Writes zahrnuje i jiné procesy. Zápisy NAND a životnost jsou uvedeny jen při dostupném měření.','Host Writes includes other processes. NAND writes and wear require device support.')+'</p>'
     content+=table([tr('Cesta','Path'),'MiB','AVG MB/s','P5','Score',tr('Práh','Limit'),tr('Po','After'),tr('Změna','Change'),'Status'],
         ([f['path'],round(f['size']/2**20,2),f['avg'],f['p5'],f['score'],f['lim'],f['after'],('%+.1f%%'%((f['after']/f['avg']-1)*100)) if f['avg'] and f['after'] else None,f['status']] for f in db.execute('select * from files where run=?',(rid,))))
+    if d.get('outcome'):
+        content+='<h2>'+tr('Přínos obnovy','Refresh results')+'</h2>'+table(['Metric','Value'],d['outcome'].items())
     return content
 # ======================================================================================
 # Backend API pro pywebview (Edge WebView2)
@@ -4116,12 +4358,35 @@ class RefreshBackendAPI:
         self._status = _tr(self._lang, "Připraveno.", "Ready.")
         self._opt20=x_manifest(self)
         self._live20={}
+        self._review={}
         self._load_dry_queue_from_disk()
         atexit.register(self._cleanup_temp)
 
     def lab_pending(self):
         if not os.path.isfile(os.path.join(self._data_dir,'sgr20.sqlite')):return 0
         with closing(x_db(self)) as db:return db.execute('select count(*) from journal where closed=0').fetchone()[0]
+
+    def reset_defaults(self):
+        with self._lock:
+            if self._running or self._starting or self._closing:
+                return dict(ok=False,error=_tr(self._lang,'Probíhá úloha','Busy'))
+            config=self._default_config_data()['last']
+            options=dict(X_DEFAULTS,diagnostic=self._opt20['diagnostic'])
+            updated=dict(self._config_data,last=config,ui_mode='advanced')
+            options_path=os.path.join(self._data_dir,'sgr20.options.json')
+            try:
+                _atomic_write_json(options_path,options)
+                try:
+                    _atomic_write_json(self._config_path,updated)
+                except OSError:
+                    _atomic_write_json(options_path,self._opt20)
+                    raise
+            except OSError as exc:
+                return dict(ok=False,error=str(exc))
+            self._config_data=updated
+            self._opt20=options
+            self._ui_mode='advanced'
+            return dict(ok=True,options=options,config=config)
 
     def lab_options(self):
         return dict(self._opt20)
@@ -4188,7 +4453,42 @@ class RefreshBackendAPI:
         finally:
             with self._lock:self._starting=False
 
-    def lab_view(self,rid='',query='',cell=-1):
+    def release_info(self, download=''):
+        try:
+            if download:
+                if self._running or self._starting or self._opt20['diagnostic']:
+                    raise ValueError('Busy / Jen diagnostika')
+                return dict(path=verified_download(download,get_app_dir()))
+            data=json.loads(release_command('view','--json','tagName,body'))
+            tag=data['tagName']
+            return dict(tag=tag,notes=data['body'],newer=release_version(tag)>release_version('v'+VERSION.split()[0]))
+        except Exception as exc:
+            return dict(error=str(exc))
+
+    def review_result(self, choice='', version=-1):
+        with self._lock:
+            if self._running or self._starting or self._closing:return {}
+            report=dict(self._review)
+            if report.get('mode')!='DRY-RUN':return report
+            if choice:
+                if version!=self._dry_queue_ver or choice not in ('recommended','all'):
+                    return dict(error='Scan changed')
+                for item in self._last_dry_candidates:
+                    item['enabled']=choice=='all' or recommend_file(item)
+                self._dry_queue_ver+=1
+                self._save_dry_queue_locked()
+            candidates=self._last_dry_candidates
+            best=[c for c in candidates if recommend_file(c)]
+            def budget(items):
+                if self._opt20['selective']:
+                    return sum(end-start for c in items for start,end in c.get('ranges',[]))
+                return sum(c['size'] for c in items)
+            report.update(count=len(candidates),recommended=len(best),budget=budget(best),
+                          total=budget(candidates),version=self._dry_queue_ver,queue=self._dry_queue_summary_locked())
+            return report
+
+
+    def lab_view(self,rid='',query='',cell=-1,resolution=512,metric='speed'):
         with closing(x_db(self)) as db:
             runs=[dict(row) for row in db.execute('select id,ts,disk,target,mode,data from runs order by rowid desc limit 100')]
             for row in runs:
@@ -4197,25 +4497,34 @@ class RefreshBackendAPI:
                            avg=db.execute('select avg(avg) from files where run=?',(row['id'],)).fetchone()[0])
             rid=rid or (runs[0]['id'] if runs else '')
             run=x_disk_report(db,rid)
-            cells=[None]*512
+            if resolution not in (512,2048,8192):raise ValueError('Resolution')
+            cells=[None]*resolution
             items=[]
             if run:
                 for r in db.execute('select * from files where run=? order by score desc,id desc',(rid,)):
                     extra=json.loads(r['extra'])
                     hit=False
-                    for slot,v in extra.get('cells',[]):
+                    for slot,v in project_regions(r,extra,resolution,metric):
                         if slot==int(cell):hit=True
-                        if cells[slot] is None or v<cells[slot][0]:cells[slot]=[v,r['lim']]
+                        if cells[slot] is None or (v<cells[slot][0] if metric in ('speed','gain') else v>cells[slot][0]):cells[slot]=[v,r['lim']]
                     if (cell<0 or hit) and query.lower() in r['path'].lower() and len(items)<300:
                         item=dict(r)
                         item.pop('extra')
-                        item.update({k:v for k,v in extra.items() if k not in ('cells','ranges')})
+                        item.update({k:v for k,v in extra.items() if k not in ('cells','ranges','regions')})
                         item['ranges']=len(extra.get('ranges',[]))
                         items.append(item)
             journal=[dict(row) for row in db.execute('select * from journal where closed=0 order by id desc limit 100')]
             for row in journal:row['data']=json.loads(row['data'])
             due=[dict(r) for r in db.execute('select id,due,boot,path,done from due order by done=0 desc,due limit 100')]
             plan=db.execute('select epoch from plan').fetchone()
+            if run and run['mode']=='APPLY':
+                checks=[]
+                for check in db.execute("select path,due,done,data from due where disk=? order by id desc",(run['disk'],)):
+                    info=json.loads(check['data'])
+                    if info.get('origin')==rid:
+                        checks.append([check['path'],check['due'],check['done'],info.get('measured'),info.get('after')])
+                    if len(checks)>=100:break
+                run['data']['checks']=checks
         return dict(runs=runs,run=run,cells=cells,items=items,journal=journal,due=due,plan=plan[0] if plan else None,live=self._live20)
 
     def lab_trend(self,fid):
@@ -4301,7 +4610,7 @@ class RefreshBackendAPI:
             "ui_mode": "advanced",
             "last": {
                 "target": "C:\\",
-                "method": "hybrid",
+                "method": "safe",
                 "threshold": "1000",
                 "min_size_mb": "4",
                 "max_write_gb": "120",
@@ -4317,6 +4626,7 @@ class RefreshBackendAPI:
                 "thermal_guard": True,
                 "thermal_max_c": str(THERMAL_DEFAULT_MAX_C),
                 "queue_order": "avg_asc",
+                **METHOD_SWITCHES["safe"],
             },
             "profiles": {},
         }
@@ -4336,6 +4646,7 @@ class RefreshBackendAPI:
                 if raw.get("ui_mode") in ("ez", "advanced"):
                     data["ui_mode"] = str(raw["ui_mode"])
                 if isinstance(raw.get("last"), dict):
+                    data["last"].update(METHOD_SWITCHES.get(raw["last"].get("method"), {}))
                     data["last"].update(raw["last"])
                 if isinstance(raw.get("profiles"), dict):
                     data["profiles"] = {
@@ -4763,7 +5074,7 @@ class RefreshBackendAPI:
             "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
             "include_system", "full_refresh", "avg_only", "verify_move_sha",
             "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
-            "thermal_guard", "thermal_max_c", "queue_order",
+            "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback",
         )
         with self._lock:
             last = self._config_data.setdefault("last", {})
@@ -4781,7 +5092,7 @@ class RefreshBackendAPI:
             "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
             "include_system", "full_refresh", "avg_only", "verify_move_sha",
             "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
-            "thermal_guard", "thermal_max_c", "queue_order",
+            "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback",
         )
         if not isinstance(raw_cfg, dict):
             return {"ok": False, "error": _tr(self._lang, "Neplatná konfigurace profilu.", "Invalid profile configuration.")}
@@ -5162,6 +5473,23 @@ class RefreshBackendAPI:
         except OSError as e:
             return {"ok": False, "error": str(e)}
 
+    def ez_volume(self, target):
+        path = str(target or '').strip()
+        if re.fullmatch(r'[A-Za-z]:', path):
+            path += '\\'
+        if not path or not os.path.isdir(path):
+            return {'error': _tr(self._lang,'Vyber existující složku.','Select an existing folder.')}
+        return self._ez_volume_info(resolve_volume_info(os.path.abspath(path)))
+
+    def _ez_volume_info(self, volume):
+        windows = resolve_volume_info(os.environ.get('SystemRoot', 'C:\\Windows'))
+        guid = str(volume.get('vol_guid') or '').upper()
+        system_guid = str(windows.get('vol_guid') or '').upper()
+        if not guid or not system_guid:
+            return {'error': _tr(self._lang,'EZ nedokáže určit svazek. Zkontroluj cíl v Pro.',
+                                 'EZ cannot identify this volume. Check the target in Pro.')}
+        return {'system': guid == system_guid, 'guid': guid, 'root': volume.get('real_root','')}
+
     def start_job(self, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(raw_cfg, dict):
             return {"ok": False, "error": _tr(self._lang, "Neplatné parametry úlohy.", "Invalid job parameters.")}
@@ -5186,8 +5514,13 @@ class RefreshBackendAPI:
             opts.update(selective=False,safe=False,history=True)
         else:
             opts['safe'] = (req_method == 'safe')
+            if opts['safe']:
+                raw_cfg.update(METHOD_SWITCHES['safe'],thermal_max_c=70)
+            opts['system_exclusions']=bool(raw_cfg.get('system_exclusions'))
+            opts['excluded_groups']=selected_exclusions(raw_cfg, opts['safe'])
+            opts['smart_guard']=bool(raw_cfg.get('smart_guard')) or opts['selective']
             if opts['selective'] or opts['safe']:
-                raw_cfg.update(auto_trim=opts['auto'],method='move',anti_jitter=True,verify_move_sha=True,thermal_guard=True,skip_onedrive=True)
+                raw_cfg.update(auto_trim=opts['auto'] and not opts['safe'],method='move',anti_jitter=True,verify_move_sha=True,thermal_guard=True,skip_onedrive=True)
         if raw_cfg.get('apply') and opts['diagnostic']:
             return {'ok':False,'error':_tr(self._lang,'Jen diagnostika','Diagnostics only')}
         method = str(raw_cfg.get("method", "hybrid"))
@@ -5273,6 +5606,14 @@ class RefreshBackendAPI:
         if not os.path.isdir(abs_target):
             return {"ok": False, "error": _tr(self._lang, f"Cíl není složka nebo neexistuje: {abs_target}", f"Target is not a folder or does not exist: {abs_target}")}
         vol_info = resolve_volume_info(abs_target)
+        if raw_cfg.get('ez_defaults') and not xmode:
+            detected = self._ez_volume_info(vol_info)
+            if detected.get('error'):
+                return {'ok':False, 'error':detected['error']}
+            if (detected['guid'] != raw_cfg.get('ez_guid')
+                    or (detected['system'] and not opts['safe'])
+                    or (use_dry_queue and os.path.normcase(os.path.abspath(raw_cfg.get('target',''))) != os.path.normcase(abs_target))):
+                return {'ok':False,'error':_tr(self._lang,'Cíl se změnil. Zopakuj Scan.','Target changed. Repeat Scan.')}
         if _inside_refresh_backup(abs_target) or _inside_refresh_backup(vol_info.get("final_path") or abs_target):
             return {"ok": False, "error": _tr(self._lang, "Záložní složka je chráněná.", "Backup directory is protected.")}
         drive_letter = get_local_drive_letter(vol_info["real_root"] or abs_target)
@@ -5283,6 +5624,8 @@ class RefreshBackendAPI:
             return {'ok':False,'error':_tr(self._lang,'Změna svazku','Volume changed')}
         try:x_preflight(opts,raw_cfg,dry_meta_snapshot,vol_info,self._lang)
         except ValueError as exc:return {'ok':False,'error':str(exc)}
+        if apply_mode and opts['safe'] and os.path.normcase(os.path.abspath(raw_cfg.get('target') or abs_target))!=os.path.normcase(abs_target):
+            return dict(ok=False,error=_tr(self._lang,'Cíl fronty se liší. Spusť nový Scan v4.','Queue target differs. Run a new v4 Scan.'))
         if opts['safe'] or opts['selective']:
             if apply_mode and any(not c.get('identity') or (opts['selective'] and not c.get('ranges')) for _,c in enabled_pairs):
                 return {'ok':False,'error':_tr(self._lang,'Opakuj chráněný DRY-RUN.','Repeat protected DRY-RUN.')}
@@ -5328,6 +5671,7 @@ class RefreshBackendAPI:
             "queue_order": queue_order,
             "method": method,
             "threshold": threshold,
+            "hybrid_fallback":bool(raw_cfg.get("hybrid_fallback",True)),
             "min_size_mb": min_size_mb,
             "max_write_gb": max_write_gb,
             "block_mb": block_mb,
@@ -5382,7 +5726,7 @@ class RefreshBackendAPI:
                         "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
                         "include_system", "full_refresh", "avg_only", "verify_move_sha",
                         "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
-                        "thermal_guard", "thermal_max_c", "queue_order",
+                        "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback",
                     ) if k in raw_cfg
                 }
                 _last_upd["method"] = req_method
@@ -5925,7 +6269,7 @@ class RefreshBackendAPI:
 
         def check_thermal_guard(cur_file: str, force_now: bool = False) -> None:
             nonlocal last_thermal_check_t
-            if not (thermal_guard and target_drive_letter and apply_mode):
+            if not (apply_mode and target_drive_letter and (thermal_guard or (session and session.opt.get('smart_guard')))):
                 return
             now_th = time.perf_counter()
             if not force_now and (now_th - last_thermal_check_t) < THERMAL_CHECK_INTERVAL_S:
@@ -5933,7 +6277,9 @@ class RefreshBackendAPI:
             last_thermal_check_t = now_th
             tel = query_drive_telemetry(target_drive_letter + "\\")
             temp_c = tel.get("temp_c")
-            if session and session.strict and x_unsafe(tel):raise RuntimeError('SMART / temperature')
+            if session and (session.strict or session.opt.get('smart_guard')) and x_unsafe(tel):
+                raise RuntimeError(smart_warning(lang) if x_health(tel) else 'SMART / temperature')
+            if not thermal_guard:return
             if temp_c is None or temp_c < thermal_max_c:
                 return
             cool_start = time.perf_counter()
@@ -5961,7 +6307,7 @@ class RefreshBackendAPI:
                         time.sleep(0.2)
                     tel2 = query_drive_telemetry(target_drive_letter + "\\")
                     t2 = tel2.get("temp_c")
-                    if session and session.strict and x_unsafe(tel2):raise RuntimeError('SMART / temperature')
+                    if session and (session.strict or session.opt.get("smart_guard")) and x_unsafe(tel2):raise RuntimeError(smart_warning(lang) if x_health(tel2) else 'SMART / temperature')
                     if t2 is None:
                         none_streak += 1
                         if none_streak < 3:
@@ -6166,10 +6512,15 @@ class RefreshBackendAPI:
         try:
             if cfg.get('x20'):
                 self._live20={}
+                self._review={}
                 session=XRun(self,cfg,target_drive_letter)
                 sm=session.data['before']
-                if apply_mode and session.strict and (x_health(sm) or sm.get('temp_c') is None or
-                        all(sm.get(k) is None for k in ('crit_warning','media_errors','health_pct'))):
+                if x_health(sm):
+                    if apply_mode and (session.strict or session.opt.get('smart_guard')):
+                        raise RuntimeError(smart_warning(lang))
+                    emit(smart_warning(lang)+'\\n','warn')
+                if apply_mode and (session.strict or session.opt.get('smart_guard')) and x_unsafe(sm):
+
                     raise RuntimeError(_tr(lang,'SMART nebo teplota chybí, případně disk hlásí problém. Zápis zablokován.','SMART or temperature unavailable or drive warning. Writes blocked.'))
                 if session.opt['adaptive']:
                     session.log('Adaptivní práh podle velikosti souboru','Adaptive threshold by file size')
@@ -6388,6 +6739,7 @@ class RefreshBackendAPI:
 
                 if verify_move_sha and pre_sha is not None:
                     try:
+                        if session:session.start_capture()
                         after_avg, _, _, _, post_sha = scan_file_blocks(
                             win_p, buf, block_size, self._stop_event, self._pause_event,
                             use_backup_semantics=use_backup_semantics,
@@ -6395,6 +6747,9 @@ class RefreshBackendAPI:
                             file_size_hint=fsize,
                             progress_cb=_sub_cb(0.75, 1.0, "Post-SHA"),
                         )
+                        if session:
+                            session.capture=False
+                            session.after_blocks=session.blocks
                         if post_sha == pre_sha:
                             sha_note = "SHA-256 OK"
                             final_sha = post_sha
@@ -6649,10 +7004,10 @@ class RefreshBackendAPI:
                                 update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
 
                             if session:
-                                if not session.before_file(clean_path,expected_size):
+                                if not session.before_file(clean_path,expected_size) or session.skip_low(clean_path,expected_size,expected_mtime_ns):
                                     _finish_queue_item()
                                     continue
-                                session.measure=cand.get('metrics',{})
+                                session.measure=dict(cand.get('metrics',{}))
                                 threshold=session.measure.get('threshold',log_thresh)
                                 log_thresh=trig_thresh=threshold
                                 trig_p5_thresh=p5_threshold=threshold*.6
@@ -6838,7 +7193,7 @@ class RefreshBackendAPI:
                             clean_path = display_path(win_path)
 
                             if session:
-                                if not session.before_file(clean_path,file_size):
+                                if not session.before_file(clean_path,file_size) or session.skip_low(clean_path,file_size,mtime_ns):
                                     prog_files_done+=1
                                     prog_done_bytes+=file_size
                                     continue
@@ -6902,6 +7257,11 @@ class RefreshBackendAPI:
                                     else:
                                         stats["errors"] += 1
                                         emit(_tr(lang, f"[CHYBA ČTENÍ] {clean_path} ({e})\n", f"[READ ERROR] {clean_path} ({e})\n"), "err")
+                                        if session and session.ext:
+                                            offset=sum(n for _,n,_ in session.blocks)
+                                            failure=[(offset,min(block_size,file_size-offset),0)]
+                                            session.measure={'regions':region_details(failure,session.ext,session.cs,session.capacity,threshold)}
+                                            session.save(clean_path,file_size,mtime_ns,None,None,None,'read_error')
                                     prog_done_bytes += file_size
                                     prog_files_done += 1
                                     update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
@@ -7316,6 +7676,7 @@ class RefreshBackendAPI:
                                         raise
                                     can_fallback = (
                                         method == "hybrid"
+                                        and cfg.get("hybrid_fallback",True)
                                         and vol_ctx is not None
                                         and (
                                             getattr(e, "winerror", None)
@@ -7639,6 +8000,7 @@ class RefreshBackendAPI:
             launch_auto_trim_drive = None
             if (
                 auto_trim
+                and not (session and session.data.get("stop_low"))
                 and not (session and session.strict and (stats['errors'] or self._stop_event.is_set() or tbw_limit_reached))
                 and apply_mode
                 and not stopped_by_user
@@ -7702,6 +8064,8 @@ class RefreshBackendAPI:
                 elif not apply_mode and not full_refresh and not cfg.get("xmode"):
                     can_publish_dry = (not root_blocked_onedrive and not unreadable_dirs and (scan_completed_ok or stopped_by_user))
                     if can_publish_dry:
+                        if session and scan_completed_ok and not stopped_by_user:
+                            self._review=dict(mode='DRY-RUN',id=session.id,stats=stats,warning=x_health(session.data['before']))
                         if dry_candidates:
                             self._last_dry_candidates = dry_candidates
                             self._last_dry_meta = {
@@ -7801,7 +8165,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v9.19.2</title>
+<title>SSD Gentle Refresh v9.19.6</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -8165,6 +8529,16 @@ HTML_UI = r"""<!DOCTYPE html>
 
   /* Toggle switches */
   .toggles { display: flex; flex-direction: column; gap: 2px; }
+  .sidebar-scroll > * { min-width:0; flex-shrink:0; }
+  .toggles .toggle-row { min-width:0; }
+  .toggles .toggle-text { min-width:0; overflow-wrap:anywhere; }
+  #groupDetails { margin:0 0 2px 6px; border-left:2px solid var(--border); padding-left:6px; }
+  #groupDetails summary { cursor:pointer; padding:4px; font-size:11px; color:var(--accent); }
+  #groupCount { float:right; }
+  #groupDetails p { margin:4px; line-height:1.35; }
+  .switch input:indeterminate + .slider {background:var(--accent-strong);}
+  .switch input:indeterminate + .slider::before {transform:translateX(7px);}
+
   .toggle-row {
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
     padding: 2px 7px; border-radius: var(--radius-sm);
@@ -8187,6 +8561,12 @@ HTML_UI = r"""<!DOCTYPE html>
   }
   .switch input:checked + .slider { background: var(--accent-strong); }
   .switch input:checked + .slider::before { transform: translateX(15px); }
+  .method-choices {display:flex;gap:5px;margin:4px 0}
+  .method-choices button {flex:1;padding:3px 4px;min-height:23px}
+  .method-choices button[aria-pressed=true] {border-color:var(--accent);color:var(--accent);background:var(--surface-2)}
+  #methodNotice {font-size:11px;color:var(--text-muted);line-height:1.35}
+  .switch input:disabled:checked + .slider {opacity:.85}
+  .switch input:disabled + .slider {cursor:not-allowed}
   .switch input:disabled + .slider { opacity: 0.45; }
 
   /* Info hint bar */
@@ -8379,6 +8759,7 @@ HTML_UI = r"""<!DOCTYPE html>
     opacity: 0; transform: translateY(8px); pointer-events: none; transition: all 180ms ease;
   }
   .toast.show { opacity: 1; transform: translateY(0); }
+
   .toast.ok { border-color: var(--green); color: var(--green); }
   .toast.err { border-color: var(--red); color: var(--red); }
 
@@ -8386,6 +8767,26 @@ HTML_UI = r"""<!DOCTYPE html>
     .workspace { grid-template-columns: 315px 1fr; }
     .kpi-grid { grid-template-columns: repeat(3, 1fr); }
   }
+  body.ui-ez :is(#drivesStrip,.num-grid,.action-sec,.hint-box,.tab-header,.console-toolbar,
+    .kpi-grid,.tbw-track,#queueCard,.top-actions > :not(.ui-mode-switch),.tab-body:not(#tab-console)) {
+    display:none !important;
+  }
+  body.ui-ez .workspace { display:flex; flex-direction:column; }
+  body.ui-ez .workspace > aside {display:grid; grid-template-columns:1fr auto; align-items:center; padding:14px; gap:18px}
+  body.ui-ez .sidebar-scroll {display:grid; grid-template-columns:minmax(230px,1fr) 250px; gap:4px 16px; padding:0}
+  body.ui-ez .sidebar-scroll > div:nth-child(3) {display:none}
+  body.ui-ez .sidebar-footer {border:0; padding:0; background:transparent}
+  body.ui-ez .right-col { flex:1 }
+  body.ui-ez #tab-console {display:flex;flex-direction:column;min-height:0;flex:1}
+  body.ui-ez .console-box {padding:16px; font-size:12px; line-height:1.6}
+  body.ui-ez .log-info, body.ui-ez .log-header, body.ui-ez .log-jitter {display:none}
+  body.ui-ez #ezMethod {grid-column:1/-1;color:var(--text-muted);font-size:12px;margin-top:6px}
+  body.ui-ez #ezStats {padding:10px 14px;font-weight:600;border-bottom:1px solid var(--border)}
+  body.ui-ez #ezDrive {width:75px;flex:none}
+  @media(max-width:980px){
+    body.ui-ez .workspace > aside {grid-template-columns:1fr;gap:8px}
+  }
+  @media(max-width:600px){body.ui-ez .sidebar-scroll{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -8400,11 +8801,12 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.19.2</span></div>
-        <div id="brandSub" class="brand-sub" data-i18n="brandSub">SSD Lab · ReplaceFileW &amp; NTFS Defrag API · 4Kn / 512e</div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.19.6</span></div>
+        <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno GPT-6.3 Astra</div>
       </div>
     </div>
     <div class="top-actions">
+<button class="btn btn-sm" id="resetDefaults" onclick="resetDefaults()" data-i18n="resetLabel">Výchozí</button>
 <button class="btn btn-sm" id="labBtn" onclick="labOpen()" style="color:var(--accent)">SSD Lab</button>
       <span id="adminBadge" class="badge"><span class="dot"></span><span id="adminBadgeText" data-i18n="checkingRights">Kontroluji práva...</span></span>
       <span id="privBadge" class="badge" style="display:none;"></span>
@@ -8433,6 +8835,7 @@ HTML_UI = r"""<!DOCTYPE html>
         <div>
           <div class="sec-title"><span data-i18n="secTarget">Cílový disk / složka</span></div>
           <div class="row-inline">
+            <select id="ezDrive" class="select ez-only" aria-label="Disk" onchange="if(this.value)selectDrive(this.value)"></select>
             <input id="targetInput" class="input input-mono" value="C:\" data-i18n-placeholder="targetPlaceholder" placeholder="C:\ nebo cesta ke složce"
               data-i18n-hint="hintTarget" data-hint="">
             <button id="btnBrowse" class="btn btn-sm" onclick="browseFolder()" data-i18n="btnBrowse" data-i18n-hint="hintBrowse" data-hint="">Vybrat</button>
@@ -8464,8 +8867,8 @@ HTML_UI = r"""<!DOCTYPE html>
             <button class="preset-chip" id="preG4" onclick="applyPreset(2500,8,'replace',false,false,null,null)" data-i18n-hint="hintPreG4" data-hint="">Gen4</button>
             <button class="preset-chip" id="preG3" onclick="applyPreset(1500,8,'replace',false,false,null,null)" data-i18n-hint="hintPreG3" data-hint="">Gen3</button>
             <button class="preset-chip" id="preSata" onclick="applyPreset(250,4,'replace',false,false,null,null)" data-i18n-hint="hintPreSata" data-hint="">SATA</button>
-            <button class="preset-chip" id="preOS" onclick="applyPreset(1000,4,'hybrid',true,false,'C:\\',true)" data-i18n-hint="hintPreOS" data-hint="">OS C:</button>
-            <button class="preset-chip" id="preFull" onclick="applyPreset(1000,0,'move',true,true,'C:\\',false)" data-i18n-hint="hintPreFull" data-hint="">Full C:</button>
+            <button class="preset-chip" id="preOS" onclick="applyPreset(1000,4,'safe',true,false,'C:\\',true)" data-i18n-hint="hintPreOS" data-hint="">OS C:</button>
+            <button class="preset-chip" id="preFull" onclick="applyPreset(1000,0,'move',true,true,'C:\\',true)" data-i18n-hint="hintPreFull" data-hint="">Full C:</button>
           </div>
           <div id="customProfBar" class="prof-bar adv-only" style="display:none;">
             <select id="customProfSelect" class="select" onchange="loadSelectedCustomProfile()"></select>
@@ -8481,6 +8884,7 @@ HTML_UI = r"""<!DOCTYPE html>
             <option value="move" data-i18n="optMove">v3 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše)</option>
             <option value="safe" data-i18n="optSafe">v4 System Safe (pro C:\ — jen Move + přísné ochrany)</option>
           </select>
+<div class="method-choices"><button class="btn" type="button" data-method-choice="replace" onclick="chooseMethod('replace')" aria-pressed="false">v1</button><button class="btn" type="button" data-method-choice="hybrid" onclick="chooseMethod('hybrid')" aria-pressed="false">v2</button><button class="btn" type="button" data-method-choice="move" onclick="chooseMethod('move')" aria-pressed="false">v3</button><button class="btn" type="button" data-method-choice="safe" onclick="chooseMethod('safe')" aria-pressed="false">v4</button></div><div id="methodNotice"></div>
         </div>
 
         <div class="num-grid">
@@ -8502,18 +8906,18 @@ HTML_UI = r"""<!DOCTYPE html>
           </div>
         </div>
 
-        <div class="ez-only ez-summary-box">
-          <div class="ez-summary-title" data-i18n="ezSafeTitle">Bezpečné automatické nastavení</div>
-          <div id="ezSafeDesc" data-i18n="ezSafeDesc">Klikni na kartu disku nahoře — EZ režim sám zvolí vhodný profil. Nastavení v Pro režimu zůstává beze změny.</div>
-          <div class="ez-summary-list">
-            <span class="ez-pill">SHA-256</span>
-            <span class="ez-pill">Anti-jitter</span>
-            <span class="ez-pill">OneDrive</span>
-            <span class="ez-pill" data-i18n="ezPillTherm">70 °C pojistka</span>
-            <span class="ez-pill">TBW 120 GiB</span>
-            <span class="ez-pill" data-i18n="ezPillBlk">Blok 16 MiB</span>
-          </div>
-        </div>
+        <div id="ezMethod" class="ez-only" aria-live="polite"></div>
+
+
+
+
+
+
+
+
+
+
+
 
         <div class="adv-only">
           <div class="sec-title"><span data-i18n="secWhat">Co a jak obnovovat</span></div>
@@ -8544,6 +8948,44 @@ HTML_UI = r"""<!DOCTYPE html>
         <div class="adv-only">
           <div class="sec-title"><span data-i18n="secFilters">Filtry a ochrana TBW</span></div>
           <div class="toggles">
+
+            <label class="toggle-row" data-i18n-hint="hintFallback">
+              <span class="toggle-text" data-i18n="togFallback"></span>
+              <span class="switch"><input id="chkFallback" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintExclude">
+              <span class="toggle-text" data-i18n="togExclude"></span>
+              <span class="switch"><input id="chkExclude" type="checkbox" onchange="selectAllGroups(this.checked);scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <details id="groupDetails">
+              <summary><span data-i18n="groupTitle"></span> <b id="groupCount"></b></summary>
+              <div class="toggles">              <label class="toggle-row"><span class="toggle-text" data-i18n="group_db"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="db" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label>
+              <label class="toggle-row"><span class="toggle-text" data-i18n="group_vhd"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="vhd" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label>
+              <label class="toggle-row"><span class="toggle-text" data-i18n="group_vm"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="vm" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label>
+              <label class="toggle-row"><span class="toggle-text" data-i18n="group_mail"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="mail" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label>
+              <label class="toggle-row"><span class="toggle-text" data-i18n="group_browser"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="browser" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label>
+              <label class="toggle-row"><span class="toggle-text" data-i18n="group_registry"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="registry" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label>
+              <label class="toggle-row"><span class="toggle-text" data-i18n="group_updates"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="updates" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label></div>
+              <p class="toggle-sub" data-i18n="groupNote"></p>
+            </details>
+            <label class="toggle-row" data-i18n-hint="hintSmart">
+              <span class="toggle-text" data-i18n="togSmart"></span>
+              <span class="switch"><input id="chkSmart" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
             <label class="toggle-row" data-i18n-hint="hintJitter" data-hint="">
               <div><div class="toggle-text" data-i18n="togJitter">Filtr falešných propadů (Anti-jitter)</div></div>
               <span class="switch"><input id="chkJitter" type="checkbox" checked onchange="scheduleSaveConfig()"><span class="slider"></span></span>
@@ -8717,6 +9159,7 @@ HTML_UI = r"""<!DOCTYPE html>
 
         <!-- TAB: CONSOLE -->
         <div id="tab-console" class="tab-body">
+          <div class="ez-only" id="ezStats"></div>
           <div class="console-toolbar">
             <div class="filter-pills">
               <button class="pill active" data-filter="all" onclick="setLogFilter('all')" data-i18n="logAll">Vše</button>
@@ -8815,7 +9258,7 @@ HTML_UI = r"""<!DOCTYPE html>
 #xtrend{margin-bottom:6px}
 #xnote{color:var(--accent)}
 </style>
-<dialog id="lab20" aria-label="SSD Lab"><div class="xline"><strong style="font-size:20px">SSD Lab</strong><span id="xstate" style="flex:1"></span><button class="btn" onclick="$('lab20').close()" aria-label="Close">✕</button></div><nav id="xnav"></nav><div id="xbody"></div><div id="xnote" role="status"></div><div id="xfoot" class="xline"></div></dialog>
+<dialog id="review6" style="max-height:85vh;overflow:auto;color:var(--text);background:var(--surface);margin:auto;width:min(640px,92vw);border:1px solid var(--border);padding:24px;border-radius:16px;line-height:1.75"></dialog><dialog id="lab20" aria-label="SSD Lab"><div class="xline"><strong style="font-size:20px">SSD Lab</strong><span id="xstate" style="flex:1"></span><button class="btn" onclick="$('lab20').close()" aria-label="Close">✕</button></div><nav id="xnav"></nav><div id="xbody"></div><div id="xnote" role="status"></div><div id="xfoot" class="xline"></div></dialog>
 <!-- Confirm Modal -->
 <div id="modalBg" class="modal-backdrop">
   <div class="modal">
@@ -8835,7 +9278,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <script>
 const I18N = {
   cs: {
-    brandSub: "SSD Lab · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
+    brandSub: "Auditováno GPT-6.3 Astra",
     checkingRights: "Kontroluji práva...",
     admin: "Správce",
     stdUser: "Standardní uživatel",
@@ -8868,8 +9311,26 @@ const I18N = {
     hintPreG4: "Gen4 / HMB datové SSD (např. Lexar NM790, KC3000): práh 2500 MB/s, min. 8 MiB, metoda v1.",
     hintPreG3: "Gen3 NVMe SSD: práh 1500 MB/s, min. 8 MiB, metoda v1.",
     hintPreSata: "SATA SSD (2.5\" / M.2 SATA): práh 250 MB/s, min. 4 MiB, metoda v1.",
-    hintPreOS: "Chytrá obnova systémového C:\\ vč. Windows/WinSxS (práh 1000 MB/s, hybridní engine, šetří TBW).",
-    hintPreFull: "Full C: (styl DiskFresh): přesune vše přes NTFS Move bez měření a SHA-256, ale nepřepisuje volné místo.",
+    resetLabel: "Výchozí",
+    togSmart: "Povinná kontrola SMART",
+    togExclude: "Všechny systémové výluky",
+    togFallback: "v2 · Při chybě přejít na Move",
+    hintSmart: "Blokuje obnovu při varování SMART nebo chybějících údajích o zdraví a teplotě.",
+    hintExclude: "Vynechá vybrané databáze, virtuální disky, poštu, registry, aktualizace a profily prohlížečů.",
+    hintFallback: "Povolí náhradní Move při vybraných chybách přepisu v2. Systémové soubory v2 přesouvá přímo.",
+    group_db: "Databáze a jejich žurnály",
+    group_vhd: "Virtuální disky VHD / VHDX",
+    group_vm: "Virtuální stroje a snímky",
+    group_mail: "Outlook PST / OST",
+    group_browser: "Profily prohlížečů",
+    group_registry: "Registr a transakční logy",
+    group_updates: "Mezipaměť Windows Update",
+    groupTitle: "Vybrat skupiny výluk",
+    groupNote: "Filtr podle názvu a cesty zahrne i zavřené soubory. Registr zahrnuje také *.log, *.log1 a *.log2. Vlastní masky přidej v SSD Lab.",
+    hintPreOS: "Profil OS C: zapne v4 System Safe s povinnými ochranami.",
+    hintPreFull: "Plošná obnova v3 bez měření, se zapnutým ověřením SHA-256.",
+    hintVerifySha: "Ověří obsah před a po Move. Přepis v1 vždy kontroluje SHA-256.",
+
     btnDelProfTitle: "Smazat vybraný vlastní profil",
     customProfOpt: "Vlastní profily...",
     secMethod: "Metoda obnovy",
@@ -8893,7 +9354,7 @@ const I18N = {
     togFull: "Full Refresh (bez měření rychlosti)",
     hintFull: "Přeskočí měření rychlosti a obnoví všechny nalezené soubory. Nepřepisuje volné místo ani neničí TRIM.",
     togVerifySha: "Ověřovat SHA-256 i u NTFS Move",
-    hintVerifySha: "Ověří SHA-256 před a po NTFS Move a změří rychlost po přesunu pro zelené body v grafu. Profil Full C: ji vypíná kvůli rychlosti.",
+
     togAvgOnly: "Jen průměr (avg), ignorovat P5",
     hintAvgOnly: "Hlídat jen průměrnou rychlost (avg < práh) a ignorovat propady jednotlivých P5 bloků. Vhodné, když nechceš přepisovat rychlé soubory kvůli jednomu pomalému bloku.",
     togAutoTrim: "Auto-TRIM po dokončení Refresh",
@@ -9150,11 +9611,12 @@ const I18N = {
           <li>Přepni na <strong>Refresh</strong> a nech zapnutou volbu <strong>Jen ze Scanu</strong> — program obnoví jen vybrané soubory bez opakovaného skenu disku.</li>
           <li>Před <strong>Refresh</strong> zavři herní launchery, prohlížeče a aplikace zapisující na disk. Zámek fyzického disku navíc hlídá, aby neběžely dvě instance nad stejným SSD (např. <code>C:\\</code> a <code>D:\\</code> na <code>Disk 0</code>).</li>
 <li>v9.19 · Heatmapa (512 oblastí NTFS + soubory a vývoj) je v záložce <strong>Heatmapa</strong> hned vedle Grafu měření. SSD Lab v horní liště obsahuje nastavení, historii/SMART, plánovač, obnovu a nápovědu. <strong>v4 System Safe</strong> je přímo v seznamu metod; spolu s experimentálním výběrem bloků vyžaduje nový Scan. Před obnovou zálohuj data.</li>
+<li>Volba v1–v3 načte upravitelné přepínače. v4 uzamkne ochrany včetně SMART a výluk, vypne Full Refresh, Auto-TRIM a ignorování historie. Výchozí vrátí nastavení do režimu Scan a vypne plánování.</li>
           <li>Pro herní/datové disky nech <strong>v1 Bezpečný přepis</strong>, pro běžný systémový <code>C:\\</code> zvol <strong>v2 Systémový hybrid</strong>, pro přímý přesun <strong>v3 Čistý NTFS Move</strong> a pro maximální ochranu OS <strong>v4 System Safe</strong>. Po dokončení použij <strong>TRIM (defrag /L)</strong> nebo přepínač <strong>Auto-TRIM</strong>.</li>
         </ul>
       </div>
       <div class="help-card">
-        <h3>Novinky v9.6–v9.19.2 WebView</h3>
+        <h3>Novinky v9.6–v9.19.6 WebView</h3>
         <ul>
           <li><strong>v9.19.2</strong> Metody obnovy přečíslovány intuitivně na <code>v1–v4</code> a režim <strong>System Safe</strong> přesunut z <em>SSD Lab</em> přímo do seznamu metod jako <strong>v4 System Safe</strong>.</li>
       <li><strong>v9.19.1</strong> Režim <em>Jen diagnostika</em> nyní rovnou zamyká a zašedí tlačítka <code>Refresh</code>, <code>TRIM</code>, <code>Auto-TRIM</code> i <code>+ TMP / + BAK</code>. Popisky rozhraní přejmenovány z <code>DRY-RUN</code> / <code>APPLY</code> na <code>Scan</code> / <code>Refresh</code>.</li>
@@ -9176,7 +9638,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v9.19.2</h3>
+        <h3>Co na živém C:\\ nepřesune ani v9.19.6</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -9185,7 +9647,7 @@ const I18N = {
       </div>`,
   },
   en: {
-    brandSub: "SSD Lab · ReplaceFileW & NTFS Defrag API · 4Kn / 512e",
+    brandSub: "Auditováno GPT-6.3 Astra",
     checkingRights: "Checking rights...",
     admin: "Administrator",
     stdUser: "Standard user",
@@ -9218,8 +9680,26 @@ const I18N = {
     hintPreG4: "Gen4 / HMB data SSD (e.g. Lexar NM790, KC3000): 2500 MB/s threshold, min 8 MiB, v1 Safe Replace.",
     hintPreG3: "Gen3 NVMe SSD: 1500 MB/s threshold, min 8 MiB, v1 Safe Replace.",
     hintPreSata: "SATA SSD (2.5\" / M.2 SATA): 250 MB/s threshold, min 4 MiB, v1 Safe Replace.",
-    hintPreOS: "Smart refresh for system C:\\ incl. Windows/WinSxS (1000 MB/s threshold, hybrid engine, saves TBW).",
-    hintPreFull: "Full C: (DiskFresh style): moves everything via NTFS Move without benchmark or SHA-256, without touching free space.",
+    resetLabel: "Defaults",
+    togSmart: "Require SMART checks",
+    togExclude: "System exclusions",
+    togFallback: "v2 · Fall back to Move",
+    hintSmart: "Blocks refresh on SMART warnings or missing health and temperature readings.",
+    hintExclude: "Skips selected databases, VM disks, mail, registry, update and browser files.",
+    hintFallback: "Allows Move on selected v2 Replace errors. System files use Move directly.",
+    group_db: "Databases and journals",
+    group_vhd: "VHD / VHDX disks",
+    group_vm: "Virtual machines and snapshots",
+    group_mail: "Outlook PST / OST",
+    group_browser: "Browser profiles",
+    group_registry: "Registry and transaction logs",
+    group_updates: "Windows Update cache",
+    groupTitle: "Select exclusion groups",
+    groupNote: "Name and path filters include closed files. Registry also covers *.log, *.log1 and *.log2. Add custom patterns in SSD Lab.",
+    hintPreOS: "OS C: uses v4 System Safe with mandatory safeguards.",
+    hintPreFull: "Full v3 refresh with SHA-256 verification and no benchmark.",
+    hintVerifySha: "Checks content before and after Move. Replace always verifies SHA-256.",
+
     btnDelProfTitle: "Delete selected custom profile",
     customProfOpt: "Custom profiles...",
     secMethod: "Refresh method",
@@ -9243,7 +9723,7 @@ const I18N = {
     togFull: "Full Refresh (skip speed test)",
     hintFull: "Skips benchmarking and refreshes all matching files without rewriting free space or breaking TRIM.",
     togVerifySha: "Verify SHA-256 on NTFS Move",
-    hintVerifySha: "Checks SHA-256 before and after NTFS Move and measures post-move speed for green dots. Full C: disables this for speed.",
+
     togAvgOnly: "Average only (avg), ignore P5",
     hintAvgOnly: "Checks only avg < threshold and ignores single P5 block dips. Useful to avoid rewriting fast files for one slow block.",
     togAutoTrim: "Auto-TRIM after Refresh completes",
@@ -9500,11 +9980,12 @@ const I18N = {
           <li>Switch to <strong>Refresh</strong> and keep <strong>From Scan</strong> enabled — only selected cold files will be refreshed without re-scanning the drive.</li>
           <li>Close game launchers, browsers, and disk-heavy apps before <strong>Refresh</strong>. The physical-disk lock also blocks running two instances on the same SSD (e.g. <code>C:\\</code> and <code>D:\\</code> on <code>Disk 0</code>).</li>
 <li>v9.19 · The 512-region NTFS heatmap (plus files &amp; trends) lives in the <strong>Heatmap</strong> tab right next to Measurement Graph. Open SSD Lab in the header for settings, history/SMART, schedules, recovery and help. <strong>v4 System Safe</strong> is now directly in the Method dropdown; together with experimental block selection it requires a new Scan. Back up your files before Refresh.</li>
+<li>v1–v3 load editable switches. v4 locks safeguards including SMART and exclusions and disables Full Refresh, Auto-TRIM and bypassing history. Defaults resets settings to Scan and disables scheduling.</li>
           <li>Use <strong>v1 Safe Replace</strong> for game/data drives, <strong>v2 System Hybrid</strong> for general <code>C:\\</code>, <strong>v3 Pure NTFS Move</strong> for direct cluster move, or <strong>v4 System Safe</strong> for strict OS protection. Run <strong>TRIM (defrag /L)</strong> (or enable <strong>Auto-TRIM</strong>) afterwards.</li>
         </ul>
       </div>
       <div class="help-card">
-        <h3>New in v9.6–v9.19.2 WebView</h3>
+        <h3>New in v9.6–v9.19.6 WebView</h3>
         <ul>
           <li><strong>v9.19.2</strong> Refresh methods renumbered intuitively to <code>v1–v4</code> and <strong>System Safe</strong> moved from <em>SSD Lab</em> into the Method dropdown as <strong>v4 System Safe</strong>.</li>
       <li><strong>v9.19.1</strong> <em>Diagnostics only</em> mode now visibly disables <code>Refresh</code>, <code>TRIM</code>, <code>Auto-TRIM</code>, and <code>+ TMP / + BAK</code>. UI labels renamed from <code>DRY-RUN</code> / <code>APPLY</code> to <code>Scan</code> / <code>Refresh</code>.</li>
@@ -9526,7 +10007,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v9.19.2 cannot move on live C:\\</h3>
+        <h3>What even v9.19.6 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -9637,10 +10118,89 @@ function renderHelp() {
   if (el) el.innerHTML = t("helpHtml");
 }
 
+function updateEzDrives() {
+  const box=$('ezDrive');
+  const drives=(state.lastDrives || []).map(d=>d.drive).filter(Boolean);
+  if (box.dataset.keys!==JSON.stringify(drives)) {
+    box.dataset.keys=JSON.stringify(drives);
+    box.replaceChildren(new Option('—',''),...drives.map(path=>new Option(path,path)));
+  }
+  box.value=drives.find(path=>normDriveVal(path)===normDriveVal($('targetInput').value)) || '';
+  box.disabled=!!state.running;
+}
+function ezQueueMatches(target) {
+  const normalize=p=>normDriveVal(p).replace(/\\+$/,'');
+  return !!state.dryQueue?.count && normalize(state.dryQueue.target)===normalize(target);
+}
+function scheduleEzVolume() {
+  if(state.uiMode!=='ez')return;
+  clearTimeout(state.ezTimer);
+  const target=$('targetInput').value.trim();
+  updateEzDrives();
+  state.ezVolume=null;
+  updateEzSummary();
+  state.ezTimer=setTimeout(async()=>{
+    try {
+      const result=await window.pywebview.api.ez_volume(target);
+      if (target===$('targetInput').value.trim()) {
+        state.ezVolume={...result,target};
+        updateEzSummary();
+      }
+    } catch(e) {showToast(String(e),'err')}
+  },220);
+}
+function updateEzSummary() {
+  if(state.uiMode!=='ez')return;
+  const st=state.lastStats || {};
+  $('ezStats').textContent=[
+    [lx('Zkontrolováno','Scanned'),st.scanned_files],
+    [lx('Pomalé','Slow'),st.cold_files],
+    [lx('Obnoveno','Refreshed'),st.refreshed_files],
+    [lx('Chyby','Errors'),st.errors]
+  ].map(([label,count])=>label+' '+(count||0).toLocaleString(numLoc())).join('   ·   ');
+  const volume=state.ezVolume;
+  if (!volume || volume.error) {
+    $('ezMethod').textContent=volume?.error || lx('Ověřuji cíl…','Checking target…');
+    return;
+  }
+  const cfg=collectConfig();
+  labPolicy(cfg);
+  const names={safe:'v4 System Safe',move:'v3 NTFS Move',hybrid:'v2 Hybrid',replace:'v1 Replace'};
+  $('ezMethod').textContent=[
+    volume.system?lx('Systémový svazek','System volume'):lx('Datový svazek','Data volume'),
+    names[cfg.method],xo.selective?'Selective':'',
+    cfg.use_dry_queue?lx('Ze Scanu','Scan queue'):'',
+    xo.diagnostic?lx('Jen diagnostika','Diagnostics only'):''
+  ].filter(Boolean).join(' · ');
+}
+function ezThreshold(drive,system) {
+  if(system)return 1000;
+  if(['SATA','ATA','USB'].includes(drive?.bus_type))return 250;
+  const gen=drive?.pcie_cur_gen>=3 ? drive.pcie_cur_gen : drive?.pcie_max_gen;
+  return gen>=5?3500:gen===4?2500:1500;
+}
+
 function applyUiMode(mode, notifyBackend = false) {
   const m = mode === "ez" ? "ez" : "advanced";
+  if (state.proTab && m==='ez' && state.uiMode==='ez') return;
   state.uiMode = m;
   document.body.classList.toggle("ui-ez", m === "ez");
+  if (m==='ez') {
+    state.proTab=document.querySelector('.tab-btn.active')?.dataset.tab || 'graph';
+    state.proFilter=state.logFilter;
+    state.proScroll=$('chkAutoScroll').checked;
+    $('chkAutoScroll').checked=true;
+    switchTab('console');
+    setLogFilter('all');
+    updateEzDrives();
+    updateEzSummary();
+    scheduleEzVolume();
+  } else if (state.proTab) {
+    $('chkAutoScroll').checked=state.proScroll;
+    switchTab(state.proTab);
+    setLogFilter(state.proFilter || 'all');
+    state.proTab=null;
+  }
   if ($("modeEz")) $("modeEz").classList.toggle("active", m === "ez");
   if ($("modeAdv")) $("modeAdv").classList.toggle("active", m === "advanced");
   if (notifyBackend && window.pywebview?.api?.set_ui_mode) {
@@ -9791,9 +10351,10 @@ function toggleTheme() {
 }
 
 function updateStartButton() {
+  updateEzSummary();
   if (!state.applyMode) {
     $("btnStart").textContent = t("btnStartDry");
-  } else if (state.useDryQueue && (state.dryQueue?.count || 0) > 0) {
+  } else if (state.uiMode==="ez" ? ezQueueMatches($("targetInput").value.trim()) : state.useDryQueue && (state.dryQueue?.count || 0) > 0) {
     $("btnStart").textContent = t("btnStartQueue");
   } else {
     $("btnStart").textContent = t("btnStartApply");
@@ -10099,12 +10660,13 @@ function applyPreset(thresh, minMb, method, incSys, full, target, verifySha) {
   if (target) $("targetInput").value = target;
   $("thresholdInput").value = String(thresh);
   $("minSizeInput").value = String(minMb);
-  $("methodSelect").value = method;
+  chooseMethod(method);
   $("chkSystem").checked = incSys;
   $("chkFull").checked = full;
   if (verifySha !== null && verifySha !== undefined) {
     $("chkVerifySha").checked = verifySha;
   }
+  syncMethodLocks();
   updateP5();
   highlightActiveDrive();
   scheduleSaveConfig();
@@ -10125,11 +10687,15 @@ function setControlsDisabled(disabled) {
   document.querySelectorAll("#queueBody input[type=checkbox]").forEach(cb => { cb.disabled = disabled; });
   $("btnStop").disabled = !disabled;
   $("btnPause").disabled = !disabled;
+  $("ezDrive").disabled=disabled;
+  $("resetDefaults").disabled=disabled;
   if (!disabled) applyDiagnosticLock();
+  syncMethodLocks();
 }
 
 function renderDrives(drives) {
   state.lastDrives = drives || [];
+  if (state.uiMode==='ez') updateEzDrives();
   const strip = $("drivesStrip");
   if (!drives || !drives.length) {
     strip.innerHTML = `<div style="padding:10px 14px;color:var(--text-dim);font-size:12px;">${escapeHtml(state.lang === "en" ? "No local fixed drives detected." : "Žádné lokální pevné disky nebyly nalezeny.")}</div>`;
@@ -10317,6 +10883,7 @@ function normDriveVal(v) {
 }
 
 function highlightActiveDrive() {
+  scheduleEzVolume();
   const activeVal = normDriveVal($("targetInput").value);
   document.querySelectorAll(".drive-card").forEach(card => {
     const d = (card.getAttribute("data-drive") || "").toUpperCase();
@@ -10328,32 +10895,6 @@ function selectDrive(drive) {
   if (state.running) return;
   $("targetInput").value = drive;
   highlightActiveDrive();
-  if (state.uiMode === "ez") {
-    const d = (state.lastDrives || []).find(x => String(x.drive || "").toUpperCase() === String(drive || "").toUpperCase());
-    if (d) {
-      if (d.media_type === "HDD") {
-        showToast(t("toastEzHdd", { d: d.drive }), "err");
-      } else {
-        let prof = "Gen3";
-        let thr = 1500;
-        if (d.is_system) {
-          prof = "OS " + d.drive; thr = 1000;
-        } else if (d.bus_type === "NVMe" || d.bus_type === "NVMe-oF") {
-          const gen = (d.pcie_cur_gen && d.pcie_cur_gen >= 3) ? d.pcie_cur_gen : (d.pcie_max_gen || d.pcie_cur_gen || 0);
-          if (gen >= 5) { prof = "Gen5"; thr = 3500; }
-          else if (gen === 4) { prof = "Gen4"; thr = 2500; }
-          else { prof = "Gen3"; thr = 1500; }
-        } else if (d.bus_type === "SATA" || d.bus_type === "ATA" || d.bus_type === "USB") {
-          prof = "SATA"; thr = 250;
-        } else {
-          prof = "Auto"; thr = 1500;
-        }
-        $("thresholdInput").value = String(thr);
-        updateP5();
-        showToast(t("toastEzAutoProf", { d: d.drive, p: prof, s: thr }), "ok");
-      }
-    }
-  }
   scheduleSaveConfig();
 }
 
@@ -10450,7 +10991,9 @@ function applySavedConfig(cfg) {
   if (!cfg || typeof cfg !== "object") return;
   if (cfg.target) $("targetInput").value = cfg.target;
   if (cfg.method && ["replace", "hybrid", "move", "safe"].includes(cfg.method)) $("methodSelect").value = cfg.method;
-  if (typeof labLabel === "function") labLabel();
+  const preset = methodDefaults[$("methodSelect").value];
+  cfg = {...preset,...cfg};
+  selectAllGroups(cfg.system_exclusions,cfg.excluded_groups);
   if (cfg.threshold !== undefined) $("thresholdInput").value = String(cfg.threshold);
   if (cfg.min_size_mb !== undefined) $("minSizeInput").value = String(cfg.min_size_mb);
   if (cfg.max_write_gb !== undefined) $("maxWriteInput").value = String(cfg.max_write_gb);
@@ -10465,7 +11008,8 @@ function applySavedConfig(cfg) {
   if (cfg.auto_trim !== undefined) $("chkAutoTrim").checked = !!cfg.auto_trim;
   if (cfg.thermal_guard !== undefined) $("chkThermal").checked = !!cfg.thermal_guard;
   if (cfg.thermal_max_c !== undefined) $("thermalMaxInput").value = String(cfg.thermal_max_c);
-  syncThermalRowState();
+  for(const [id,key] of Object.entries(methodSwitches)) $(id).checked=!!cfg[key];
+  labLabel();
   if (cfg.queue_order && $("queueSortSelect")) $("queueSortSelect").value = cfg.queue_order;
   updateP5();
   highlightActiveDrive();
@@ -10548,6 +11092,8 @@ function collectConfig(forSave = false) {
     use_dry_queue: !!(state.applyMode && state.useDryQueue && (state.dryQueue?.count || 0) > 0),
     queue_order: $("queueSortSelect")?.value || "avg_asc",
     method: $("methodSelect").value,
+    smart_guard:$("chkSmart").checked, system_exclusions:$("chkExclude").checked, hybrid_fallback:$("chkFallback").checked,
+    excluded_groups:exclusionInputs().filter(el=>el.checked).map(el=>el.dataset.exclusion),
     threshold: $("thresholdInput").value,
     min_size_mb: $("minSizeInput").value,
     max_write_gb: $("maxWriteInput").value,
@@ -10564,13 +11110,20 @@ function collectConfig(forSave = false) {
     thermal_max_c: $("thermalMaxInput").value,
   };
   if (!forSave && state.uiMode === "ez") {
-    const effTarget = (base.use_dry_queue && state.dryQueue?.target) ? state.dryQueue.target : base.target;
-    const isOs = (state.lastDrives || []).some(d => d.is_system && normDriveVal(effTarget).startsWith(String(d.drive || "").toUpperCase()));
-    const qMethod = (base.use_dry_queue && state.dryQueue?.method) ? (state.dryQueue.safe ? "safe" : state.dryQueue.method) : null;
+    base.use_dry_queue = base.apply && ezQueueMatches(base.target);
+    const volume=state.ezVolume;
+    const isOs=!!volume?.system;
+    const drive=(state.lastDrives||[]).find(d=>normDriveVal(d.drive)===normDriveVal(volume?.root));
+    const qMethod=base.use_dry_queue ? (state.dryQueue.safe?'safe':state.dryQueue.method) : null;
+
+
     return {
       ...base,
       ez_defaults: true,
-      method: qMethod || (isOs ? "hybrid" : "replace"),
+      ez_guid:volume?.guid,
+      threshold:ezThreshold(drive,isOs),
+      smart_guard:isOs || qMethod==='safe' || !!xo.selective,
+      method: isOs || qMethod==="safe" ? "safe" : (qMethod || "replace"),
       min_size_mb: isOs ? "4" : "8",
       max_write_gb: "120",
       block_mb: "16",
@@ -10591,6 +11144,17 @@ function collectConfig(forSave = false) {
 
 async function onStartClick() {
   if (state.running) return;
+  if (state.uiMode==='ez') {
+    const volume=state.ezVolume;
+    if (!volume || volume.error || volume.target!==$('targetInput').value.trim()) {
+      showToast(volume?.error || lx('Počkej na ověření cíle.','Wait for the target check.'),'err');
+      return;
+    }
+    if (state.applyMode && state.dryQueue?.count && !ezQueueMatches(volume.target)) {
+      showToast(lx('Fronta patří jinému cíli. Spusť Scan.','Queue target differs. Run Scan.'),'err');
+      return;
+    }
+  }
   const cfg = collectConfig();
   if (cfg.apply && xo.diagnostic) {showToast(lx('Jen diagnostika','Diagnostics only'),'err');return;} labPolicy(cfg);
   if (cfg.apply) {
@@ -10673,6 +11237,7 @@ async function onStartClick() {
     return;
   }
   state.running = true;
+  if (state.uiMode==='ez') rebuildConsole();
   state.paused = false;
   clearTimeout(state.saveCfgTimer);
   state.zoom = null;
@@ -10740,7 +11305,7 @@ function setLogFilter(f) {
 }
 
 function logMatchesFilter(lvl) {
-  if (state.logFilter === "all") return true;
+  if (state.uiMode==="ez" || state.logFilter === "all") return true;
   if (state.logFilter === "ok") return lvl === "ok" || lvl === "move";
   if (state.logFilter === "warn") return lvl === "warn" || lvl === "cold";
   if (state.logFilter === "err") return lvl === "err";
@@ -10803,6 +11368,7 @@ async function copyConsole() {
 function updateStatsUI(st) {
   if (!st) return;
   state.lastStats = st;
+  if(state.uiMode==='ez')updateEzSummary();
   const gib = b => (b / (1024 ** 3)).toFixed(2) + " GiB";
   const loc = numLoc();
   $("kpiScanned").textContent = st.scanned_files.toLocaleString(loc);
@@ -11146,7 +11712,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.19.2 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.19.6 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -11470,6 +12036,7 @@ async function pollLoop() {
         if ($("tab-graph").classList.contains("active")) drawGraph();
       }
 
+      if(state.running && !data.running)showReview();
       if (state.running !== data.running) {
         state.running = data.running;
         state.paused = data.paused;
@@ -11522,7 +12089,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "9.19.2 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "9.19.6 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
@@ -11549,7 +12116,7 @@ async function initApp() {
     const el = $(id);
     if (el) el.addEventListener("change", scheduleSaveConfig);
   });
-  $("methodSelect")?.addEventListener("change", labLabel);
+  $("methodSelect").addEventListener("change", () => chooseMethod($("methodSelect").value));
   document.querySelectorAll('input[name="xAxis"]').forEach(r => r.addEventListener("change", resetGraphZoom));
   updateP5();
   drawGraph();
@@ -11559,6 +12126,154 @@ async function initApp() {
 }
 
 let xo={},xr='',xc=-1,xq='',xt=0,xgen=0,hmGen=0;
+const methodSwitches = {
+  chkSystem: 'include_system', chkFull: 'full_refresh', chkVerifySha: 'verify_move_sha',
+  chkAvgOnly: 'avg_only', chkAutoTrim: 'auto_trim', chkJitter: 'anti_jitter',
+  chkThermal: 'thermal_guard', chkOneDrive: 'skip_onedrive', chkIgnoreLog: 'ignore_log',
+  chkSmart: 'smart_guard', chkExclude: 'system_exclusions', chkFallback: 'hybrid_fallback'
+};
+const methodDefaults = {
+  "replace": {
+    "include_system": false,
+    "full_refresh": false,
+    "verify_move_sha": false,
+    "avg_only": false,
+    "auto_trim": false,
+    "anti_jitter": true,
+    "thermal_guard": true,
+    "skip_onedrive": true,
+    "ignore_log": false,
+    "smart_guard": false,
+    "system_exclusions": false,
+    "hybrid_fallback": false
+  },
+  "hybrid": {
+    "include_system": true,
+    "full_refresh": false,
+    "verify_move_sha": true,
+    "avg_only": false,
+    "auto_trim": false,
+    "anti_jitter": true,
+    "thermal_guard": true,
+    "skip_onedrive": true,
+    "ignore_log": false,
+    "smart_guard": false,
+    "system_exclusions": false,
+    "hybrid_fallback": true
+  },
+  "move": {
+    "include_system": true,
+    "full_refresh": false,
+    "verify_move_sha": true,
+    "avg_only": false,
+    "auto_trim": false,
+    "anti_jitter": true,
+    "thermal_guard": true,
+    "skip_onedrive": true,
+    "ignore_log": false,
+    "smart_guard": false,
+    "system_exclusions": false,
+    "hybrid_fallback": false
+  },
+  "safe": {
+    "include_system": true,
+    "full_refresh": false,
+    "verify_move_sha": true,
+    "avg_only": false,
+    "auto_trim": false,
+    "anti_jitter": true,
+    "thermal_guard": true,
+    "skip_onedrive": true,
+    "ignore_log": false,
+    "smart_guard": true,
+    "system_exclusions": true,
+    "hybrid_fallback": false
+  }
+};
+
+function exclusionInputs() {
+  return [...document.querySelectorAll('[data-exclusion]')];
+}
+function syncGroupCount() {
+  const inputs = exclusionInputs();
+  const count = inputs.filter(input=>input.checked).length;
+  $('chkExclude').checked = count === inputs.length;
+  $('chkExclude').indeterminate = count > 0 && count < inputs.length;
+  $('groupCount').textContent = count + ' / ' + inputs.length;
+}
+function selectAllGroups(all, selected=[]) {
+  for (const input of exclusionInputs()) {
+    input.checked = all || (Array.isArray(selected) && selected.includes(input.dataset.exclusion));
+  }
+  syncGroupCount();
+}
+function syncMethodLocks() {
+  const method = $('methodSelect').value;
+  const safe = method === 'safe';
+  const selective = !!xo.selective;
+  const forced = safe ? methodDefaults.safe : selective ?
+    {verify_move_sha:true,anti_jitter:true,thermal_guard:true,smart_guard:true,
+     skip_onedrive:true,full_refresh:false,auto_trim:!!xo.auto,hybrid_fallback:false} : {};
+  for (const [id,key] of Object.entries(methodSwitches)) {
+    const input = $(id);
+    const fixed = Object.hasOwn(forced,key);
+    if (fixed) input.checked = forced[key];
+    input.disabled = state.running || fixed || (id==='chkAutoTrim' && xo.diagnostic)
+      || (id==='chkFallback' && method!=='hybrid');
+    if (id==='chkFallback' && method!=='hybrid') input.checked=false;
+  }
+  for (const input of exclusionInputs()) {
+    input.disabled = safe || state.running;
+    if (safe) input.checked=true;
+  }
+  syncGroupCount();
+  if (safe) $('thermalMaxInput').value = '70';
+  $('thermalMaxInput').disabled = state.running || safe;
+  $('chkUseDryQueue').disabled = state.running || safe || selective;
+  if ((safe || selective) && state.dryQueue?.count) {
+    state.useDryQueue = true;
+    renderDryQueue(state.dryQueue);
+  }
+  for(const button of document.querySelectorAll('[data-method-choice]')) {
+    button.setAttribute('aria-pressed',String(button.dataset.methodChoice===method));
+    button.disabled=state.running;
+  }
+  $('methodNotice').textContent = safe
+    ? lx('v4 · Pevné ochrany, 70 °C. Refresh vyžaduje dokončený Scan v4.','v4 · Fixed safeguards, 70 °C. Refresh requires a completed v4 Scan.')
+    : selective ? lx('SSD Lab · Výběr bloků vynucuje Move a ochrany.','SSD Lab · Selective forces Move and safeguards.')
+    : lx('Vlastní volby platí do další volby metody.','Custom settings apply until you select a method again.');
+  syncThermalRowState();
+  updateP5();
+}
+function chooseMethod(method) {
+  if (state.running) return;
+  $('methodSelect').value = method;
+  for (const [id,key] of Object.entries(methodSwitches)) $(id).checked = methodDefaults[method][key];
+  selectAllGroups(methodDefaults[method].system_exclusions);
+  $('customProfSelect').value='';
+  labLabel();
+  scheduleSaveConfig();
+}
+async function resetDefaults() {
+  if (state.running) return;
+  const title=lx('Výchozí nastavení','Reset defaults');
+  const message=lx('Vrátit nastavení obnovy a SSD Lab na výchozí hodnoty? Aktivní plán se vypne. Profily, historie, fronta a režim Jen diagnostika zůstanou zachovány.',
+    'Reset refresh and SSD Lab settings and disable the active schedule? Profiles, history, queue and diagnostics mode are retained.');
+  if (!await openModal(title,message,lx('Obnovit','Reset'),false) || state.running) return;
+  clearTimeout(state.saveCfgTimer);
+  try {
+    const result=await window.pywebview.api.reset_defaults();
+    if (!result.ok) throw Error(result.error);
+    xo=result.options;
+    applyUiMode("advanced");
+    setMode(false);
+    $('customProfSelect').value='';
+    applySavedConfig(result.config);
+    showToast(title,'ok');
+  } catch(error) { showToast(String(error),'err'); }
+}
+
+
 function lx(c,e){return state.lang==='en'?e:c}
 function xe(v){return escapeHtml(String(v??'—'))}
 function xd(t){return t?new Date(t*1000).toLocaleString():'—'}
@@ -11608,9 +12323,10 @@ function labLabel(){
   btn.style.borderColor=xo.diagnostic?'rgba(251,191,36,0.5)':'';
  }
  applyDiagnosticLock();
+ syncMethodLocks();
 }
 async function labInit(){
- try{xo=await window.pywebview.api.lab_options();if(xo.safe&&$('methodSelect')&&$('methodSelect').value!=='safe'){$('methodSelect').value='safe';}labLabel();
+ try{xo=await window.pywebview.api.lab_options();labLabel();
  const tick=async()=>{try{const r=await window.pywebview.api.lab_tick(false);if(r.error)showToast(r.error,'err')}catch(e){showToast(String(e),'err')}};
  setInterval(tick,60000);
  const pending=await window.pywebview.api.lab_pending();
@@ -11621,7 +12337,7 @@ async function labInit(){
 function labPolicy(c){
  if(c.method==='safe'||xo.selective){
   const nextMethod=(c.method==='safe')?'safe':'move';
-  Object.assign(c,{method:nextMethod,anti_jitter:true,verify_move_sha:true,thermal_guard:true,skip_onedrive:true,full_refresh:false,auto_trim:!!xo.auto});
+  Object.assign(c,{method:nextMethod,anti_jitter:true,verify_move_sha:true,thermal_guard:true,skip_onedrive:true,full_refresh:false,auto_trim:nextMethod!=='safe' && !!xo.auto});
  }
 }
 async function labEstimate(c){
@@ -11630,12 +12346,112 @@ async function labEstimate(c){
  const r=await window.pywebview.api.lab_estimate();
  return s+'\n'+lx('Odhad zápisu','Estimated writes')+' ≈ '+(r.bytes/1073741824).toFixed(3)+' GiB · '+lx('čas','time')+' ≈ '+(r.seconds?Math.ceil(r.seconds/60)+' min':'—')
 }
+let mapKind='speed',mapSize=512,mapZoom=1;
+function mapHtml(cells) {
+ const modes={speed:['Minimum','Minimum','MB/s'],latency:['Latence','Latency','ms'],
+ age:['Stáří souboru','File age',lx('dní','days')],slow:['Pomalé bloky','Slow blocks','%'],
+ refresh:['Obnovené','Refreshed',''],errors:['Chyby čtení','Read errors',''],gain:['Změna AVG','AVG change','%']};
+ const menu=Object.entries(modes).map(([k,v])=>'<option value="'+k+'" '+(mapKind===k?'selected':'')+'>'+lx(v[0],v[1])+'</option>').join('');
+ const sizes=[512,2048,8192].map(n=>'<option '+(mapSize===n?'selected':'')+'>'+n+'</option>').join('');
+ const legend={speed:'<60% · <100% · ≥100%',latency:'≥20 · ≥5 · <5 ms',age:'≥365 · ≥90 · <90 d',slow:'≥50 · ≥10 · <10 %',gain:'<−5 · ±5 · >5 %',errors:lx('Chyba','Error'),refresh:lx('Obnoveno','Refreshed')};
+ const cols=Math.sqrt(mapSize*2);
+ const buttons=cells.map((c,i)=>{
+   let color='#8193a338';
+   if(c){
+     const [value,limit]=c;
+     const rating={speed:value<limit*.6?0:value<limit?1:2,latency:value>=20?0:value>=5?1:2,
+       age:value>=365?0:value>=90?1:2,slow:value>=50?0:value>=10?1:2,
+       gain:value< -5?0:value<=5?1:2,errors:0,refresh:2};
+     color=['#ef675c','#e6ac46','#22ae93'][rating[mapKind]];
+   }
+   return '<button title="#'+i+' · '+(c?c[0]+' '+modes[mapKind][2]:'—')+'" style="background:'+color+';height:'+Math.max(6,Math.round(430/cols*mapZoom))+'px;'+(i===xc?'outline:2px solid currentColor':'')+'" '+(c?'onclick="xfilter('+i+')"':'disabled')+'></button>';
+ }).join('');
+ return '<div class="xline"><select class="input" style="width:auto" onchange="mapKind=this.value;xfilter(-1)">'+menu+'</select><select class="input" style="width:auto" onchange="mapSize=Number(this.value);xfilter(-1)">'+sizes+'</select>'+xbtn('−','zoomMap(-1)')+Math.round(mapZoom*100)+'%'+xbtn('+','zoomMap(1)')+' · '+legend[mapKind]+' · '+lx('šedá bez dat','grey unknown')+'</div><div id="mapViewport" style="overflow:auto;max-height:42vh"><div id="xgrid" style="width:'+mapZoom*100+'%;grid-template-columns:repeat('+cols+',minmax(0,1fr));gap:2px">'+buttons+'</div></div>';
+}
+function zoomMap(delta){
+ mapZoom=Math.min(4,Math.max(1,mapZoom+delta*.5));
+ const grid=$('xgrid');
+ grid.style.width=mapZoom*100+'%';
+ for(const b of grid.children)b.style.height=Math.max(6,Math.round(430/Math.sqrt(mapSize*2)*mapZoom))+'px';
+ const bar=$('mapViewport').previousElementSibling;
+ for(const node of bar.childNodes)if(node.nodeType===3&&/^\d+%$/.test(node.textContent))node.textContent=mapZoom*100+'%';
+}
+function bindMap(){
+ $('mapViewport').addEventListener('wheel',e=>{
+   if(e.ctrlKey||e.shiftKey)return;
+   e.preventDefault();zoomMap(Math.sign(-e.deltaY));
+ },{passive:false});
+}
+function outcomeHtml(d){
+ const o=d.outcome;
+ if(!o)return '';
+ const size=n=>(n/2**30).toFixed(2)+' GiB';
+ const metrics=[['avg','AVG MB/s'],['p5','P5 MB/s'],['slow',lx('Pomalé bloky','Slow blocks')]];
+ const rows=metrics.filter(([k])=>o[k]).map(([k,name])=>[name,...o[k],o[k][0]?((o[k][1]/o[k][0]-1)*100).toFixed(1)+'%':'—']);
+ let html='<h3>'+lx('Přínos obnovy','Refresh results')+'</h3>';
+ if(rows.length)html+=xtable(['',lx('Před','Before'),lx('Po','After'),'Δ'],rows);
+ html+='<p>'+lx('Zrychlení','Faster')+' '+size(o.improved)+' · ±5 % '+size(o.flat)+' · '+lx('Zpomalení','Slower')+' '+size(o.slower)+'</p><p>'+lx('Zapsáno','Written')+' '+size(d.stats?.refreshed_bytes||0)+' · '+lx('Bez porovnání','Unpaired')+' '+o.unpaired+' · '+xe(d.before?.temp_c)+' → '+xe(d.after?.temp_c)+' °C</p>';
+ if(d.stop_low)html+='<b>'+lx('Zastaveno kvůli malému přínosu','Stopped for low gain')+'</b>';
+ if(d.checks?.length)html+=xtable([lx('Kontrola','Check'),lx('Cesta','Path'),'Refresh','MB/s'],d.checks.map(([p,t,status,avg,orig])=>[xd(t),xe(p),xn(orig),status===1?xn(avg):status?'⚠':'…']));
+ return html;
+}
+async function showReview(){
+ const r=await window.pywebview.api.review_result();
+ if(!r.mode||state.lastReview===r.id)return;
+ state.lastReview=r.id;
+ const box=$('review6');
+ let html='';
+ if(r.mode==='APPLY'){
+   html='<p>'+xe(r.data.status)+'</p>'+outcomeHtml(r.data);
+ }else{
+   const gib=n=>(n/2**30).toFixed(2)+' GiB';
+   html='<h3>'+lx('Výsledek Scanu','Scan results')+'</h3><p>'+lx('Přečteno','Read')+' '+gib(r.stats.scanned_bytes)+' · '+lx('Pomalé soubory','Slow files')+' '+r.count+'</p>';
+   if(r.stats.errors)html+=lx('Scan zaznamenal chyby. Zkontroluj protokol.','Scan encountered errors. Check the log.');
+   else if(r.warning)html+=lx('Varování SMART. Zálohuj data a zkontroluj disk.','SMART warning. Back up and check the drive.');
+   else if(!r.count||!r.recommended)html+=lx('Doporučení · ponechat data beze změny.','Recommendation · keep data unchanged.');
+   else html+=lx('Opakovaně výrazně pomalé','Confirmed severe slowdown')+' · '+r.recommended+' · '+lx('odhad zápisu','estimated writes')+' '+gib(r.budget);
+   if(!xo.diagnostic&&!r.warning&&r.count&&!r.stats.errors){
+     html+='<p>'+lx('Vyber soubory pro následné potvrzení Refresh.','Choose files before confirming Refresh.')+'</p>';
+     if(r.recommended)html+=xbtn(lx('Doporučené','Recommended'),"chooseReview('recommended',"+r.version+")",'btn btn-primary');
+     html+=' '+xbtn(lx('Všechny pomalé','All slow')+' · '+gib(r.total),"chooseReview('all',"+r.version+")");
+   }
+ }
+ box.innerHTML=html+' '+xbtn(lx('Zavřít','Close'),"$('review6').close()");
+ if(!box.open)box.showModal();
+}
+async function chooseReview(choice,version){
+ const r=await window.pywebview.api.review_result(choice,version);
+ $('review6').close();
+ if(!r.queue)return showToast(r.error||'Busy','err');
+ $('targetInput').value=r.queue.target;
+ syncDryQueue(r.queue,r.version);
+ state.useDryQueue=true;
+ highlightActiveDrive();
+ setMode(true);
+}
+function renderUpdates(b){
+ b.innerHTML='<h3>GitHub Releases</h3><p>'+lx('Kontrola vyžaduje GitHub CLI přihlášené k repozitáři. Stažený soubor se uloží vedle aplikace až po ověření podpisu vydání. Pro návrat spusť původní EXE.','Requires GitHub CLI signed in with repository access. The download is saved beside the app after release signature verification. Launch the original EXE to roll back.')+'</p>'+xbtn(lx('Zkontrolovat verzi','Check version'),'checkRelease()')+'<div id="releaseResult"></div>';
+}
+async function checkRelease(tag=''){
+ const box=$('releaseResult');
+ box.textContent='…';
+ try{
+   const r=await window.pywebview.api.release_info(tag);
+   if(r.error||r.path){box.textContent=r.error||r.path;return}
+   box.innerHTML='<h3>'+xe(r.tag)+'</h3><pre>'+xe(r.notes)+'</pre>';
+   if(r.newer&&!xo.diagnostic)box.innerHTML+=xbtn(lx('Stáhnout a ověřit','Download and verify'),"checkRelease('"+r.tag+"')");
+   else if(!r.newer)box.append(lx('Používáš aktuální verzi.','Up to date.'));
+ }catch(e){box.textContent=String(e)}
+}
+
 function xfields(){return [
+ ['skip_low',lx('Vynechat opakovaně malý přínos','Skip repeated low gains'),lx('Dvě obnovy stejného souboru pod +10 %.','Two refreshes of the same file below +10%.')],
+ ['stop_low',lx('Zastavit při malém přínosu','Stop on low gain'),lx('Medián posledních 10 ověřených obnov pod +10 %.','Median below +10% for the last 10 verified refreshes.')],
  ['adaptive',lx('Adaptivní práh','Adaptive threshold'),lx('Po pěti vzorcích použije polovinu 75. percentilu v dané velikostní třídě.','After five samples uses half the 75th percentile in each size class.')],
  ['selective','Selective Block Refresh · '+lx('experimentální','experimental'),lx('Pouze potvrzené pomalé clustery. Vyžaduje novou frontu a zálohu.','Confirmed slow clusters only. Requires a new queue and backup.')],
  ['diagnostic',lx('Jen diagnostika','Diagnostics only'),lx('Blokuje Refresh, obnovu kopie i TRIM (tlačítka se zamknou). Výsledky se ukládají.','Blocks Refresh, restoring copies and TRIM (buttons are locked). Results are saved.')],
  ['history',lx('Historie a mapa','History and map'),lx('Ukládat cesty a měření Scanu lokálně. Obnovy se evidují vždy.','Store Scan paths and measurements locally. Refreshes always logged.')],
- ['auto',lx('Auto-TRIM chráněných režimů','Protected mode Auto-TRIM'),lx('Pouze po Refresh. Při diagnostice vypnuto.','Only after Refresh. Off for diagnostics.')],
+ ['auto',lx('Auto-TRIM výběru bloků mimo v4','Selective Auto-TRIM outside v4'),lx('Pouze po Refresh. Při diagnostice vypnuto.','Only after Refresh. Off for diagnostics.')],
  ['load',lx('Hlídat vytížení','Watch disk load'),lx('Při vysoké frontě či latenci počká až 10 s, poté soubor přeskočí.','Wait up to 10 s for queue or latency to settle, then skip.')],
  ['low',lx('Nízká priorita','Low priority'),lx('Pracovní vlákno poběží na pozadí.','Use background mode for the worker.')],
  ['battery',lx('Pauza na baterii','Pause on battery'),lx('Pokračuje po připojení napájení.','Resume on AC power.')]
@@ -11650,7 +12466,7 @@ function xnum(k,t){return '<label>'+t+' <input class="input" type="number" style
 async function xsave(){
  const opt={...xo};
  for(const k in opt){let el=$('xx'+k);if(el)opt[k]=el.type==='checkbox'?el.checked:el.value}
- opt.safe=isSafeMethod();
+ opt.safe=false;
  try{const res=await window.pywebview.api.lab_save(opt,collectConfig());if(!res.ok)return xnote(res.error);
  xo=res.options;labLabel();await xrender(xt);xnote(lx('Uloženo','Saved'))}catch(e){xnote(e)}
 }
@@ -11676,26 +12492,28 @@ async function loadHeatmapTab(){
  const gen=++hmGen;hmNote('');
  if(!b.innerHTML.trim())b.innerHTML='<div class="hm-empty">…</div>';
  try{
- const v=await window.pywebview.api.lab_view(xr,xq,xc);if(gen!==hmGen)return;
+ const v=await window.pywebview.api.lab_view(xr,xq,xc,mapSize,mapKind);if(gen!==hmGen)return;
  if(!v.run){b.innerHTML='<div class="hm-empty">'+lx('Nejprve spusť Scan se zapnutou historií (SSD Lab → Nastavení → Historie a mapa).','Run Scan with history enabled first (SSD Lab → Settings → History and map).')+'</div>';return}
  xr=v.run.id;const d=v.run.data;
  let s=xrunToolbar(v,d,'loadHeatmapTab()','hmNote');
- s+='<div class="hm-legend">'+lx('512 oblastí NTFS · minimum MB/s · klikni pro filtr oblasti','512 NTFS regions · minimum MB/s · click to filter region');
- s+='<span class="hm-legend-dots"><span class="hm-dot"><i style="background:#eb6157"></i>'+lx('< 60 % prahu','< 60% thresh')+'</span><span class="hm-dot"><i style="background:#e4a941"></i>'+lx('< práh','< thresh')+'</span><span class="hm-dot"><i style="background:#22ae93"></i>'+lx('≥ práh','≥ thresh')+'</span><span class="hm-dot"><i style="background:#8193a338"></i>'+lx('bez dat','no data')+'</span></span></div>';
- s+='<div id="xgrid">'+v.cells.map((c,i)=>'<button type="button" title="#'+i+' · '+(c?c[0]+' MB/s':'—')+'" style="background:'+(!c?'#8193a338':c[0]<c[1]*.6?'#eb6157':c[0]<c[1]?'#e4a941':'#22ae93')+(i===xc?';outline:2px solid currentColor':'')+'" '+(c?'onclick="xfilter('+i+')"':'disabled')+'></button>').join('')+'</div>';
+
+
+ s+=mapHtml(v.cells);
  s+='<div class="xline"><input class="input" id="xquery" value="'+xe(xq)+'" placeholder="'+xe(lx('Filtrovat soubory podle cesty...','Filter files by path...'))+'" onkeydown="if(event.key===&quot;Enter&quot;)xfilter(xc)">'+xbtn(lx('Filtrovat','Filter')+(xc>=0?' #'+xc:''),'xfilter(xc)')+xbtn(lx('Všechny oblasti','All regions'),'xfilter(-1)')+'<span style="font-size:11.5px;color:var(--text-dim);">· max. 300</span></div><div id="xtrend"></div>';
  s+=xtable([lx('Soubor → vývoj','File → trend'),'AVG','P5','Min',lx('Práh','Limit'),lx('Pomalé','Slow'),'Score',lx('Po','After'),'Δ %'],v.items.map(f=>[xbtn(f.path,'xtrend('+f.id+')','xlink')+'<br><span style="color:var(--text-dim);font-size:11px;">'+xe(f.status)+'</span>',xn(f.avg),xn(f.p5),xn(f.worst),xn(f.lim),(f.slow??'—')+'/'+(f.count??'—'),xn(f.score),xn(f.after),f.avg&&f.after?xn((f.after/f.avg-1)*100)+(f.after<=f.avg?' ⚠':''):'—']));
  b.innerHTML=s;
+ bindMap();
  }catch(e){if(gen===hmGen)hmNote(e)}
 }
 async function xrender(tab){
  const gen=++xgen;xt=tab;xnote('');
- const tabs=[lx('Nastavení','Settings'),lx('Historie a SMART','History and SMART'),lx('Plánování','Schedule'),lx('Obnova','Recovery'),lx('Nápověda','Help')];
+ const tabs=[lx('Nastavení','Settings'),lx('Historie a SMART','History and SMART'),lx('Plánování','Schedule'),lx('Obnova','Recovery'),lx('Nápověda','Help'),lx('Aktualizace','Updates')];
  $('xnav').innerHTML=tabs.map((v,i)=>xbtn(v,'xrender('+i+')','btn btn-sm '+(tab===i?'chosen':''))).join('');
  $('xstate').textContent=lx('Změny ulož před přepnutím záložky.','Save changes before switching tabs.');
  $('xfoot').innerHTML=[0,2].includes(tab)?xbtn(lx('Uložit nastavení','Save settings'),'xsave()','btn primary'):'';
  const b=$('xbody');b.scrollTop=0;b.textContent='…';
  if(tab===0){b.innerHTML=xform(xfields())+'<h3>'+lx('Limity · 0 vypíná omezení','Limits · 0 disables the limit')+'</h3><div class="xline">'+xnum('rate','MB/s')+xnum('interval',lx('Min. odstup obnovy ve dnech','Days between refreshes'))+'</div><h3>'+lx('Výluky · jedna cesta nebo maska na řádek','Exclusions · one path or pattern per line')+'</h3><textarea class="input" id="xxexclude" placeholder="*.vhdx&#10;D:\\Archive">'+xe(xo.exclude)+'</textarea>';return}
+ if(tab===5){renderUpdates(b);return}
  if(tab===4){b.innerHTML=xhelp();return}
  try{
  const v=await window.pywebview.api.lab_view(xr,xq,xc);if(gen!==xgen)return;
@@ -11704,6 +12522,7 @@ async function xrender(tab){
  if(!v.run){b.textContent=lx('Nejprve spusť Scan se zapnutou historií.','Run Scan with history enabled first.');return}
  xr=v.run.id;const d=v.run.data;
  let s=xrunToolbar(v,d,'xrender(xt)','xnote');
+ s+=outcomeHtml(d);
  s+='<h3>SMART · '+xe(v.run.disk)+'</h3>'+xtable(['SMART',lx('Před','Before'),lx('Po','After'),'Δ'],Object.keys(d.before).map(k=>[xe(k),xe(d.before[k]),xe(d.after?.[k]),xe(d.delta?.[k])]));
  s+='<p>'+lx('Zápisy programu v bajtech','Program writes in bytes')+' · '+xe(d.stats?.refreshed_bytes)+' · '+xe(d.program_gib)+' GiB / '+lx('zařízení','device')+' '+xe(d.device_gib)+' GiB · '+lx('bez zlepšení','no gain')+' '+(d.no_gain||0)+'</p><details><summary>BitLocker · I/O</summary><pre>'+xe(d.bitlocker||'—')+'\n'+xe(JSON.stringify(v.live||{},null,2))+'\n'+xe(JSON.stringify(d.io?.slice(-10)))+'</pre></details>';
  s+='<h3>'+lx('Porovnání běhů a disků','Compare runs and disks')+'</h3>'+xtable([lx('Čas','Time'),'SSD','AVG MB/s','°C','Used %','TB'],v.runs.map((r,i)=>[xbtn(xd(r.ts),"xchoose(this.dataset.id)",'xlink').replace('<button','<button data-id="'+xe(r.id)+'"')+' '+xe(r.mode),xe(r.model||r.disk)+'<br>'+xe(r.target),'<meter min="0" max="'+Math.max(1,...v.runs.map(v=>v.avg||0))+'" value="'+(r.avg||0)+'"></meter> '+xn(r.avg),xn(r.temp),xn(r.wear),xe(r.writes)]))
@@ -11783,7 +12602,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.19.2")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.19.6")
     except Exception:
         pass
 
@@ -11848,7 +12667,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v9.19.2",
+                    "SSD Gentle Refresh v9.19.6",
                     0x10,
                 )
             sys.exit(1)
@@ -11857,7 +12676,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v9.19.2",
+                "SSD Gentle Refresh v9.19.6",
                 0x10,
             )
         sys.exit(1)

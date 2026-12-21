@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Selective cold-data refresh tool for NVMe / SATA / USB SSDs on Windows 10/11</strong><br />
-  Measures real NAND read speeds outside Windows RAM cache and refreshes only degraded files — saving TBW and preserving TRIM.
+  Measures file read speeds outside Windows RAM cache and refreshes only degraded files — saving TBW and preserving TRIM.
 </p>
 
 <p align="center">
@@ -17,10 +17,10 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-9.19.2_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-9.19.6_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
-  <img alt="Offline" src="https://img.shields.io/badge/network-100%25_offline-10b981" />
+  <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green" />
   <a href="https://ko-fi.com/tarkin94"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support_me-ff5e5b?logo=ko-fi&logoColor=white" /></a>
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
@@ -38,6 +38,22 @@
 | :---: | :---: | :---: |
 | ![SMART Popover Screenshot](assets/screenshot_smart_popover.png) | ![SSD Lab History](assets/screenshot_ssdlab_history.png) | ![EZ Mode Screenshot](assets/screenshot_cs_ez.png) |
 
+| Scan | Refresh | GitHub |
+| :---: | :---: | :---: |
+| ![Scan](assets/screenshot_recommendations.png) | ![Refresh](assets/screenshot_results.png) | ![GitHub](assets/screenshot_updates.png) |
+
+Screenshots use illustrative data.
+
+## v9.19.6 WebView
+
+- **Scan recommendations** let you select recommended files, select all slow files or dismiss the review. Refresh requires confirmation. Recommendations require a retest and AVG below 60% or P5 below 36% of the AVG threshold. Busy samples are excluded.
+- **NTFS heatmap** supports 512, 2,048 and 8,192 regions with wheel zoom. Explore minimum speed, maximum block read time, age since file modification, slow block fraction, refreshed files, read errors and file AVG change. Locations reflect the original scan. Legacy scans retain the 512-region speed map.
+- **Refresh results** compare matched AVG and P5 readings, slow block counts, bytes in faster, stable (±5%) and slower files, writes and temperature. Replace uses temporary copy read-back for the second measurement. Optional 24-hour, 7-day and reboot checks appear alongside the originating refresh in History.
+- **SSD Lab → Settings** offers two optional write guards. Skip a file after two gains below 10% for the same volume, path, size and modification time. Stop a run when the median gain of the last ten verified refreshes falls below 10%.
+- **SSD Lab → Updates** checks releases on request. Install a current GitHub CLI under Program Files\GitHub CLI or LocalAppData\Programs\GitHub CLI and sign in with access to this repository. The app runs gh release verify-asset before saving a new executable beside the original. Close the app and launch the new version. Launch the original to roll back. Both use the same local data folder. Operation is offline by default.
+
+Includes editable v1–v3 presets, locked v4 safeguards, reset, seven exclusion groups and simplified EZ. EZ checks the Windows volume and selects v4 for the system, v1 for data or the applicable data queue method.
+
 ---
 
 ## Why SSD Gentle Refresh?
@@ -46,17 +62,17 @@ Over time, electrical charge in rarely rewritten NAND flash cells is commonly hy
 
 - **Bypasses Windows RAM cache** (`FILE_FLAG_NO_BUFFERING` + aligned `VirtualAlloc` buffers) to measure real drive throughput.
 - **Refreshes only genuinely slow files** (average speed or `P5` tail drop below threshold, with Anti-jitter confirmation) — protecting TBW.
-- **Supports live `C:\` system drives** via `v7 System Hybrid` (NTFS `FSCTL_MOVE_FILE` Defrag API for OS/locked files, `v6 Safe Replace` with `.tmp` + SHA-256 + `ReplaceFileW` for regular data).
+- **Supports live `C:\` system drives** via `v2 System Hybrid` (NTFS `FSCTL_MOVE_FILE` Defrag API for OS/locked files, `v1 Safe Replace` with `.tmp` + SHA-256 + `ReplaceFileW` for regular data).
 - **Never rewrites free space** and keeps TRIM / FTL mapping healthy (with optional `TRIM (defrag /L)` and `Auto-TRIM`).
-- **100% offline** — zero telemetry, zero external CDNs, zero auto-updaters.
+- Offline by default. GitHub access is opt-in through SSD Lab.
 
 ---
 
-## Key Features (v9.19.2 WebView)
+## Key Features (v9.19.6 WebView)
 
 - **Intuitive `v1–v4` Refresh Methods & Moved `System Safe` (v9.19.2)**:
   - Renumbered the Method dropdown cleanly to **`v1 Safe Replace`** (`replace`), **`v2 System Hybrid`** (`hybrid`), **`v3 Pure NTFS Move`** (`move`), and **`v4 System Safe`** (`safe`).
-  - Moved **`System Safe`** out of `SSD Lab → Settings` straight into the main Method dropdown as **`v4 System Safe`**, preserving all strict OS protections (`Move`-only, mandatory `SHA-256`, `Anti-jitter`, thermal + SMART guards, `X_SYSTEM` exclusions, completed protected `Scan` required). Legacy `sgr20.options.json` with `safe: true` migrates automatically on load.
+  - Use v4 with all seven exclusion groups and a completed Scan for the Windows volume.
 - **Diagnostics-Only UI Lock & Renamed Labels (v9.19.1)**:
   - Enabling **`Diagnostics only`** in `SSD Lab → Settings` now visibly disables and greys out **`Refresh`**, **`TRIM (defrag /L)`**, **`Auto-TRIM`**, and **`+ TMP` / `+ BAK`** (plus highlights `SSD Lab · Read only` in amber, switches back to **`Scan`**, and keeps the lock active even after a `Scan` completes).
   - UI labels renamed from `DRY-RUN` / `APPLY` to **`Scan`** / **`Refresh`** in both `CS` and `EN` (internal config/DB/JSONL machine keys stay untouched for backward compatibility).
@@ -80,11 +96,11 @@ Over time, electrical charge in rarely rewritten NAND flash cells is commonly hy
   - Strict TBW budget re-check before `hybrid` → `NTFS Move` fallback, separated post-Replace `lstat` accounting, unified volume resolution (`real_root` / `final_target`) across lock/telemetry/Move/`Auto-TRIM`, mid-file SLC/thermal pauses on huge files, preserved saved target paths on UI startup, protected queue on `OneDrive` skip or scan errors, `_shutdown_done` kept false while worker is alive, and `OverflowError` guards before locking.
 - **Audited Cross-Controller Engine (v9.14)**:
   - Full 4-agent stability & compatibility audit across NVMe, SATA, USB bridges, Storage Spaces/spanned volumes, `ReFS` / `exFAT` / `FAT32`, and multi-instance Windows runs (`Global\SSDGentleRefresh_Disk_<N>` mutex with least-privilege DACL + `OpenMutexW`).
-  - Safe `hybrid` → `v6 Replace` degradation without Admin or on non-NTFS volumes, automatic read-only install fallback to `%LOCALAPPDATA%\SSDGentleRefresh`, isolated per-PID WebView2 profiles, and clear `MessageBoxW` prompt if WebView2 Runtime is missing.
+  - Safe `hybrid` → `v1 Replace` degradation without Admin or on non-NTFS volumes, automatic read-only install fallback to `%LOCALAPPDATA%\SSDGentleRefresh`, isolated per-PID WebView2 profiles, and clear `MessageBoxW` prompt if WebView2 Runtime is missing.
 
 - **`EZ | Pro` Mode Switcher** (persisted in `ssd_gentle_refresh_config.json`):
-  - **`EZ` mode** hides advanced switches and uses safe defaults (`SHA-256`, `Anti-jitter`, `OneDrive` skip, `70 °C` thermal guard, `120 GiB` TBW cap, `16 MiB` block) — **without overwriting** your saved `Pro` settings. Clicking a drive card automatically picks a matching profile (`OS C:` / `Gen5` / `Gen4` / `Gen3` / `SATA`).
-  - **`Pro` mode** exposes all 9 toggles, custom profiles, method picker, TBW/block/min-size controls, and manual thermal limit (`45–95 °C`).
+  - **EZ** shows the target, automatic method, progress and results.
+  - **Pro** includes switches, profiles, charts, heatmap and SSD Lab.
 - **Live Drive Cards & Instant S.M.A.R.T. Popover**:
   - `OS`, `NVMe` / `SATA` / `USB`, `HDD` warning, `PCIe Gen3/4/5`, `4Kn`/`512e`/`512n` alignment, live temperatures, and color-coded health pill (`♥ %`).
   - Hovering opens an instant styled popover showing **total read / total written (TB)**, wear %, spare % & threshold, power-on hours, power cycles, unsafe shutdowns, media errors, and error log entries.
@@ -104,7 +120,7 @@ Over time, electrical charge in rarely rewritten NAND flash cells is commonly hy
 ## Quick Start
 
 ### Option A — Prebuilt Windows EXE (Releases)
-1. Download `SSDGentleRefresh_v9.19.2.exe` from the [Releases](../../releases) page.
+1. Download `SSDGentleRefresh_v9.19.6.exe` from the [Releases](../../releases) page.
 2. *(Optional)* Verify the SHA-256 checksum against the attached `.sha256` file.
 3. Because the binary is currently unsigned, Windows SmartScreen may show *"Windows protected your PC"*: click **More info → Run anyway**. See [`SECURITY.md`](SECURITY.md) for details.
 4. Keep the default **`DRY-RUN (read)`** mode first to inspect slow files safely before switching to **`APPLY`**.
@@ -116,11 +132,11 @@ Requirements: Windows 10/11 (64-bit) with Edge WebView2 Runtime, Python 3.11+.
 git clone https://github.com/Tarkin94-a11y/ssd-gentle-refresh.git
 cd ssd-gentle-refresh
 pip install -r requirements.txt
-pythonw src\ssd_gentle_refresh_v9.19.2_webview.py
+pythonw src\ssd_gentle_refresh_v9.19.6_webview.py
 ```
 
 ### Build `.exe` Locally
-Run `build.bat` (outputs `dist\SSDGentleRefresh_v9.19.2.exe`), or inspect the automated GitHub Actions build workflow in [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
+Run `build.bat` (outputs `dist\SSDGentleRefresh_v9.19.6.exe`), or inspect the automated GitHub Actions build workflow in [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml).
 
 ---
 
