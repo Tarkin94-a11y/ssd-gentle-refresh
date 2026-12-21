@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-10.4_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-11.0_preview-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -33,7 +33,9 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Download for Windows x64 · v10.4](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.4)** · [User guide](docs/GUIDE_10_4_EN.md) · [Test report (Czech)](docs/TESTS_10_4_CS.md)
+**[Stable download for Windows x64 · v10.4](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.4)** · [User guide](docs/GUIDE_11_0_EN.md) · [Test report (Czech)](docs/TESTS_11_0_CS.md)
+
+**The main branch contains the v11.0 preview.** The new sidebar and Updates shortcut are available from source. The download above is the stable v10.4 release.
 
 ---
 
@@ -58,6 +60,12 @@
 | **V2 · System Hybrid** | Selects V1 or NTFS Move per file based on path and hard links. | System items do not fall back to V1 when Move is unavailable. Optional fallback to Move for regular files. |
 | **V3 · Pure NTFS Move** | Relocates clusters within the volume without creating a backup copy. | Requires administrator rights and local NTFS. SHA verification defaults to on. |
 | **V4 · System Safe** | Requires a completed protected Scan of the same volume and uses Move with fixed safeguards. | Some files remain unavailable on a running system. |
+
+## 11.0 · A simpler Pro sidebar
+
+Pick V1–V4 from one row and select **How it works** for method details. Sections remember their expanded state and show active option counts. Locks mark fixed settings. Choose V4 before scanning.
+
+**Updates** next to **Defaults** opens SSD Lab and checks for a newer version immediately. Downloading requires a separate click. The graph, heatmap, queue and other tabs stay in their original positions.
 
 ## 10.4 · Scan multiple game folders
 
@@ -94,9 +102,9 @@ Select a drive in Pro. A check mark identifies the speed profile matched to the 
 
 [Read the complete guide](docs/GUIDE_10_4_EN.md) or open SSD Lab → Help.
 
-### Verification for 10.4
+### Verification for 11.0
 
-360 Python tests and 376 WebView2 checks passed. See the [test report in Czech](docs/TESTS_10_4_CS.md).
+363 Python tests and 394 WebView2 checks passed. See the [test report in Czech](docs/TESTS_11_0_CS.md).
 
 ## Saved queue handling
 
@@ -109,7 +117,7 @@ Run a fresh Scan after upgrading from 10.0. Check the selection before applying 
 
 ## Account-free updates
 
-In Pro mode open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.4 executable manually from [Releases](../../releases).
+In v11.0 Pro click **Updates** next to **Defaults**. In v10.4 open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.4 executable manually from [Releases](../../releases).
 
 - **Check at startup** is off by default. The switch on the Updates tab saves immediately. When enabled the app checks metadata at launch. Executables are downloaded only on request.
 - **Not now** dismisses the notice. **Skip version** suppresses automatic notifications for that version. Manual checks still show it.
@@ -137,16 +145,16 @@ The budget tracks logical operations requested by the app. Cluster verification 
 
 ## Installation and build
 
-Windows 10/11 x64, WebView2 Runtime and Python 3.11+ for source builds. [Published releases](../../releases) may differ from main. For 10.4 use this source tree or a matching release.
+Windows 10/11 x64, WebView2 Runtime and Python 3.11+ for source builds. Use the main branch for v11.0.
 
 From the project root in PowerShell run
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v10.4_webview.py
+pythonw .\src\ssd_gentle_refresh_v11.0_webview.py
 ~~~
 
-**build.bat** produces **dist/SSDGentleRefresh_v10.4.exe**. See the [security policy](SECURITY.md).
+**build.bat** produces **dist/SSDGentleRefresh_v11.0.exe**. See the [security policy](SECURITY.md).
 
 ## Run the tests
 
@@ -164,10 +172,15 @@ python -X utf8 tests/test_audit100.py
 python -X utf8 tests/test_diagnostics.py
 python -X utf8 tests/test_analytics.py
 python -X utf8 tests/test_games_104.py
+python -X utf8 tests/test_layout11.py
 python -X utf8 tests/test_ui_100.py
 ~~~
 
 ## Screenshots
+
+**Pro mode in v11.0 with sample data**
+
+[![Pro v11.0](assets/screenshots/v11.0/pro.png)](assets/screenshots/v11.0/pro.png)
 
 **Game selection in v10.4 with sample data**
 

@@ -2,6 +2,15 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v11.0 · Pro sidebar and update shortcut (unreleased)
+
+- Choose V1–V4 from one row. The method card explains how the selected method works and which permissions it needs. Pick V4 before the protected Scan.
+- Expand just the settings you need. The sidebar remembers open groups, shows active option counts and marks locked settings. Scan and Refresh show different controls.
+- Click **Updates** next to **Defaults** to open SSD Lab and check GitHub immediately. Download and startup checks remain separate choices.
+- The graph, heatmap, queue, log, history and help retain their v10.4 tabs. EZ mode and the V1–V4 refresh algorithms are unchanged.
+
+[English guide](docs/GUIDE_11_0_EN.md) · [Český návod](docs/GUIDE_11_0_CS.md) · [Test report (Czech)](docs/TESTS_11_0_CS.md)
+
 ## v10.4 · Game mode and multi-folder selection
 
 Open **Game mode…** on the main screen or **SSD Lab → Games**. Select games or add folders on the same volume. Choose **Apply selection**, then **Game Scan**. When the target field shows a common parent, only the selected folders are scanned.

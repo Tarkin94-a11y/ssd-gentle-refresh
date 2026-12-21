@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-10.4_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-11.0_preview-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -33,7 +33,9 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Stáhnout pro Windows x64 · v10.4](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.4)** · [Český návod](docs/GUIDE_10_4_CS.md) · [Protokol testů](docs/TESTS_10_4_CS.md)
+**[Stabilní verze pro Windows x64 · v10.4](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.4)** · [Český návod](docs/GUIDE_11_0_CS.md) · [Protokol testů](docs/TESTS_11_0_CS.md)
+
+**Větev main obsahuje náhled v11.0.** Nový levý panel a tlačítko Aktualizace jsou zatím dostupné ze zdrojů. Odkaz ke stažení vede na vydanou v10.4.
 
 ---
 
@@ -58,6 +60,12 @@ V režimu **EZ** aplikace rozpozná svazek Windows a zvolí V4 pro systém, V1 p
 | **V2 · Systémový hybrid** | Podle cesty a počtu pevných odkazů vybere V1 nebo NTFS Move. | Když Move není dostupný, systémové položky nepřepne na V1. Pro běžná data lze zapnout náhradní Move. |
 | **V3 · Čistý NTFS Move** | Přesouvá clustery na stejném svazku bez pomocné kopie. | Vyžaduje správce a místní NTFS. Ověření SHA je ve výchozím nastavení zapnuté. |
 | **V4 · System Safe** | Vyžaduje dokončený chráněný Scan stejného svazku a používá Move s pevnými ochranami. | Na živém systému zůstávají některé soubory nedostupné. |
+
+## 11.0 · Přehlednější levý panel v režimu Pro
+
+Vyber V1–V4 v jedné řadě a otevři **Jak funguje?** pro popis metody. Skupiny nastavení si pamatují rozbalení a ukazují počty aktivních voleb. Zámky označují pevné volby. Pro V4 vyber metodu už před Scanem.
+
+Tlačítko **Aktualizace** vedle **Výchozí** otevře SSD Lab a rovnou ověří dostupnost nové verze. Stažení vyžaduje samostatné potvrzení. Graf, heatmapa, fronta i další záložky zůstávají na původním místě.
 
 ## 10.4 · Herní režim pro více složek
 
@@ -94,9 +102,9 @@ V Pro režimu vyber disk. ✓ označí rychlostní předvolbu podle aktuální g
 
 [Podrobný návod ke všem novinkám](docs/GUIDE_10_4_CS.md) je také v aplikaci pod SSD Lab → Nápověda.
 
-### Rozsah testů 10.4
+### Rozsah testů 11.0
 
-Prošlo 360 testů Pythonu a 376 kontrol WebView2. Viz [protokol](docs/TESTS_10_4_CS.md).
+Prošlo 363 testů Pythonu a 394 kontrol WebView2. Viz [protokol](docs/TESTS_11_0_CS.md).
 
 ## Obnova z uložené fronty
 
@@ -109,7 +117,7 @@ Po přechodu z verze 10.0 proveď nový Scan. Před obnovou zkontroluj výběr v
 
 ## Aktualizace bez přihlášení
 
-V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.4 ručním stažením EXE ze stránky [Releases](../../releases).
+Ve v11.0 klikni v režimu Pro na **Aktualizace** vedle **Výchozí**. Ve v10.4 otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.4 ručním stažením EXE ze stránky [Releases](../../releases).
 
 - **Kontrola při spuštění** je standardně vypnutá. Přepínač na záložce Aktualizace se uloží okamžitě. Při zapnutí se aplikace pokusí načíst informace při startu. Samotné EXE se stahuje jen na vyžádání.
 - **Nyní ne** zavře upozornění. **Přeskočit verzi** potlačí automatické upozornění pro danou verzi. Ruční kontrola ji stále zobrazí.
@@ -137,16 +145,16 @@ Limit zápisu sleduje logický objem operací aplikace. Ověření clusterů se 
 
 ## Instalace a sestavení
 
-Windows 10/11 x64, WebView2 Runtime a pro spuštění ze zdroje Python 3.11+. [Vydání ke stažení](../../releases) mohou mít jinou verzi než větev main. Pro verzi 10.4 použij zdroj z této větve nebo odpovídající vydání.
+Windows 10/11 x64, WebView2 Runtime a pro spuštění ze zdroje Python 3.11+. Pro v11.0 použij zdroje z větve main.
 
 V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v10.4_webview.py
+pythonw .\src\ssd_gentle_refresh_v11.0_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v10.4.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v11.0.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Spuštění testů
 
@@ -164,10 +172,15 @@ python -X utf8 tests/test_audit100.py
 python -X utf8 tests/test_diagnostics.py
 python -X utf8 tests/test_analytics.py
 python -X utf8 tests/test_games_104.py
+python -X utf8 tests/test_layout11.py
 python -X utf8 tests/test_ui_100.py
 ~~~
 
 ## Screenshoty
+
+**Režim Pro ve v11.0 s ukázkovými daty**
+
+[![Pro v11.0](assets/screenshots/v11.0/pro.png)](assets/screenshots/v11.0/pro.png)
 
 **Herní výběr v10.4 s ukázkovými daty**
 

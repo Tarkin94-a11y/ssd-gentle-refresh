@@ -1,3 +1,11 @@
+## 11.0 · Přehlednější levý panel v režimu Pro
+
+Vyber V1–V4 v jedné řadě a otevři Jak funguje? pro popis metody. Skupiny nastavení si pamatují rozbalení a ukazují počty aktivních voleb. Zámky označují pevné volby. Pro V4 vyber metodu už před Scanem.
+
+Tlačítko Aktualizace vedle Výchozí otevře SSD Lab a rovnou ověří dostupnost nové verze. Stažení vyžaduje samostatné potvrzení. Graf, heatmapa, fronta i další záložky zůstávají na původním místě.
+
+Rozbalené skupiny se ukládají do layout11.open v lokální konfiguraci. Ruční kontrola verze nemění předvolbu kontroly při spuštění.
+
 ## 10.4 · Herní režim pro více složek
 
 V hlavním okně klikni na **Herní režim…** nebo otevři **SSD Lab → Hry**. Zaškrtni hry, případně přidej vlastní složky na stejném svazku. Potvrď **Použít výběr** a spusť **Herní Scan**. Pokud vybereš dvě podsložky, Scan projde pouze je, i když pole cíle ukazuje jejich společnou cestu.

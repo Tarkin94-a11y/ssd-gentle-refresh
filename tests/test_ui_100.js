@@ -88,7 +88,7 @@ for (const lang of ['cs','en']){
  setMode(false);
  state.dryQueue={count:0};
  applyUiMode('advanced');
- ok(visible('methodSelect')&&visible('labBtn'),'pro')
+ ok(!visible('methodSelect')&&visible('methodCard')&&visible('labBtn'),'pro')
 }
 const examples=Array(512).fill(null);examples[0]=[25,50];
 for(const kind of ['speed','latency','age','slow','errors','refresh','gain']){
@@ -100,16 +100,16 @@ xo.diagnostic=false;
 labOpen();await xrender(5);
 ok(!$('checkStartup').checked,'opt-in');
 await checkRelease();
-ok($('releaseResult').textContent.includes('v10.5'),'version');
+ok($('releaseResult').textContent.includes('v11.1'),'version');
 ok(!$('releaseResult').querySelector('b')&&$('releaseResult').textContent.includes('<b>Demo</b>'),'notes escaped');
 ok($('releaseResult').querySelectorAll('button').length===3,'update choices');
-await checkRelease('v10.5','a'.repeat(64));
+await checkRelease('v11.1','a'.repeat(64));
 ok($('releaseResult').textContent.includes('Test.exe'),'download result');
 $('lab20').close();
-await updatePrefs(true,'v10.5');await startupUpdate();
+await updatePrefs(true,'v11.1');await startupUpdate();
 ok(!$('lab20').open,'skip release');
 await updatePrefs(true,'');await startupUpdate();
-ok($('lab20').open&&$('releaseResult').textContent.includes('v10.5'),'automatic update');
+ok($('lab20').open&&$('releaseResult').textContent.includes('v11.1'),'automatic update');
 $('lab20').close();
 $('lab20').showModal();await xrender(6);
 await new Promise(r=>setTimeout(r,350));
@@ -183,5 +183,37 @@ await xrender(4);ok($('xbody').textContent.includes('Quick Scan'),'help cs');
 state.lang='en';await xrender(4);ok($('xbody').textContent.includes('Quick Scan'),'help en');
 $('lab20').close();
 
+// layout test 11
+state.running=false;xo.diagnostic=false;xo.selective=false;
+applyUiMode('advanced');restore11({});switchTab('graph');
+const seen11=id=>$(id).getClientRects().length>0;
+ok(seen11('speedCanvas')&&!seen11('hmBody'),'classic graph');
+ok($('foldmeasure').open&&!$('foldextra').open,'default layout');
+ok($('resetDefaults').nextElementSibling===$('updateNow11'),'header order');
+ok($('updateNow11').textContent==='Updates','English');
+state.lang='cs';applyStaticI18n();
+ok($('updateNow11').textContent==='Aktualizace','Czech');
+$('updateNow11').click();
+for(let i=0;i<60&&!$('releaseResult')?.querySelector('h3');i++)await new Promise(r=>setTimeout(r,50));
+ok($('lab20').open&&xt===5&&$('releaseResult').textContent.includes('v11.1'),'direct check');
+$('lab20').close();
+switchTab('heatmap');ok(!seen11('speedCanvas')&&seen11('hmBody'),'classic map');
+switchTab('console');ok(seen11('consoleBox')&&!seen11('hmBody'),'log');
+switchTab('graph');
+chooseMethod('replace');setMode(false);
+ok(!seen11('foldrefresh'),'scan');
+setMode(true);$('foldrefresh').open=true;$('foldprotect').open=true;
+ok(seen11('chkFull')&&!seen11('chkFallback')&&!seen11('chkVerifySha'),'V1 context');
+chooseMethod('hybrid');ok(seen11('chkFallback')&&seen11('chkVerifySha'),'V2 context');
+chooseMethod('move');ok(!seen11('chkFallback')&&seen11('chkMapping'),'V3 context');
+chooseMethod('safe');ok($('chkMapping').disabled&&$('chkMapping').closest('.lock11')&&$('chkSmart').checked,'V4 fixed');
+const before11=JSON.stringify(collectConfig());
+restore11({open:['exclude','groups']});
+ok($('groupDetails').open&&$('foldexclude').open&&seen11('targetInput'),'saved groups');
+restore11({});
+ok(JSON.stringify(collectConfig())===before11,'restore groups only');
+applyUiMode('ez');ok(!seen11('updateNow11')&&!seen11('methodCard'),'minimal EZ');
+applyUiMode('advanced');ok(seen11('updateNow11')&&seen11('methodCard'),'Pro');
+labOpen();ok($('xnav').querySelectorAll('button').length===14,'all lab pages');$('lab20').close();
 return tests
 })()

@@ -1,3 +1,11 @@
+## 11.0 · A simpler Pro sidebar
+
+Pick V1–V4 from one row and select How it works for method details. Sections remember their expanded state and show active option counts. Locks mark fixed settings. Choose V4 before scanning.
+
+Updates next to Defaults opens SSD Lab and checks for a newer version immediately. Downloading requires a separate click. The graph, heatmap, queue and other tabs stay in their original positions.
+
+Expanded sections are stored in layout11.open in the local configuration. Manual checks leave the startup preference unchanged.
+
 ## 10.4 · Scan multiple game folders
 
 Open **Game mode…** on the main screen or **SSD Lab → Games**. Select games or add folders on the same volume. Choose **Apply selection**, then **Game Scan**. When the target field shows a common parent, only the selected folders are scanned.
