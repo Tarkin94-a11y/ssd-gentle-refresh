@@ -1,12 +1,12 @@
-"""Regresní testy v10.0, Windows, Python 3.13. Regrese 9.19 a nové kontroly SSD Lab. WindowsIO pracuje jen s vlastními dočasnými soubory."""
+"""Regresní testy v10.0.1, Windows, Python 3.13. Regrese 9.19 a nové kontroly SSD Lab. WindowsIO pracuje jen s vlastními dočasnými soubory."""
 from pathlib import Path
 from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v10.0_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v10.0.1_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != 'f26c92cba82ea50a1d9443cb3eb16c655d8ca459cf233646ec30bc9da29e575f':
+if hashlib.sha256(raw).hexdigest() != '0354f63db55f2fab6ceeb344ce4498c3a952eda9e863e54180939467e4b9ee6a':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 m = ModuleType('review')
 m.__file__ = str(source)
@@ -380,6 +380,7 @@ class Audit(unittest.TestCase):
         directory=unittest.mock.MagicMock()
         directory.__enter__.return_value=[NS(name='child',is_dir=lambda **kw:True)]
         self.fakeos.scandir=Mock(return_value=directory)
+        self.fakeos.lstat.reset_mock()  # count only this traversal, not the initial identity checks
         self.fakeos.lstat.side_effect=[self.st,PermissionError('unreadable directory attributes')]
         with patch.object(m,'iter_eligible_files',real_iterator):
             self.worker(apply=False,full_refresh=False)

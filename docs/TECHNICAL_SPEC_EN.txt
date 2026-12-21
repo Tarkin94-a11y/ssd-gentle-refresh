@@ -1,21 +1,39 @@
+## v10.0.1 WebView · Saved queue handling
+
+Run a fresh Scan after upgrading from 10.0. Check the selection before applying a saved queue, especially after restarting.
+
+- V1–V4 check file and volume identity. A substituted file is skipped even if size and modification time match. Rescan if required identifiers are missing.
+- Selection changes are blocked during startup. A changed queue version requires a new confirmation.
+- Failed saves block queue operations and attempt to quarantine the previous queue with a .stale extension. Resolve the storage error and rescan. If the rename also fails, restarting can reload an older selection.
+- Reloading preserves measurement timestamps. Refresh requires a valid method.
+
+### V1–V4 audit and test results
+
+| Check | Result |
+|---|---|
+| Python, including 30 additional regression tests | 307/307 |
+| Czech and English WebView2 interface | 310/310 |
+| Isolated NTFS VHDX | 12 original and 3 new scenarios passed |
+| Windows EXE | Main module matched source. Launched and closed as a standard user. |
+
+VHDX tests covered replacement, cluster moves, hard links, open writers, write limits and resume. After queue reload, V1–V3 skipped a substitute with matching size and modification time and refreshed it after a new scan. V4 detected substitution and stopped the scan when required telemetry was missing.
+
+Successful V4 tests used simulated SMART and temperature readings. We did not test a live Windows system drive refresh, Windows restart or power loss. NTFS cluster moves do not establish physical NAND relocation.
+
 ## v10.0 WebView · Account-free updates
 
-In Pro mode open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.0 executable manually from [Releases](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases).
+In Pro mode open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.0.1 executable manually from [Releases](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases).
 
 - **Check at startup** is off by default. The switch on the Updates tab saves immediately. When enabled the app checks metadata at launch. Executables are downloaded only on request.
 - **Not now** dismisses the notice. **Skip version** suppresses automatic notifications for that version. Manual checks still show it.
 - **Download and verify** checks release immutability, file name, URL, size and SHA-256 against GitHub API metadata. It saves the new EXE beside the original. Close the old version before starting the new one. The app never launches or overwrites executables automatically.
 - Downloads are disabled during jobs and in diagnostics-only mode. Anonymous checks cannot see private releases even if your browser is signed in. If authorized, download the EXE from Releases manually in that case.
 
-Version 10.0 passed 277 program tests including 17 updater tests and 310 WebView2 checks. We tested the private repository response and replayed the download locally with GitHub metadata and the actual 9.19.11 EXE. The full public download path for this repository remains untested. The NTFS VHDX relocation results refer to version 9.19.11.
-
 ## v9.19.11 WebView
 
 - **SMART** – V4 stops and explains when required health or temperature readings are unavailable. Missing readings alone no longer create a persistent V1–V3 hold. This also covers 9.19.10 records containing only missing readings without evidence of a fault. Actual SMART alarms and serious media errors still block Refresh on the affected volume. Back up data and investigate the disk first. A successful V4 Scan with satisfactory telemetry clears the hold.
 - **Locked files** – after the final sharing violation the file is counted once as locked. Close the application using it and retry the remaining queue. Repeat Scan if the file identity changed.
 - **Fragmentation** – when contiguous moves are preferred, NTFS Move looks for space for an entire extent in the current bitmap window while retaining the configured transfer chunk size. If space is insufficient or taken by another process, smaller runs remain available. The log warns if fragment count increases. Results depend on available space.
-
-On Windows, 260 program tests, 303 WebView2 checks and 12 isolated NTFS VHDX scenarios passed. Backend tests covered real relocation, SHA-256, hard links, permissions, selected ranges, resume, budget enforcement and queue reload after unlocking. Without required telemetry V4 stopped the Scan. Successful V4 moves used simulated SMART and temperature readings. The tests did not establish safety on a live system, behavior across a real reboot or NAND benefits.
 
 ## v9.19.10 WebView (historical behavior)
 
@@ -57,7 +75,6 @@ V2 checks file identity, timestamp, size, actual extents and remaining write bud
 
 Includes editable v1–v3 presets, locked v4 safeguards, reset, seven exclusion groups and simplified EZ. EZ checks the Windows volume and selects v4 for the system, v1 for data or the applicable data queue method.
 
-
 Previous technical specification archive
 ================================================================================
 SSD GENTLE REFRESH v9.17 WEBVIEW (ENGLISH)
@@ -76,7 +93,6 @@ Archive note:
   changelog entries are carried forward from the v8.2 / v8.5 / v8.6 summaries.
 - Prototypes v9.0 / v9.1 (`ssd_gentle_refresh_v9_webview.py`) have no
   standalone readme; the WebView2 branch is documented from v9.2 onwards.
-
 
 ================================================================================
 1. ABOUT & HOW IT WORKS
@@ -124,7 +140,6 @@ freshly written data still residing in the SSD controller's fast SLC or DRAM
 cache. The data is nevertheless genuinely rewritten into fresh NAND cells and
 TRIM reclaims the old degraded pages. To verify true steady-state read speed,
 run another DRY-RUN later (after TRIM and a reboot) and use Compare CSV.
-
 
 ================================================================================
 2. COMPLETE TECHNICAL SPECIFICATION (v9.18 WEBVIEW)
@@ -405,7 +420,6 @@ C) `hybrid` — v7 System Hybrid (recommended for `C:\`):
   `SSDGentleRefresh_WebView2_v917\pid_<pid>\`.
 - PNG export: `1600×860 px` straight from HTML5 Canvas (in active UI language).
 
-
 ================================================================================
 3. PROFILES, TOGGLES & RECOMMENDED WORKFLOW
 ================================================================================
@@ -438,7 +452,6 @@ Recommended workflow:
    **`DRY-RUN only`** checked, and click **`▶ Refresh from DRY-RUN`**.
 6. Afterwards run **`TRIM (defrag /L)`** (or let `Auto-TRIM` run).
 
-
 ================================================================================
 4. WHAT EVEN v9.18 CANNOT MOVE ON LIVE C:\
 ================================================================================
@@ -447,7 +460,6 @@ Recommended workflow:
 - resident mini-files (< ~700 B stored inside `$MFT`),
 - NTFS-compressed, sparse, and EFS-encrypted files,
 - hidden EFI boot partition (FAT32 outside `C:\`).
-
 
 ================================================================================
 5. COMPLETE CHANGELOG (ALL VERSIONS v6.0 – v9.18 WEBVIEW)
@@ -891,7 +903,6 @@ v7.0 GUI — NTFS Defrag API (`hybrid`/`move`), `SeBackupPrivilege`/
   `SeManageVolumePrivilege`, `Full Refresh`.
 v6.0 GUI — initial `tkinter` release: `NO_BUFFERING`, `P5`, Anti-jitter,
   `.tmp` + SHA-256 + `ReplaceFileW`, TBW cap, 32 GiB / 10s SLC pause, TRIM.
-
 
 ================================================================================
 6. REQUIREMENTS, BUILDING (.EXE), LICENSE & DISCLAIMER

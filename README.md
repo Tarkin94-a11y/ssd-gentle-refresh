@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-10.0_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-10.0.1_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -25,6 +25,8 @@
   <a href="https://ko-fi.com/tarkin94"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support_me-ff5e5b?logo=ko-fi&logoColor=white" /></a>
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
+
+**[Download for Windows x64 · v10.0.1](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.0.1)**
 
 ---
 
@@ -50,22 +52,38 @@
 | **V3 · Pure NTFS Move** | Relocates clusters within the volume without creating a backup copy. | Requires administrator rights and local NTFS. SHA verification defaults to on. |
 | **V4 · System Safe** | Requires a completed protected Scan of the same volume and uses Move with fixed safeguards. | Some files remain unavailable on a running system. |
 
-## v10.0 WebView · Account-free updates
+## v10.0.1 WebView · Saved queue handling
 
-In Pro mode open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.0 executable manually from [Releases](../../releases).
+Run a fresh Scan after upgrading from 10.0. Check the selection before applying a saved queue, especially after restarting.
+
+- V1–V4 check file and volume identity. A substituted file is skipped even if size and modification time match. Rescan if required identifiers are missing.
+- Selection changes are blocked during startup. A changed queue version requires a new confirmation.
+- Failed saves block queue operations and attempt to quarantine the previous queue with a .stale extension. Resolve the storage error and rescan. If the rename also fails, restarting can reload an older selection.
+- Reloading preserves measurement timestamps. Refresh requires a valid method.
+
+### V1–V4 audit and test results
+
+| Check | Result |
+|---|---|
+| Python, including 30 additional regression tests | 307/307 |
+| Czech and English WebView2 interface | 310/310 |
+| Isolated NTFS VHDX | 12 original and 3 new scenarios passed |
+| Windows EXE | Main module matched source. Launched and closed as a standard user. |
+
+VHDX tests covered replacement, cluster moves, hard links, open writers, write limits and resume. After queue reload, V1–V3 skipped a substitute with matching size and modification time and refreshed it after a new scan. V4 detected substitution and stopped the scan when required telemetry was missing.
+
+Successful V4 tests used simulated SMART and temperature readings. We did not test a live Windows system drive refresh, Windows restart or power loss. NTFS cluster moves do not establish physical NAND relocation.
+
+## Account-free updates
+
+In Pro mode open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.0.1 executable manually from [Releases](../../releases).
 
 - **Check at startup** is off by default. The switch on the Updates tab saves immediately. When enabled the app checks metadata at launch. Executables are downloaded only on request.
 - **Not now** dismisses the notice. **Skip version** suppresses automatic notifications for that version. Manual checks still show it.
 - **Download and verify** checks release immutability, file name, URL, size and SHA-256 against GitHub API metadata. It saves the new EXE beside the original. Close the old version before starting the new one. The app never launches or overwrites executables automatically.
 - Downloads are disabled during jobs and in diagnostics-only mode. Anonymous checks cannot see private releases even if your browser is signed in. If authorized, download the EXE from Releases manually in that case.
 
-## v9.19.11 WebView
-
-- **SMART** – V4 stops and explains when required health or temperature readings are unavailable. Missing readings alone no longer create a persistent V1–V3 hold. This also covers 9.19.10 records containing only missing readings without evidence of a fault. Actual SMART alarms and serious media errors still block Refresh on the affected volume. Back up data and investigate the disk first. A successful V4 Scan with satisfactory telemetry clears the hold.
-- **Locked files** – after the final sharing violation the file is counted once as locked. Close the application using it and retry the remaining queue. Repeat Scan if the file identity changed.
-- **Fragmentation** – when contiguous moves are preferred, NTFS Move looks for space for an entire extent in the current bitmap window while retaining the configured transfer chunk size. If space is insufficient or taken by another process, smaller runs remain available. The log warns if fragment count increases. Results depend on available space.
-
-## Upgrading from 9.19.9 and using V4
+## V4 requirements
 
 - Select **V4 System Safe** in the method list and run a fresh **Scan** after upgrading. V4 queues from 9.19.9 and earlier are rejected. Run as administrator for Refresh. Check the volume, disk number, Scan age, temperature, selected files and upper estimate against the write limit before confirming. Selective moves may write less.
 - Below 24 hours the standard workflow applies. Between 24 and 72 hours the input SHA pass also checks speed and removes fast files from the queue. Partial operations use resume checks. Selective ranges are confirmed individually. Repeat Scan after 72 hours or if the timestamp is invalid.
@@ -75,7 +93,7 @@ In Pro mode open **SSD Lab → Updates → Check version**. The app reads the la
 - Enable **Verify after reboot** independently in SSD Lab for future SHA-verified files. Open the app after restarting and leave it running. The scheduler checks estimated boot time every minute with a two-minute tolerance. It measures read speed, validates SHA and records results in the database. Manual verification may process future checks early.
 - V4 and HTML reports include SHA-verified file and byte counts, matched clusters, mapping failures, peak sampled temperature, changes in health and media errors, and incomplete verification. A dash indicates missing data. Results describe logical NTFS moves.
 
-## Changes in 9.19.9
+## Moves and resume
 
 - **V2–V4 moves** check file and volume identity and enforce the remaining write budget before each request. Confirmed SHA mismatches and serious read errors stop further writes and automatic TRIM.
 - **V3** retries temporarily locked files, prefers contiguous space and checks destination clusters by default. You can toggle all three options. The report shows fragment counts before and after relocation.
@@ -86,20 +104,18 @@ The budget tracks logical operations requested by the app. Cluster verification 
 
 ## Installation and build
 
-Windows 10/11 x64, WebView2 Runtime and Python 3.11+ for source builds. [Published releases](../../releases) may differ from main. For 10.0 use this source tree or a matching release.
+Windows 10/11 x64, WebView2 Runtime and Python 3.11+ for source builds. [Published releases](../../releases) may differ from main. For 10.0.1 use this source tree or a matching release.
 
 From the project root in PowerShell run
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v10.0_webview.py
+pythonw .\src\ssd_gentle_refresh_v10.0.1_webview.py
 ~~~
 
-**build.bat** produces **dist/SSDGentleRefresh_v10.0.exe**. See the [security policy](SECURITY.md).
+**build.bat** produces **dist/SSDGentleRefresh_v10.0.1.exe**. See the [security policy](SECURITY.md).
 
-## Verification scope
-
-Version 10.0 passed 277 program tests including 17 updater tests and 310 WebView2 checks. We tested the private repository response and replayed the download locally with GitHub metadata and the actual 9.19.11 EXE. The full public download path for this repository remains untested. The NTFS VHDX relocation results refer to version 9.19.11.
+## Run the tests
 
 Run the suites from the repository root
 
@@ -111,6 +127,7 @@ python -X utf8 tests/test_v4.py
 python -X utf8 tests/test_compat.py
 python -X utf8 tests/test_fix11.py
 python -X utf8 tests/test_updates.py
+python -X utf8 tests/test_audit100.py
 python -X utf8 tests/test_ui_100.py
 ~~~
 

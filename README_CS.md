@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-10.0_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-10.0.1_WebView-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -25,6 +25,8 @@
   <a href="https://ko-fi.com/tarkin94"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Podpořit-ff5e5b?logo=ko-fi&logoColor=white" /></a>
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
+
+**[Stáhnout pro Windows x64 · v10.0.1](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.0.1)**
 
 ---
 
@@ -50,22 +52,38 @@ V režimu **EZ** aplikace rozpozná svazek Windows a zvolí V4 pro systém, V1 p
 | **V3 · Čistý NTFS Move** | Přesouvá clustery na stejném svazku bez pomocné kopie. | Vyžaduje správce a místní NTFS. Ověření SHA je ve výchozím nastavení zapnuté. |
 | **V4 · System Safe** | Vyžaduje dokončený chráněný Scan stejného svazku a používá Move s pevnými ochranami. | Na živém systému zůstávají některé soubory nedostupné. |
 
-## v10.0 WebView · Aktualizace bez přihlášení
+## v10.0.1 WebView · Obnova z uložené fronty
 
-V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.0 ručním stažením EXE ze stránky [Releases](../../releases).
+Po přechodu z verze 10.0 proveď nový Scan. Před obnovou zkontroluj výběr ve frontě, zvlášť po restartu.
+
+- V1 až V4 kontrolují totožnost souboru i svazku. Záměna souboru se stejnou velikostí a časem změny vede k přeskočení položky. Pokud ve frontě chybí potřebné identifikátory, zopakuj Scan.
+- Výběr je uzamčený už během přípravy. Při změně verze fronty je nutné výběr znovu potvrdit.
+- Při selhání uložení se obnova z fronty zablokuje. Pokud to oprávnění dovolí, stará fronta se odloží do souboru s příponou .stale. Po chybě oprav příčinu a zopakuj Scan. Pokud se nepodařilo starou frontu odložit, po restartu může být dostupný starší výběr.
+- Po načtení fronty zůstává zachovaný čas měření. Obnova bez platné metody se nespustí.
+
+### Souhrnný audit V1–V4
+
+| Kontrola | Výsledek |
+|---|---|
+| Python včetně 30 doplňkových regresních testů | 307/307 |
+| České a anglické rozhraní WebView2 | 310/310 |
+| Izolovaný NTFS VHDX | 12 původních a 3 nové scénáře prošly |
+| EXE | Hlavní modul odpovídá zdroji. Aplikace se spustila a ukončila bez správce. |
+
+Na VHDX jsme ověřili přepis, přesuny clusterů, pevné odkazy, zámky, limit zápisu i pokračování. V1–V3 po načtení fronty přeskočily náhradní soubor se shodnou velikostí a časem změny a po novém Scanu jej obnovily. V4 rozpoznala záměnu a bez povinné telemetrie zastavila Scan.
+
+Při úspěšných testech V4 jsme simulovali SMART a teplotu. Netestovali jsme obnovu živého systémového disku, restart Windows ani výpadek napájení. Přesun clusterů NTFS nedokládá fyzické přemístění dat v NAND.
+
+## Aktualizace bez přihlášení
+
+V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.0.1 ručním stažením EXE ze stránky [Releases](../../releases).
 
 - **Kontrola při spuštění** je standardně vypnutá. Přepínač na záložce Aktualizace se uloží okamžitě. Při zapnutí se aplikace pokusí načíst informace při startu. Samotné EXE se stahuje jen na vyžádání.
 - **Nyní ne** zavře upozornění. **Přeskočit verzi** potlačí automatické upozornění pro danou verzi. Ruční kontrola ji stále zobrazí.
 - **Stáhnout a ověřit** zkontroluje neměnnost vydání, název, adresu, velikost a SHA-256 podle údajů GitHub API. Uloží nové EXE vedle původního. Před spuštěním nové verze ukonči starou. Aplikace žádné EXE sama nespouští ani nepřepisuje.
 - Během úlohy a v režimu Jen diagnostika je stahování zablokované. Soukromá vydání anonymní kontrola neuvidí ani při přihlášení v prohlížeči. Pokud máš oprávnění, stáhni v takovém případě EXE přímo ze stránky Releases.
 
-## v9.19.11 WebView
-
-- **SMART** – když V4 nezíská údaje o zdraví nebo teplotě, zastaví chráněnou operaci a vysvětlí proč. Samotné chybějící údaje nevytvoří trvalou blokaci V1–V3. Program rozpozná i starší záznamy 9.19.10, které obsahují jen neúplné údaje bez známek závady. Skutečné alarmy a závažné chyby média nadále blokují Refresh na daném svazku. Nejprve zálohuj data a prověř disk. Blokaci odstraní úspěšný Scan V4 s vyhovující telemetrií.
-- **Zamčené soubory** – po posledním neúspěšném pokusu o otevření při konfliktu sdílení se soubor vykáže jednou mezi zamčenými. Zavři aplikaci, která soubor používá, a spusť zbytek fronty. Při změně identity souboru zopakuj Scan.
-- **Fragmentace** – při zapnuté preferenci souvislého prostoru hledá NTFS Move v aktuální části mapy volné místo pro celý přesouvaný úsek. Přenos probíhá po původně nastavených blocích. Když místo nestačí nebo ho mezitím obsadí jiný proces, program zkusí menší úseky. Nárůst počtu fragmentů ohlásí v protokolu. Výsledek závisí na volném prostoru.
-
-## Přechod z 9.19.9 a používání V4
+## Pravidla V4
 
 - V nabídce metod vyber **V4 System Safe** a spusť nový **Scan**. Fronty V4 z verze 9.19.9 a starších nelze použít. Pro Refresh spusť aplikaci jako správce. Před potvrzením zkontroluj svazek, číslo disku, čas Scanu, teplotu, počet vybraných souborů a horní odhad objemu proti limitu. Selektivní přesun může zapsat méně.
 - Do 24 hodin platí běžný postup. Od 24 do 72 hodin se při vstupním čtení SHA znovu vyhodnotí rychlost. Už rychlé soubory vypadnou z fronty. Rozpracované přesuny mají vlastní kontrolu návaznosti a selektivní bloky se ověřují jednotlivě. Po 72 hodinách nebo při neplatném čase zopakuj Scan.
@@ -75,7 +93,7 @@ V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplika
 - V SSD Lab lze nezávisle zapnout **Ověřit po restartu** pro budoucí soubory ověřené SHA. Aplikaci po restartu otevři a ponech spuštěnou. Plánovač každou minutu kontroluje odhad času startu Windows s tolerancí dvou minut. Kontrola čte soubory, měří rychlost a ověřuje SHA. Výsledek ukládá do databáze. Ruční spuštění může vyřídit i budoucí kontroly.
 - Souhrn V4 a HTML report zobrazí soubory a bajty ověřené SHA, počet shodných clusterů, chyby mapy, nejvyšší vzorkovanou teplotu, změnu zdraví a chyb média a nedokončené kontroly. Pomlčka znamená nedostupný údaj. Výsledek popisuje logické přesuny v NTFS.
 
-## Změny ve verzi 9.19.9
+## Přesuny a pokračování
 
 - **Přesuny V2–V4** kontrolují identitu souboru a svazku i zbývající limit před každým požadavkem. Potvrzená neshoda SHA nebo závažná chyba čtení zastaví další zápisy i automatický TRIM.
 - **V3** standardně zopakuje dočasně zamčené soubory, upřednostní souvislé místo a ověří cílové clustery. Všechny tři volby můžeš přepnout. Report uvádí počet fragmentů před přesunem a po něm.
@@ -86,20 +104,18 @@ Limit zápisu sleduje logický objem operací aplikace. Ověření clusterů se 
 
 ## Instalace a sestavení
 
-Windows 10/11 x64, WebView2 Runtime a pro spuštění ze zdroje Python 3.11+. [Vydání ke stažení](../../releases) mohou mít jinou verzi než větev main. Pro verzi 10.0 použij zdroj z této větve nebo odpovídající vydání.
+Windows 10/11 x64, WebView2 Runtime a pro spuštění ze zdroje Python 3.11+. [Vydání ke stažení](../../releases) mohou mít jinou verzi než větev main. Pro verzi 10.0.1 použij zdroj z této větve nebo odpovídající vydání.
 
 V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v10.0_webview.py
+pythonw .\src\ssd_gentle_refresh_v10.0.1_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v10.0.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v10.0.1.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
-## Rozsah ověření
-
-Verze 10.0 prošla 277 testy programu včetně 17 testů aktualizací a 310 kontrolami WebView2. Ověřili jsme odpověď soukromého repozitáře a lokálně přehráli stažení s metadaty GitHubu a skutečným EXE 9.19.11. Veřejné stažení z tohoto repozitáře zatím nebylo ověřeno. Výsledky reálných přesunů na NTFS VHDX se vztahují k verzi 9.19.11.
+## Spuštění testů
 
 Testy spouštěj v tomto pořadí z kořene projektu
 
@@ -111,6 +127,7 @@ python -X utf8 tests/test_v4.py
 python -X utf8 tests/test_compat.py
 python -X utf8 tests/test_fix11.py
 python -X utf8 tests/test_updates.py
+python -X utf8 tests/test_audit100.py
 python -X utf8 tests/test_ui_100.py
 ~~~
 

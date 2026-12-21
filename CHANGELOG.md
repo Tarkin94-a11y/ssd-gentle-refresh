@@ -2,38 +2,42 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v10.0.1 WebView · Saved queue handling
+
+Run a fresh Scan after upgrading from 10.0. Check the selection before applying a saved queue, especially after restarting.
+
+- V1–V4 check file and volume identity. A substituted file is skipped even if size and modification time match. Rescan if required identifiers are missing.
+- Selection changes are blocked during startup. A changed queue version requires a new confirmation.
+- Failed saves block queue operations and attempt to quarantine the previous queue with a .stale extension. Resolve the storage error and rescan. If the rename also fails, restarting can reload an older selection.
+- Reloading preserves measurement timestamps. Refresh requires a valid method.
+
+### V1–V4 audit and test results
+
+| Check | Result |
+|---|---|
+| Python, including 30 additional regression tests | 307/307 |
+| Czech and English WebView2 interface | 310/310 |
+| Isolated NTFS VHDX | 12 original and 3 new scenarios passed |
+| Windows EXE | Main module matched source. Launched and closed as a standard user. |
+
+VHDX tests covered replacement, cluster moves, hard links, open writers, write limits and resume. After queue reload, V1–V3 skipped a substitute with matching size and modification time and refreshed it after a new scan. V4 detected substitution and stopped the scan when required telemetry was missing.
+
+Successful V4 tests used simulated SMART and temperature readings. We did not test a live Windows system drive refresh, Windows restart or power loss. NTFS cluster moves do not establish physical NAND relocation.
+
 ## v10.0 WebView · Account-free updates
 
-In Pro mode open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.0 executable manually from [Releases](../../releases).
+In Pro mode open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.0.1 executable manually from [Releases](../../releases).
 
 - **Check at startup** is off by default. The switch on the Updates tab saves immediately. When enabled the app checks metadata at launch. Executables are downloaded only on request.
 - **Not now** dismisses the notice. **Skip version** suppresses automatic notifications for that version. Manual checks still show it.
 - **Download and verify** checks release immutability, file name, URL, size and SHA-256 against GitHub API metadata. It saves the new EXE beside the original. Close the old version before starting the new one. The app never launches or overwrites executables automatically.
 - Downloads are disabled during jobs and in diagnostics-only mode. Anonymous checks cannot see private releases even if your browser is signed in. If authorized, download the EXE from Releases manually in that case.
 
-Version 10.0 passed 277 program tests including 17 updater tests and 310 WebView2 checks. We tested the private repository response and replayed the download locally with GitHub metadata and the actual 9.19.11 EXE. The full public download path for this repository remains untested. The NTFS VHDX relocation results refer to version 9.19.11.
-
 ## v9.19.11 WebView
 
 - **SMART** – V4 stops and explains when required health or temperature readings are unavailable. Missing readings alone no longer create a persistent V1–V3 hold. This also covers 9.19.10 records containing only missing readings without evidence of a fault. Actual SMART alarms and serious media errors still block Refresh on the affected volume. Back up data and investigate the disk first. A successful V4 Scan with satisfactory telemetry clears the hold.
 - **Locked files** – after the final sharing violation the file is counted once as locked. Close the application using it and retry the remaining queue. Repeat Scan if the file identity changed.
 - **Fragmentation** – when contiguous moves are preferred, NTFS Move looks for space for an entire extent in the current bitmap window while retaining the configured transfer chunk size. If space is insufficient or taken by another process, smaller runs remain available. The log warns if fragment count increases. Results depend on available space.
-
-### V1–V4 audit results
-
-| Windows test suite | Passed |
-| --- | ---: |
-| Program tests across V1–V4 | 260/260 |
-| Czech and English WebView2 interface checks | 303/303 |
-| Integration scenarios on an isolated NTFS VHDX | 12/12 |
-
-- **File integrity.** V1 and V2 replacements preserved SHA-256, file size, modification time and permissions. NTFS moves also preserved file IDs. Both hard links remained usable after V2 moved their shared data once.
-- **Fragmentation.** Across six verified whole-file moves, the fragment count fell from three to two in two cases and stayed unchanged in four. These results depend on the layout of free space.
-- **Recovery and write limits.** A selective move relocated only the requested 512 of 2,048 clusters. An interrupted 8 MiB move resumed after 1 MiB and completed the remaining 7 MiB. A separate over-budget request left the file and its cluster map unchanged.
-- **Queue handling.** A locked file counted once and moved after the writer closed. After reloading the queue, V4 skipped a replacement file with a different ID even though its size and modification time matched the original.
-- **Release verification.** The main Python code embedded in the [v9.19.11 executable](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v9.19.11) matched the compiled test source. GitHub CLI verified the executable against the immutable release.
-
-**Test limits.** The backend performed real NTFS moves. V4 stopped when required telemetry was unavailable, without creating a persistent hold. Successful V4 moves used simulated SMART and temperature readings. The audit did not establish safety on a live Windows system volume, recovery across an actual reboot or a physical NAND refresh benefit.
 
 ## v9.19.10 WebView (local build, included in 9.19.11)
 
@@ -93,8 +97,6 @@ UX cleanup release on top of `v9.19.1 WebView`:
 
 ![v1–v4 Method Dropdown with v4 System Safe](assets/screenshot_methods_v1_v4.png)
 
-*Verified: static audit `dup_top={} api=38/38 missing=[] i18n=302/302 diff=[] synwarn=0`, backend `v1–v4` & `v4 System Safe` checks passed, `10/10` headless Edge CDP checks (`0` JS exceptions), local EXE `0` bytecode diffs (without `--uac-admin`).*
-
 ## v9.19.1 WebView (2026-12-21)
 
 UX hardening patch release on top of `v9.19 WebView`:
@@ -107,8 +109,6 @@ UX hardening patch release on top of `v9.19 WebView`:
   - Internal machine keys (`apply`, `use_dry_queue`, `mode: "dry-run"`, `ssd_gentle_refresh_queue.json`, `sgr20.sqlite`, `sgr20.options.json`) remain untouched for backward compatibility.
 
 ![Diagnostics-only Mode Lock & Scan/Refresh Labels](assets/screenshot_diag_lock.png)
-
-*Verified: `9/9` headless Edge CDP checks (`0` JS exceptions), static audit `dup_top={} api=38/38 missing=[] i18n=301/301 diff=[] synwarn=0`, local EXE `0` bytecode diffs (without `--uac-admin`).*
 
 ## v9.19 WebView (2026-12-21)
 
@@ -230,15 +230,7 @@ Tracks operation phases in SQLite (`DISCOVERED → SCANNED → ... → FINAL_VER
 - Short-write byte accounting before raising `IOError` (closes `test_short_write`).
 - `_inside_refresh_backup()` excludes `.ssdrefresh.bak.<pid>.<hex8>` directories from scanning and queueing (closes `test_backup_not_scan_target`).
 
-### Verification Summary
-- **Static audit:** `dup_top={}`, `api=38/38`, `missing=[]`, `i18n=301/301`, `diff=[]`, `synwarn=0`.
-- **Backend suite:** `57/57 passed` (live read-only `C:\`, `D:\`, `G:\` + isolated NTFS/exFAT `replace E2E` + cross-process `Global\` mutex).
-- **Heatmap & SSD Lab Edge CDP suite:** `13/13 passed`, `0 JS runtime exceptions`.
-- **Astra v9.18 `WindowsIO` regression checks:** all real `WindowsIO` tests pass — including all 6 previously failing `v9.18` scenarios (`test_changed_temp`, `test_retry_changed_temp`, `test_recovery_before_check`, `test_short_write`, `test_backup_not_scan_target`, `test_real_readonly`). *(6 mock-based `Audit` tests from `test_v918.py` differ due to the extra destination-handle read in `test_collision_retry` and mock `os` objects passed into `_inside_refresh_backup`.)*
-- **Local EXE:** `SSDGentleRefresh_v9.19.exe` (`13,917,359 B`, SHA-256 `3698BDE851B8FD76DA40DA06B09DD81D1247C4FACC860C9D1CED2752F93AC47E`, **0 bytecode diffs**, built without `--uac-admin`).
-
 ## v9.18 WebView (2026-12-20)
-Closes all **6 findings** from the extended GPT 6.3 Astra verification of v9.17 (**60/60 updated + new regression tests pass**, including `FILE_SHARE_READ` write-blocking proof, pre-existing backup-dir collision, `SourceModifiedError` TBW accounting, and real read-only file replace). In-app audit subtitle updated to **"Audited as of v9.18"** / **"Auditováno k verzi v9.18"**.
 - **#1 (`1176`/`1177` recovery collision keeps verified `.tmp`):** Added `keep_tmp_on_error` set at entry to recovery (and on missing-original failure after retries); generic `except BaseException:` cleanup never removes the verified copy once recovery is entered.
 - **#2 (single TBW accounting across all Replace outcomes):** Moved `written_out` / `file_size` accounting into one nested `try ... finally:` around `refresh_single_file_replace()` so `ReplaceConflictError` and `SourceModifiedError` (as well as `OSError`/`RuntimeError`/`StopRequested`/success) consume budget accurately without inflating `refreshed_files` or running past `max_write_gb`.
 - **#3 (exclusive per-operation backup directory):** Created a fresh `.ssdrefresh.bak.<pid>.<hex8>` directory via `os.mkdir` (retrying up to 8× on `FileExistsError`) and placed `backup.ssdrefresh.bak` inside it; removed only with `os.rmdir` when empty, so prior backups can never be overwritten or deleted.
@@ -247,7 +239,6 @@ Closes all **6 findings** from the extended GPT 6.3 Astra verification of v9.17 
 - **#6 (`TRIM` & Auto-TRIM thread-start failure cleanup):** Handled `threading.Thread` creation/start failures in both `_run_trim_inner` and `_worker_run` Auto-TRIM handoff (plus `_worker_thread = None` / `set_prevent_sleep(False)` in `_start_job_inner`), restoring idle state, releasing the disk mutex, clearing sleep prevention, and reporting the error cleanly.
 
 ## v9.17 WebView (2026-12-20)
-Closes all **5 findings** from the extended GPT 6.3 Astra verification of v9.16 (all 10 real `WindowsIO` tests pass; 44/45 on the unmodified v9.16 test script where the sole mock difference `test_collision_retry` reflects the new 5th `CreateFileW` call verifying backup SHA-256). In-app audit subtitle updated to **"Audited as of v9.17"** / **"Auditováno k verzi v9.17"**.
 - **#1 (same-size, same-mtime late edit):** Before deleting `.ssdrefresh.bak` after `ReplaceFileW`, verify its primary-stream **SHA-256** against `src_digest` under a `FILE_SHARE_READ` handle (no concurrent writer allowed while hashing). Mismatch or read failure keeps `.ssdrefresh.bak` on disk and raises dedicated `ReplaceConflictError` (logged as CSV `conflict_post_replace`, `errors += 1`, NOT `skipped_modified`).
 - **#2 (reappearing target during `1176`/`1177` recovery):** Switched recovery from `os.replace` to `os.rename` (`MoveFileW`), which fails atomically with `FileExistsError` instead of overwriting a newly created file; stops retrying immediately and keeps both paths untouched.
 - **#3 (`unknown` / `missing` backup state):** Explicitly handle `_win32_path_state(win_bak) != "exists"` by raising `ReplaceConflictError` naming `win_bak` (never reports silent success).
@@ -256,7 +247,6 @@ Closes all **5 findings** from the extended GPT 6.3 Astra verification of v9.16 
 - Updated technical specs section 2.3 A (unique `.tmp` name, `CREATE_NEW`, no foreign `.tmp` attribute changes, no `WRITE_THROUGH`, `lpBackupFileName` SHA-256 check, `os.rename` recovery).
 
 ## v9.16 WebView (2026-12-20)
-Closes all **7 remaining / new items** from the extended GPT 6.3 Astra verification of v9.15 (**35/35 regression tests now pass**). In-app audit subtitle updated to **"Audited as of v9.16"** / **"Auditováno k verzi v9.16"**.
 - **#01 (last-window concurrent edit):** Pass unique `lpBackupFileName` (`.<base>.<pid>.<hex8>.ssdrefresh.bak`) to `ReplaceFileW`; verify replaced file metadata against `orig_st` atomically afterwards — clean up backup when unchanged, or preserve BOTH versions on disk and raise `SourceModifiedError` naming the backup when a concurrent edit landed in the final window.
 - **#03 (direct Move cluster budget):** Apply the same cluster-aligned TBW budget check to direct `NTFS Move` as to `hybrid` fallback.
 - **#05 (subfolder-mounted volume):** Refuse to bind `VolumeMoveContext`, thermal guard, `Auto-TRIM`, or manual `run_trim` to the host drive letter when `real_root` is a subfolder mount (e.g. `C:\mnt\ssd\`).
@@ -267,7 +257,6 @@ Closes all **7 remaining / new items** from the extended GPT 6.3 Astra verificat
 - Cleaned remaining documentation discrepancies (stray `9.13` / `v99` temp filename, language-switch scope, observed `ReadFile` throughput vs NAND assumption).
 
 ## v9.15 WebView (2026-12-20)
-Fixes all **12 findings** from the independent GPT 6.3 Astra regression audit (24/24 regression tests now pass) plus wording clarifications. In-app audit notice updated to **"Audited as of v9.15"** / **"Auditováno k verzi v9.15"**.
 - **P0 Data-Loss Fixes:**
   - **#01:** Re-verify source `st_size`, `st_mtime_ns`, `st_ino`, `st_nlink <= 1`, and `StopRequested` before **every** `ReplaceFileW` retry attempt so a concurrent edit during retry backoff is never overwritten.
   - **#02:** Allocate unique per-attempt `.tmp` filenames (`.<base>.<pid>.<hex8>.ssdrefresh.tmp`) strictly with `CREATE_NEW` and track `tmp_created_by_us` — never touch, chmod, overwrite, or delete pre-existing `.ssdrefresh.tmp` files.
@@ -287,7 +276,6 @@ Fixes all **12 findings** from the independent GPT 6.3 Astra regression audit (2
   - Updated READMEs to separate observed `ReadFile` throughput from the NAND charge-drift hypothesis, fix stray `9.13` references and temp filenames, and clarify that live language switches apply immediately to UI and new jobs.
 
 ## v9.14 WebView (2026-12-20)
-Full 4-agent stability, controller-compatibility, data-integrity, and UI audit preparing **SSD Gentle Refresh** for public release. In-app audit notice updated to **"Audited as of v9.14"** / **"Auditováno k verzi v9.14"**.
 - **Controller & Telemetry Compatibility:** Added `resolve_volume_info()` (mount points, `subst`, volume GUIDs, `fs_type`, `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS` for Storage Spaces/spanned volumes), `SetErrorMode` + empty removable slot skipping + sibling partition dedup, strict bus-scoped IOCTL probing (NVMe Log `0x02`/Identify only on `NVMe`/`NVMe-oF`, ATA only on `SATA`/`ATA`, SAT-16 only on fixed `USB`/`SAS`), Admin `GENERIC_READ|GENERIC_WRITE` pass-through handles for SATA/USB SMART, ATA error status & all-`0x00`/`0xFF` rejection, Attr `231` strictly `media_type == "SSD"`, NVMe Log `0x02` descriptor validation (`p_type==3`, `p_dtype==2`, `p_len` bounds, non-clobber retry), fixed double-273 K subtraction (`allow_kelvin=False`), `0–115 °C` support, `SetupAPI`/`CfgMgr32` per-device bounds & `DEVPROP_TYPE_UINT32` checks, and hardened WMI PowerShell fallback (`-NonInteractive`, `DEVNULL`, 6 s timeout).
 - **Concurrency & Locking:** Fixed `Global\SSDGentleRefresh_Disk_<N>` mutex DACL (`SY`/`BA` full, `AU` `SYNCHRONIZE|READ_CONTROL|MUTEX_MODIFY_STATE`) + **`OpenMutexW` fallback** before `Local\` so separate processes/elevations truly share the same `Global\` lock; added timeout cancellation (no leaked thread/mutex) and multi-disk `_MultiDiskMutexToken` rollback.
 - **Engine & Data Integrity:** Added `FILE_ATTRIBUTE_INTEGRITY_STREAM` (ReFS) to `UNSUPPORTED_ATTR_MASK`; skipped `SetEndOfFile` pre-allocation on non-NTFS (`exFAT`/`FAT32`); dropped per-chunk `FILE_FLAG_WRITE_THROUGH` on `.tmp` (eliminates USB/DRAM-less FUA storms while keeping `FlushFileBuffers` + SHA-256 read-back); added `_win32_path_state()` so AV/access errors never trigger `os.replace` fallback after `ReplaceFileW`; added `FILE_FLAG_OPEN_REPARSE_POINT`, live attribute re-check, `win_tmp` symlink/hardlink unlink guard, `SeRestorePrivilege`/`SeSecurityPrivilege` best-effort, `ERROR_HANDLE_DISK_FULL`, UTF-16 `tmp_name` length check, `ERROR_HANDLE_EOF`, `MIN_P5_BLOCK_BYTES` scaling for `< 4 MiB` blocks, `confirm_slow_zone` shrink guard, `AlignedBuffer` bounds + `__del__`, `is_cloud_entry` `CLOUD_FILE_MASK` + Dropbox/Google Drive/iCloud/Nextcloud folder skipping, `load_done_log` UTF-8 BOM/finite/`normpath`, and `fsync` + `.tmp` cleanup in `_atomic_write_json`.

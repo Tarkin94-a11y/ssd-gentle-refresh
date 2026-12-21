@@ -1,21 +1,39 @@
+## v10.0.1 WebView · Obnova z uložené fronty
+
+Po přechodu z verze 10.0 proveď nový Scan. Před obnovou zkontroluj výběr ve frontě, zvlášť po restartu.
+
+- V1 až V4 kontrolují totožnost souboru i svazku. Záměna souboru se stejnou velikostí a časem změny vede k přeskočení položky. Pokud ve frontě chybí potřebné identifikátory, zopakuj Scan.
+- Výběr je uzamčený už během přípravy. Při změně verze fronty je nutné výběr znovu potvrdit.
+- Při selhání uložení se obnova z fronty zablokuje. Pokud to oprávnění dovolí, stará fronta se odloží do souboru s příponou .stale. Po chybě oprav příčinu a zopakuj Scan. Pokud se nepodařilo starou frontu odložit, po restartu může být dostupný starší výběr.
+- Po načtení fronty zůstává zachovaný čas měření. Obnova bez platné metody se nespustí.
+
+### Souhrnný audit V1–V4
+
+| Kontrola | Výsledek |
+|---|---|
+| Python včetně 30 doplňkových regresních testů | 307/307 |
+| České a anglické rozhraní WebView2 | 310/310 |
+| Izolovaný NTFS VHDX | 12 původních a 3 nové scénáře prošly |
+| EXE | Hlavní modul odpovídá zdroji. Aplikace se spustila a ukončila bez správce. |
+
+Na VHDX jsme ověřili přepis, přesuny clusterů, pevné odkazy, zámky, limit zápisu i pokračování. V1–V3 po načtení fronty přeskočily náhradní soubor se shodnou velikostí a časem změny a po novém Scanu jej obnovily. V4 rozpoznala záměnu a bez povinné telemetrie zastavila Scan.
+
+Při úspěšných testech V4 jsme simulovali SMART a teplotu. Netestovali jsme obnovu živého systémového disku, restart Windows ani výpadek napájení. Přesun clusterů NTFS nedokládá fyzické přemístění dat v NAND.
+
 ## v10.0 WebView · Aktualizace bez přihlášení
 
-V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.0 ručním stažením EXE ze stránky [Releases](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases).
+V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.0.1 ručním stažením EXE ze stránky [Releases](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases).
 
 - **Kontrola při spuštění** je standardně vypnutá. Přepínač na záložce Aktualizace se uloží okamžitě. Při zapnutí se aplikace pokusí načíst informace při startu. Samotné EXE se stahuje jen na vyžádání.
 - **Nyní ne** zavře upozornění. **Přeskočit verzi** potlačí automatické upozornění pro danou verzi. Ruční kontrola ji stále zobrazí.
 - **Stáhnout a ověřit** zkontroluje neměnnost vydání, název, adresu, velikost a SHA-256 podle údajů GitHub API. Uloží nové EXE vedle původního. Před spuštěním nové verze ukonči starou. Aplikace žádné EXE sama nespouští ani nepřepisuje.
 - Během úlohy a v režimu Jen diagnostika je stahování zablokované. Soukromá vydání anonymní kontrola neuvidí ani při přihlášení v prohlížeči. Pokud máš oprávnění, stáhni v takovém případě EXE přímo ze stránky Releases.
 
-Verze 10.0 prošla 277 testy programu včetně 17 testů aktualizací a 310 kontrolami WebView2. Ověřili jsme odpověď soukromého repozitáře a lokálně přehráli stažení s metadaty GitHubu a skutečným EXE 9.19.11. Veřejné stažení z tohoto repozitáře zatím nebylo ověřeno. Výsledky reálných přesunů na NTFS VHDX se vztahují k verzi 9.19.11.
-
 ## v9.19.11 WebView
 
 - **SMART** – když V4 nezíská údaje o zdraví nebo teplotě, zastaví chráněnou operaci a vysvětlí proč. Samotné chybějící údaje nevytvoří trvalou blokaci V1–V3. Program rozpozná i starší záznamy 9.19.10, které obsahují jen neúplné údaje bez známek závady. Skutečné alarmy a závažné chyby média nadále blokují Refresh na daném svazku. Nejprve zálohuj data a prověř disk. Blokaci odstraní úspěšný Scan V4 s vyhovující telemetrií.
 - **Zamčené soubory** – po posledním neúspěšném pokusu o otevření při konfliktu sdílení se soubor vykáže jednou mezi zamčenými. Zavři aplikaci, která soubor používá, a spusť zbytek fronty. Při změně identity souboru zopakuj Scan.
 - **Fragmentace** – při zapnuté preferenci souvislého prostoru hledá NTFS Move v aktuální části mapy volné místo pro celý přesouvaný úsek. Přenos probíhá po původně nastavených blocích. Když místo nestačí nebo ho mezitím obsadí jiný proces, program zkusí menší úseky. Nárůst počtu fragmentů ohlásí v protokolu. Výsledek závisí na volném prostoru.
-
-Ve Windows prošlo 260 testů programu, 303 kontrol rozhraní WebView2 a 12 scénářů na izolovaném NTFS VHDX. Testy backendu ověřily skutečné přesuny, SHA-256, hardlinky, oprávnění, vybraný rozsah, pokračování, limit a obnovení fronty po uvolnění zámku. Bez potřebné telemetrie V4 správně zastavila Scan. Pro úspěšné přesuny V4 byly údaje SMART a teplota simulované. Živý systém, skutečný restart ani přínos pro NAND jsme tímto testem neověřili.
 
 ## v9.19.10 WebView (historické chování)
 
@@ -57,7 +75,6 @@ V2 kontroluje identitu, čas, velikost, skutečné rozsahy a zbývající limit 
 
 Vydání zahrnuje také upravitelné předvolby v1–v3, uzamčené ochrany v4, obnovu výchozího nastavení, sedm skupin výluk a zjednodušený EZ. EZ ověří svazek Windows a zvolí v4 pro systém, v1 pro data nebo odpovídající metodu datové fronty.
 
-
 Archiv specifikace předchozí verze
 ================================================================================
 SSD GENTLE REFRESH v9.19 WEBVIEW (ČEŠTINA)
@@ -78,7 +95,6 @@ Poznámka k archivu readme:
   changelog je převzat ze souhrnů v readme v8.2 / v8.5 / v8.6.
 - Verze v9.0 / v9.1 (prototyp ssd_gentle_refresh_v9_webview.py) nemají v
   C:\Tools samostatný readme soubor; větev WebView2 je zdokumentována od v9.2.
-
 
 ================================================================================
 # SSD Gentle Refresh 9.19 WebView
@@ -133,7 +149,6 @@ Vedle původních souborů vznikají sgr20.options.json, sgr20.sqlite a případ
 
 Text „auditováno GPT-6.3 Astra“ je zadaný popisek lišty. Rozsah provedených ověření popisuje AUDIT_920_cs.md. Nejde o nezávislou certifikaci.
 
-
 Následující popis základních funkcí platí bez zapnutých přepínačů SSD Lab.
 U chráněných režimů mají pravidla výše přednost před běžnými profily.
 
@@ -178,7 +193,6 @@ z toho, že čerstvě zapsaná data ještě leží v rychlé SLC nebo DRAM cache
 SSD. O fyzickém umístění dat rozhoduje řadič. Z naměřené rychlosti nelze
 určit stav konkrétních buněk NAND. Pro srovnání spusť další DRY-RUN
 s odstupem a použij funkci Porovnat CSV.
-
 
 ================================================================================
 2. KOMPLETNÍ TECHNICKÁ SPECIFIKACE (v9.19 WEBVIEW)
@@ -458,7 +472,6 @@ C) `hybrid` — v7 Systémový hybrid (alternativa pro `C:\`):
   `SSDGentleRefresh_WebView2_v919\pid_<pid>\`.
 - Export PNG: `1600×860 px` přímo z HTML5 Canvasu (v jazyce aktivního UI).
 
-
 ================================================================================
 3. PŘEHLED PROFILŮ, PŘEPÍNAČŮ A DOPORUČENÝ POSTUP
 ================================================================================
@@ -503,7 +516,6 @@ Hlášení může obsahovat očekávanou cestu k souboru, který už není dostu
 Program při konfliktu automaticky nevrací starou verzi. Porovnej obsah
 s nezávislou zálohou, než některou kopii nahradíš nebo odstraníš.
 
-
 ================================================================================
 4. CO NA ŽIVÉM SYSTÉMOVÉM DISKU C:\ NEPŘESUNE ANI v9.19
 ================================================================================
@@ -512,7 +524,6 @@ s nezávislou zálohou, než některou kopii nahradíš nebo odstraníš.
 - residentní mini-soubory (< ~700 B uvnitř `$MFT`),
 - NTFS komprimované, sparse a EFS šifrované soubory,
 - skrytý oddíl EFI (FAT32 mimo `C:\`).
-
 
 ================================================================================
 5. KOMPLETNÍ CHANGELOG (HISTORIE VŠECH VERZÍ v6.0 – v9.19 WEBVIEW)
@@ -987,7 +998,6 @@ v7.0 GUI — NTFS Defrag API (`hybrid`/`move`), `SeBackupPrivilege`/
   `SeManageVolumePrivilege`, režim `Full Refresh`.
 v6.0 GUI — základní GUI (`tkinter`), `NO_BUFFERING`, `P5`, Anti-jitter,
   `.tmp` + SHA-256 + `ReplaceFileW`, TBW limit, 32 GiB / 10s SLC pauza, TRIM.
-
 
 ================================================================================
 6. POŽADAVKY, VLASTNÍ KOMPILACE (.EXE), LICENCE A UPOZORNĚNÍ

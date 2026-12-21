@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v10.0 WebView
+# SSD Gentle Refresh v10.0.1 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "10.0 WebView"
+VERSION = "10.0.1 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -1931,10 +1931,7 @@ def _atomic_write_json(path: str, payload: Any) -> None:
         with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
             f.flush()
-            try:
-                os.fsync(f.fileno())
-            except OSError:
-                pass
+            os.fsync(f.fileno())
         os.replace(tmp_path, path)
     except Exception:
         try:
@@ -3028,6 +3025,7 @@ def scan_file_blocks(
     file_size_hint: int = 0,
     progress_cb=None,
     lang: str = DEFAULT_LANG,
+    scan_identity=None,
 ) -> Tuple[float, float, int, int, Optional[str]]:
     flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL
     if use_backup_semantics:
@@ -3038,6 +3036,7 @@ def scan_file_blocks(
         raise ctypes.WinError(ctypes.get_last_error())
 
     try:
+        if scan_identity:check_move_handle(h,scan_identity)
         session=getattr(_X,'run',None)
         if session and session.capture and session.cs:
             try:session.ext=get_file_extents(h)
@@ -3287,6 +3286,7 @@ def refresh_single_file_replace(
     written_out: Optional[List[int]] = None,
     chunk_cb=None,
     expected_mtime_ns: Optional[int] = None,
+    expected_identity=None,
 ) -> Tuple[float, str, Optional[str]]:
     parent_dir = os.path.dirname(win_orig)
     base_name = os.path.basename(win_orig)
@@ -3319,6 +3319,8 @@ def refresh_single_file_replace(
     bak_dir: Optional[str] = None
     win_bak: Optional[str] = None
     orig_st = os.lstat(win_orig)
+    if expected_identity and x_fingerprint(orig_st)!=expected_identity:
+        raise SourceModifiedError('File ID')
     if expected_mtime_ns is not None and orig_st.st_mtime_ns != expected_mtime_ns:
         raise SourceModifiedError(_tr(lang, "Změnil se čas zdroje.", "Source timestamp changed."))
     if orig_st.st_size != file_size:
@@ -3357,6 +3359,9 @@ def refresh_single_file_replace(
 
         h_tmp = INVALID_HANDLE_VALUE
         try:
+            if expected_identity:
+                check_move_handle(h_src,expected_identity)
+                x_guard(win_orig,expected_identity)
             live_attrs = kernel32.GetFileAttributesW(win_orig)
             if live_attrs != INVALID_FILE_ATTRIBUTES:
                 if (live_attrs & FILE_ATTRIBUTE_REPARSE_POINT) or (live_attrs & UNSUPPORTED_ATTR_MASK) or (live_attrs & (FILE_ATTRIBUTE_OFFLINE | CLOUD_FILE_MASK)):
@@ -3554,6 +3559,7 @@ def refresh_single_file_replace(
         last_err = None
         for attempt in range(5):
             check_pause_and_stop(stop_event, pause_event)
+            if expected_identity:x_guard(win_orig,expected_identity)
             cur_st_try = os.lstat(win_orig)
             if (
                 cur_st_try.st_size != orig_st.st_size
@@ -3628,7 +3634,7 @@ def refresh_single_file_replace(
                             x_phase('REPLACED',bak=win_bak)
                             recovered = True
                             break
-                        except FileExistsError:
+                        except FileExistsError as collision:
                             raise RuntimeError(
                                 _tr(
                                     lang,
@@ -3639,7 +3645,7 @@ def refresh_single_file_replace(
                                     f"BOTH copies were left untouched — target: {display_path(win_orig)} | "
                                     f"verified copy: {display_path(win_tmp)}",
                                 )
-                            )
+                            ) from collision
                         except OSError as e_rec:
                             rec_err = e_rec
                             time.sleep(0.25 * (rec_try + 1))
@@ -3746,8 +3752,7 @@ def refresh_single_file_replace(
 
 # 9.19 – local diagnostics and protected operations
 import sqlite3, fnmatch, html, statistics
-from contextlib import closing, nullcontext
-from pathlib import Path
+from contextlib import closing
 
 _X = threading.local()
 METHOD_SWITCHES = {'replace': {'include_system': False, 'full_refresh': False, 'verify_move_sha': False, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False, 'retry_locked': False, 'prefer_contiguous': False, 'verify_clusters': False}, 'hybrid': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': True, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}, 'move': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}, 'safe': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': True, 'system_exclusions': True, 'hybrid_fallback': False, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}}
@@ -3931,6 +3936,17 @@ def x_clip(extents,spans):
 
 def x_disk_id(info):
     return str(info.get('vol_guid') or info.get('vol_serial') or info.get('real_root') or '').upper()
+
+def queue_volume(info):
+    # A drive letter alone is not a stable volume identity.
+    if not (info.get('vol_guid') or info.get('vol_serial')):
+        return ''
+    return x_disk_id(info)
+
+def queue_identity(c):
+    fp=c.get('identity')
+    return (isinstance(fp,list) and len(fp)==4 and all(isinstance(v,str) and v.isdecimal() for v in fp)
+            and fp[1].strip('0')!='' and fp[2]==str(c.get('size')) and fp[3]==str(c.get('mtime_ns')))
 
 def x_fingerprint(st):
     return [str(st.st_dev),str(st.st_ino),str(st.st_size),str(st.st_mtime_ns)]
@@ -4161,7 +4177,7 @@ def v4_summary(data,lang):
     labels=_tr(lang,['Soubory Move + SHA / bajty','Shodné clustery / chyby mapy','Max. naměřeno °C','Chyby média','Zdraví %','Čeká na SHA / chyby integrity','Částečné přesuny / čeká na Move','Po přeměření rychlé / odloženo při údržbě'],
                     ['Move + SHA files / bytes','Matched clusters / map failures','Peak sampled °C','Media errors','Health %','Pending SHA / integrity failures','Partial moves / waiting for Move','Fast on retest / deferred for maintenance'])
     def pair(a,b):return f"{st.get(a,0)} / {st.get(b,0)}"
-    return list(zip(labels,[pair('verified_moves','verified_move_bytes'),pair('verified_clusters','map_errors'),data.get('peak_c','—'),change('media_errors'),change('health_pct'),pair('pending_verify','integrity_errors'),pair('partial_moves','waiting_move'),pair('fast4','deferred4')]))
+    return list(zip(labels,[pair('verified_moves','verified_move_bytes'),pair('verified_clusters','map_errors'),data.get('peak_c','—'),change('media_errors'),change('health_pct'),pair('pending_verify','integrity_errors'),pair('partial_moves','waiting_move'),pair('fast4','deferred4')],strict=True))
 
 def x_preflight(opt,raw,meta,vol,lang):
     apply=bool(raw.get('apply'))
@@ -4322,7 +4338,7 @@ def outcome(rows):
         values=[(r[key],r['after_'+key]) for r in pairs if r.get(key)!=None and r.get('after_'+key)!=None]
         if values:
             reducer=sum if key=='slow' else statistics.mean
-            result[key]=[round(reducer(series),1) for series in zip(*values)]
+            result[key]=[round(reducer(series),1) for series in zip(*values,strict=True)]
     return result
 
 def region_details(rows,extents,cluster,capacity,threshold):
@@ -4646,8 +4662,8 @@ def x_report_html(db,rid,lang):
     def table(labels,rows):
         return '<table><tr>'+''.join('<th>'+esc(x)+'</th>' for x in labels)+'</tr>'+''.join('<tr>'+''.join('<td>'+esc(y)+'</td>' for y in row)+'</tr>' for row in rows)+'</table>'
     d=r['data']
-    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 10.0</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
-    content+='<h1>SSD Gentle Refresh 10.0 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
+    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 10.0.1</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
+    content+='<h1>SSD Gentle Refresh 10.0.1 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
     content+=table(['SSD Lab',tr('Hodnota','Value')],[(k,d.get(k,0)) for k in ('seconds','excluded','interval_skips','busy_skips','no_gain','program_gib')])
     if d.get("stats",{}).get("move_mode"):
         content+=table([d["stats"]["move_mode"],tr("Počet","Count"),"GiB"],[(name,count,f"{amount:.3f}") for name,count,amount in hybrid_report(d["stats"],lang)])
@@ -4706,6 +4722,8 @@ class RefreshBackendAPI:
             self._portable_mode = False
         self._data_dir = base_dir
         self._log_path = os.path.join(base_dir, "ssd_gentle_refresh_log.jsonl")
+        self._queue_reloaded = False
+        self._queue_error = ''
         self._queue_path = os.path.join(base_dir, "ssd_gentle_refresh_queue.json")
         self._config_path = os.path.join(base_dir, "ssd_gentle_refresh_config.json")
         self._queue_persisted = False
@@ -4902,7 +4920,7 @@ class RefreshBackendAPI:
                 for item in self._last_dry_candidates:
                     item['enabled']=choice=='all' or recommend_file(item)
                 self._dry_queue_ver+=1
-                self._save_dry_queue_locked()
+                if not self._save_dry_queue_locked():return dict(error=self._queue_error)
             candidates=self._last_dry_candidates
             best=[c for c in candidates if recommend_file(c)]
             def budget(items):
@@ -5107,21 +5125,29 @@ class RefreshBackendAPI:
         except OSError:
             pass
 
-    def _save_dry_queue_locked(self) -> None:
+    def _save_dry_queue_locked(self) -> bool:
         try:
             if not self._last_dry_candidates or not self._last_dry_meta:
-                if os.path.exists(self._queue_path):
-                    os.remove(self._queue_path)
-                self._queue_persisted = False
-                return
-            _atomic_write_json(self._queue_path, {
-                "version": 1,
-                "meta": self._last_dry_meta,
-                "candidates": self._last_dry_candidates,
-            })
-            self._queue_persisted = True
-        except OSError:
-            self._queue_persisted = False
+                try:os.remove(self._queue_path)
+                except FileNotFoundError:pass
+                self._queue_persisted=False
+            else:
+                _atomic_write_json(self._queue_path,dict(version=2,meta=self._last_dry_meta,candidates=self._last_dry_candidates))
+                self._queue_persisted=True
+            self._queue_reloaded=False
+            self._queue_error=''
+            return True
+        except (OSError,ValueError,TypeError):
+            self._queue_persisted=False
+            self._queue_error=_tr(self._lang,'Frontu nelze uložit. Zkontroluj oprávnění a volné místo. Zopakuj Scan.',
+                                  'Could not save queue. Check permissions and free space. Repeat Scan.')
+            # Quarantine stale data if the filesystem still allows a rename.
+            try:os.replace(self._queue_path,self._queue_path+'.stale')
+            except FileNotFoundError:pass
+            except OSError:
+                self._queue_error+=_tr(self._lang,' Na disku zůstala stará fronta.',' An older queue remains on disk.')
+            if self._last_dry_meta:self._last_dry_meta['stopped']=True
+            return False
 
     def _load_dry_queue_from_disk(self) -> None:
         if not os.path.exists(self._queue_path):
@@ -5147,6 +5173,7 @@ class RefreshBackendAPI:
                     "avg": _safe_finite_float(c["avg"], None) if c.get("avg") is not None else None,
                     "p5": _safe_finite_float(c["p5"], None) if c.get("p5") is not None else None,
                     "trigger": str(c.get("trigger", "")),
+                    "scan_ns":c['scan_ns'] if type(c.get('scan_ns')) is int and 0<c['scan_ns']<=time.time_ns() else 0,
                     **{k:c[k] for k in ('identity','ranges','metrics') if k in c},
                     "enabled": bool(c.get("enabled", True)),
                 })
@@ -5161,6 +5188,7 @@ class RefreshBackendAPI:
                 meta_raw["total_bytes"] = sum(int(c["size"]) for c in clean_cands)
                 self._last_dry_meta = meta_raw
                 self._queue_persisted = True
+                self._queue_reloaded = True
                 self._dry_queue_ver = 1
         except (OSError, ValueError, TypeError):
             pass
@@ -5199,6 +5227,7 @@ class RefreshBackendAPI:
                 "skip_onedrive": True,
                 "safe": False,
                 "persisted": False,
+                "save_error": self._queue_error, "reloaded": self._queue_reloaded,
             }
         sel = [c for c in self._last_dry_candidates if c.get("enabled", True)]
         return {
@@ -5215,6 +5244,7 @@ class RefreshBackendAPI:
             "skip_onedrive": bool(self._last_dry_meta.get("skip_onedrive", True)),
             "safe": bool(self._last_dry_meta.get("safe")),
             "persisted": self._queue_persisted,
+            "save_error": self._queue_error, "reloaded": self._queue_reloaded,
         }
 
     def get_dry_queue_items(self) -> Dict[str, Any]:
@@ -5237,7 +5267,7 @@ class RefreshBackendAPI:
 
     def update_dry_queue_selection(self, disabled_paths: List[str], sort_mode: str = "keep") -> Dict[str, Any]:
         with self._lock:
-            if self._running:
+            if self._running or self._starting or self._closing:
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze frontu měnit.", "Cannot modify queue while a job is running.")}
             if not isinstance(disabled_paths, (list, tuple, set)):
                 disabled_paths = []
@@ -5246,15 +5276,16 @@ class RefreshBackendAPI:
                 c["enabled"] = os.path.normcase(str(c.get("path", ""))) not in dis_set
             if sort_mode and sort_mode != "keep":
                 self._last_dry_candidates = sort_dry_candidates(self._last_dry_candidates, sort_mode)
-            self._save_dry_queue_locked()
             self._dry_queue_ver += 1
+            if not self._save_dry_queue_locked():
+                return dict(ok=False,error=self._queue_error,dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             q = self._dry_queue_summary_locked()
             ver = self._dry_queue_ver
         return {"ok": True, "dry_queue": q, "dry_queue_ver": ver}
 
     def remove_dry_queue_items(self, paths: List[str]) -> Dict[str, Any]:
         with self._lock:
-            if self._running:
+            if self._running or self._starting or self._closing:
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze z fronty mazat.", "Cannot remove queue items while a job is running.")}
             if not isinstance(paths, (list, tuple, set)):
                 paths = []
@@ -5270,20 +5301,22 @@ class RefreshBackendAPI:
             elif self._last_dry_meta is not None:
                 self._last_dry_meta["count"] = len(self._last_dry_candidates)
                 self._last_dry_meta["total_bytes"] = sum(int(c.get("size", 0)) for c in self._last_dry_candidates)
-            self._save_dry_queue_locked()
             self._dry_queue_ver += 1
+            if not self._save_dry_queue_locked():
+                return dict(ok=False,error=self._queue_error,dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             q = self._dry_queue_summary_locked()
             ver = self._dry_queue_ver
         return {"ok": True, "dry_queue": q, "dry_queue_ver": ver}
 
     def clear_dry_queue(self) -> Dict[str, Any]:
         with self._lock:
-            if self._running:
+            if self._running or self._starting or self._closing:
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze frontu vyčistit.", "Cannot clear queue while a job is running.")}
             self._last_dry_candidates = []
             self._last_dry_meta = None
-            self._save_dry_queue_locked()
             self._dry_queue_ver += 1
+            if not self._save_dry_queue_locked():
+                return dict(ok=False,error=self._queue_error,dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             q = self._dry_queue_summary_locked()
             ver = self._dry_queue_ver
         self._emit_log(_tr(self._lang, "[FRONTA DRY-RUN] Fronta studených souborů (i soubor na disku) byla vyčištěna.\n", "[DRY-RUN QUEUE] Cold-file queue (including disk file) cleared.\n"), "info")
@@ -5964,9 +5997,9 @@ class RefreshBackendAPI:
 
         raw_cfg=dict(raw_cfg)
         opts=dict(self._opt20)
-        req_method = str(raw_cfg.get("method", "hybrid"))
+        req_method = str(raw_cfg.get("method", "" if raw_cfg.get('apply') else "hybrid"))
         if req_method not in METHOD_LABELS:
-            req_method = "hybrid"
+            return dict(ok=False,error=_tr(self._lang,'Neznámá metoda. Vyber V1–V4.','Unknown method. Select V1–V4.'))
         if xmode=='VERIFY':
             opts.update(selective=False,safe=False,history=True)
         else:
@@ -5982,7 +6015,7 @@ class RefreshBackendAPI:
             return {'ok':False,'error':_tr(self._lang,'Jen diagnostika','Diagnostics only')}
         method = str(raw_cfg.get("method", "hybrid"))
         if method not in METHOD_LABELS:
-            method = "hybrid"
+            return dict(ok=False,error=_tr(self._lang,'Neznámá metoda.','Unknown method.'))
         apply_mode = bool(raw_cfg.get("apply", False))
         use_dry_queue = bool(apply_mode and raw_cfg.get("use_dry_queue", False))
 
@@ -5999,6 +6032,10 @@ class RefreshBackendAPI:
                     }
                 dry_all_snapshot = [dict(c) for c in self._last_dry_candidates]
                 queue_version=self._dry_queue_ver
+                if self._queue_error:
+                    return dict(ok=False,error=self._queue_error)
+                if raw_cfg.get('queue_version',queue_version)!=queue_version:
+                    return dict(ok=False,error=_tr(self._lang,'Výběr se změnil. Potvrď frontu znovu.','Selection changed. Confirm queue again.'))
                 dry_meta_snapshot = dict(self._last_dry_meta)
             enabled_pairs = [
                 (i, c) for i, c in enumerate(dry_all_snapshot) if c.get("enabled", True)
@@ -6078,6 +6115,11 @@ class RefreshBackendAPI:
         fs_type = (vol_info.get("fs_type") or "").upper()
         is_remote = (vol_info.get("drive_type") == 4)  # DRIVE_REMOTE
 
+        if use_dry_queue:
+            if not queue_volume(vol_info) or dry_meta_snapshot.get('disk')!=queue_volume(vol_info):
+                return dict(ok=False,error=_tr(self._lang,'Svazek se změnil nebo chybí jeho ID. Zopakuj Scan.','Volume changed or ID missing. Repeat Scan.'))
+            if any(not queue_identity(c) for _,c in enabled_pairs):
+                return dict(ok=False,error=_tr(self._lang,'Výběr obsahuje položku bez ověřitelného ID. Zopakuj Scan.','A selected file has no verifiable ID. Repeat Scan.'))
         if xmode and raw_cfg.get('planned_volume')!=x_disk_id(vol_info):
             return {'ok':False,'error':_tr(self._lang,'Změna svazku','Volume changed')}
         try:x_preflight(opts,raw_cfg,dry_meta_snapshot,vol_info,self._lang)
@@ -6154,6 +6196,7 @@ class RefreshBackendAPI:
             "target": abs_target,
             "apply": apply_mode,
             "use_dry_queue": use_dry_queue,
+            "queue_volume": queue_volume(vol_info) if use_dry_queue else '',
             "dry_all_candidates": dry_all_snapshot,
             "dry_run_order": dry_run_order,
             "dry_meta": dry_meta_snapshot,
@@ -6185,6 +6228,9 @@ class RefreshBackendAPI:
         }
 
         with self._lock:
+            if use_dry_queue and (queue_version!=self._dry_queue_ver or self._queue_error):
+                release_physical_disk_mutex(h_disk_mutex)
+                return dict(ok=False,error=_tr(self._lang,'Fronta se změnila. Potvrď ji znovu.','Queue changed. Confirm again.'))
             if self._closing:
                 release_physical_disk_mutex(h_disk_mutex)
                 return {"ok": False, "error": _tr(self._lang, "Aplikace se právě ukončuje.", "Application is shutting down.")}
@@ -7232,6 +7278,8 @@ class RefreshBackendAPI:
                 return True
 
             def guarded_move(win_p, clean_p, fsize, orig_mtime_ns, *args, **kwargs):
+                if cfg.get('queue_volume') and queue_volume(resolve_volume_info(clean_p))!=cfg['queue_volume']:
+                    raise MoveSafetyStop('Volume ID')
                 st = os.lstat(win_p)
                 if (st.st_size,st.st_mtime_ns) != (fsize,orig_mtime_ns):
                     raise SourceModifiedError(_tr(lang,"Změna před Move, zopakuj měření.","Changed before Move, scan again."))
@@ -7606,7 +7654,6 @@ class RefreshBackendAPI:
                 try:
                     onedrive_env_roots = get_onedrive_env_paths() if skip_onedrive else set()
                     root_clean = target_path.rstrip("\\")
-                    root_name_lower = os.path.basename(root_clean).lower()
                     def _target_in_onedrive(path_s: str) -> bool:
                         dr, rs = os.path.splitdrive(path_s.rstrip("\\"))
                         ac = dr
@@ -7641,7 +7688,7 @@ class RefreshBackendAPI:
                         work_items=()
                     elif use_dry_queue:
                         dry_queue_started = True
-                        work_items = zip(dry_run_order, dry_snapshot)
+                        work_items = zip(dry_run_order, dry_snapshot, strict=True)
                     else:
                         work_items = enumerate(iter_eligible_files(
                             target_path,
@@ -7697,13 +7744,22 @@ class RefreshBackendAPI:
                             file_csv_written = False
                             size_mib = expected_size / (1024 * 1024)
 
-                            def _finish_queue_item() -> None:
+                            def _finish_queue_item(expected_size=expected_size) -> None:
                                 nonlocal prog_done_bytes, prog_files_done
                                 if not retrying:
                                     prog_done_bytes += expected_size
                                     prog_files_done += 1
                                 update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
 
+                            if cfg.get('queue_volume'):
+                                if (os.path.normcase(display_path(win_path))!=os.path.normcase(clean_path) or
+                                        queue_volume(resolve_volume_info(clean_path))!=cfg['queue_volume']):
+                                    raise MoveSafetyStop(_tr(lang,'Změna cílového svazku. Zopakuj Scan.','Target volume changed. Repeat Scan.'))
+                                try:
+                                    if os.path.normcase(os.path.commonpath([target_path,clean_path]))!=os.path.normcase(os.path.normpath(target_path)):
+                                        raise ValueError()
+                                except ValueError:
+                                    raise MoveSafetyStop('Queue target changed') from None
                             if session:
                                 if not session.before_file(clean_path,expected_size) or session.skip_low(clean_path,expected_size,expected_mtime_ns):
                                     _finish_queue_item()
@@ -7793,9 +7849,9 @@ class RefreshBackendAPI:
                             attrs = getattr(st, "st_file_attributes", 0)
                             reparse_tag = getattr(st, "st_reparse_tag", 0)
                             nlink = st.st_nlink
-                            if move_mode:
-                                identity=cand.get("identity") or x_fingerprint(st)
-                                if method=="move" and (not cand.get("identity") or identity!=x_fingerprint(st)):
+                            if use_dry_queue:
+                                identity=cand.get("identity")
+                                if not identity or identity!=x_fingerprint(st):
                                     stats["modified_skipped"] += 1
                                     emit(_tr(lang,"Změna identity nebo stará fronta. Zopakuj Scan. ","Identity changed or old queue. Scan again. ")+clean_path+"\n","warn")
                                     _finish_queue_item()
@@ -7974,6 +8030,8 @@ class RefreshBackendAPI:
                                     continue
                             else:
                                 try:
+                                    if not apply_mode and not identity:
+                                        identity=x_fingerprint(os.lstat(win_path))
                                     if session:session.start_capture()
                                     avg_mb, p5_mb, slowest_off, read_bytes, _ = scan_file_blocks(
                                         win_path, buf, block_size, self._stop_event, self._pause_event,
@@ -7981,8 +8039,14 @@ class RefreshBackendAPI:
                                         compute_sha=False,
                                         file_size_hint=file_size,
                                         progress_cb=make_file_cb(file_size),
-                                        lang=lang,
+                                        lang=lang,scan_identity=identity if not apply_mode else None,
                                     )
+                                    if not apply_mode:x_guard(win_path,identity)
+                                except SourceModifiedError:
+                                    stats["modified_skipped"]+=1
+                                    prog_done_bytes+=file_size
+                                    prog_files_done+=1
+                                    continue
                                 except StopRequested:
                                     raise
                                 except OSError as e:
@@ -8412,6 +8476,8 @@ class RefreshBackendAPI:
                                     # Account copied bytes in ONE finally block covering every exit path
                                     # (success, ReplaceConflictError, SourceModifiedError, OSError, RuntimeError, StopRequested).
                                     try:
+                                        if cfg.get('queue_volume') and queue_volume(resolve_volume_info(clean_path))!=cfg['queue_volume']:
+                                            raise MoveSafetyStop('Volume ID')
                                         after_mb, sha_hex, rec_warn = refresh_single_file_replace(
                                             win_path,
                                             file_size,
@@ -8425,6 +8491,7 @@ class RefreshBackendAPI:
                                             lang=lang,
                                             fs_type=cfg.get("fs_type", "NTFS"),
                                             expected_mtime_ns=mtime_ns,
+                                            expected_identity=identity if use_dry_queue else None,
                                             written_out=written_acc,
                                             chunk_cb=make_write_chunk_cb(clean_path, rep_chunk_acc),
                                         )
@@ -8894,6 +8961,10 @@ class RefreshBackendAPI:
                             self._save_dry_queue_locked()
                             self._dry_queue_ver += 1
 
+            if self._queue_error and ((use_dry_queue and dry_queue_started) or (not apply_mode and not full_refresh and not cfg.get("xmode"))):
+                emit(self._queue_error+"\n","err")
+                final_msg=self._queue_error
+                launch_auto_trim_drive=None
             do_auto_trim = False
             if launch_auto_trim_drive:
                 with self._lock:
@@ -8969,7 +9040,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v10.0</title>
+<title>SSD Gentle Refresh v10.0.1</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -9605,7 +9676,7 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v10.0</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v10.0.1</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno GPT-6.3 Astra</div>
       </div>
     </div>
@@ -10438,8 +10509,9 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Novinky v9.6–v10.0 WebView</h3>
+        <h3>Novinky v9.6–v10.0.1 WebView</h3>
         <ul>
+          <li><strong>10.0.1</strong> V1–V4 kontrolují identitu souborů a svazku fronty. Po aktualizaci zopakuj Scan u položek bez ID.</li>
           <li><strong>10.0</strong> Aktualizace bez přihlášení v SSD Lab. Kontrola při spuštění je volitelná a výchozí stav je vypnuto.</li>
           <li><strong>9.19.11</strong> Rozlišení chyb SMART a chybějících údajů, samostatné vykázání zámků a hledání souvislého prostoru před přesunem.</li>
           <li><strong>9.19.10</strong> V4 kontroluje stáří fronty, SMART a údržbu před potvrzením. Kontrolu po restartu lze zapnout samostatně.</li>
@@ -10466,7 +10538,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v10.0</h3>
+        <h3>Co na živém C:\\ nepřesune ani v10.0.1</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -10819,8 +10891,9 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>New in v9.6–v10.0 WebView</h3>
+        <h3>New in v9.6–v10.0.1 WebView</h3>
         <ul>
+          <li><strong>10.0.1</strong> V1–V4 check queued file and volume identity. Scan again for entries without an ID.</li>
           <li><strong>10.0</strong> Account-free updates in SSD Lab. Startup checks are optional and off by default.</li>
           <li><strong>9.19.11</strong> Separate SMART faults from missing readings, count locked files separately and look ahead for contiguous space.</li>
           <li><strong>9.19.10</strong> V4 checks queue age, SMART and maintenance before confirmation. Reboot checks work independently.</li>
@@ -10847,7 +10920,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v10.0 cannot move on live C:\\</h3>
+        <h3>What even v10.0.1 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -11228,6 +11301,7 @@ function renderDryQueue(q) {
 function syncDryQueue(q, ver) {
   const nextQ = q || { count: 0, selected_count: 0, total_bytes: 0, selected_bytes: 0, target: "", threshold: 0, method: "", ts: "", stopped: false, persisted: false };
   const changed = ver !== undefined && ver !== null && ver !== state.dryQueueVer;
+  if(changed && q?.save_error)showToast(q.save_error,'err');
   const hadVer = state.dryQueueVer >= 0;
   const prevCount = (state.dryQueue && state.dryQueue.count) || 0;
   state.dryQueue = nextQ;
@@ -11307,6 +11381,8 @@ async function persistQueueSelection(sortMode = "keep") {
     renderDryQueue(res.dry_queue);
     updateStartButton();
   } else if (res && res.error) {
+    if(res.dry_queue)syncDryQueue(res.dry_queue,res.dry_queue_ver);
+    await loadQueueTab();
     showToast(res.error, "err");
   }
 }
@@ -11929,6 +12005,7 @@ function collectConfig(forSave = false) {
   const base = {
     target: $("targetInput").value.trim(),
     apply: state.applyMode,
+    queue_version: state.dryQueueVer,
     use_dry_queue: !!(state.applyMode && state.useDryQueue && (state.dryQueue?.count || 0) > 0),
     queue_order: $("queueSortSelect")?.value || "avg_asc",
     method: $("methodSelect").value,
@@ -12042,6 +12119,7 @@ async function onStartClick() {
       const selBytes = q.selected_bytes !== undefined ? q.selected_bytes : q.total_bytes;
       const gib = (selBytes / (1024 ** 3)).toFixed(2);
       const warns = [];
+      if (q.reloaded) warns.push(lx("Fronta byla načtena z disku. Ověř uložený výběr. Pokud se poslední uložení nezdařilo, zruš obnovu a zopakuj Scan.", "Queue loaded from disk. Check the saved selection. If the last save failed, cancel and repeat Scan."));
       if (q.stopped) warns.push(t("qWarnStopped"));
       const qMethodNorm = q.safe ? "safe" : q.method;
       if (qMethodNorm && qMethodNorm !== cfg.method) warns.push(t("qWarnMethod", { a: qMethodNorm, b: cfg.method }));
@@ -12586,7 +12664,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "10.0 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "10.0.1 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -12963,7 +13041,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "10.0 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "10.0.1 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
@@ -13524,7 +13602,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v10.0")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v10.0.1")
     except Exception:
         pass
 
@@ -13589,7 +13667,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v10.0",
+                    "SSD Gentle Refresh v10.0.1",
                     0x10,
                 )
             sys.exit(1)
@@ -13598,7 +13676,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v10.0",
+                "SSD Gentle Refresh v10.0.1",
                 0x10,
             )
         sys.exit(1)

@@ -1,6 +1,6 @@
 import ast,sys,tempfile,pathlib,webview,time,traceback
 from pathlib import Path
-src=next((Path(__file__).resolve().parents[1]/'src').glob('ssd*10.0*py'))
+src=next((Path(__file__).resolve().parents[1]/'src').glob('ssd*10.0.1*py'))
 html=next(ast.literal_eval(x.value) for x in ast.parse(src.read_bytes()).body if isinstance(x,ast.Assign) and getattr(x.targets[0],'id',None)=='HTML_UI')
 class MockUI:
  def release_info(self,download='',expected=''):
@@ -13,7 +13,7 @@ class MockUI:
  def reset_defaults(self):return dict(ok=True,config=dict(method='safe'),options=dict(diagnostic=True))
  def set_theme(self,theme):return True
  def set_lang(self,lang):return True
- def get_init_info(self):return dict(version='10.0',drives=[],dry_queue={},dry_queue_ver=0,last_config={},custom_profiles={})
+ def get_init_info(self):return dict(version='10.0.1',drives=[],dry_queue={},dry_queue_ver=0,last_config={},custom_profiles={})
  def lab_options(self):return dict(safe=False,selective=False,adaptive=False,exclude='',hours=168,rate=0,interval=0,auto=False)
  def lab_save(self,values,base):return dict(ok=True,options=values)
  def lab_tick(self,force):return {}
