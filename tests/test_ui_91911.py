@@ -1,13 +1,15 @@
 import ast,sys,tempfile,pathlib,webview,time,traceback
 from pathlib import Path
-src=next((Path(__file__).resolve().parents[1]/'src').glob('ssd*9.19.9*py'))
+src=next((Path(__file__).resolve().parents[1]/'src').glob('ssd*9.19.11*py'))
 html=next(ast.literal_eval(x.value) for x in ast.parse(src.read_bytes()).body if isinstance(x,ast.Assign) and getattr(x.targets[0],'id',None)=='HTML_UI')
 class MockUI:
+ def lab_estimate(self):return dict(bytes=1024,seconds=1)
+ def v4_preview(self,cfg):return dict(ok=True,version=31,disk=2,guid='VOLTEST',temp=42,age=32,retest=True,tasks=['TiWorker.exe'],gib=3,limit=120,count=1)
  def ez_volume(self,path):return dict(system=path.startswith('C:'),guid='TEST',root=path)
  def reset_defaults(self):return dict(ok=True,config=dict(method='safe'),options=dict(diagnostic=True))
  def set_theme(self,theme):return True
  def set_lang(self,lang):return True
- def get_init_info(self):return dict(version='9.19.9',drives=[],dry_queue={},dry_queue_ver=0,last_config={},custom_profiles={})
+ def get_init_info(self):return dict(version='9.19.11',drives=[],dry_queue={},dry_queue_ver=0,last_config={},custom_profiles={})
  def lab_options(self):return dict(safe=False,selective=False,adaptive=False,exclude='',hours=168,rate=0,interval=0,auto=False)
  def lab_save(self,values,base):return dict(ok=True,options=values)
  def lab_tick(self,force):return {}
@@ -27,14 +29,15 @@ def test():
  try:
     time.sleep(2)
     print(w.evaluate_js("typeof labOpen+' '+document.getElementById('brandSub').textContent"))
-    js=Path(__file__).with_name('test_ui_9199.js').read_text('utf-8-sig').strip()
+    js=Path(__file__).with_name('test_ui_91911.js').read_text('utf-8-sig').strip()
     w.run_js(js+".then(x=>window.testRes=x).catch(e=>window.testRes=String(e)+' '+e.stack)")
     for i in range(130):
         time.sleep(.15)
         result=w.evaluate_js('window.testRes||null')
         if result:break
+    if not result:print(w.evaluate_js("window.whereTest"))
     print(len(result) if isinstance(result,list) else result)
-    done=isinstance(result,list) and len(result)==297
+    done=isinstance(result,list) and len(result)==303
  except Exception:traceback.print_exc()
  finally:w.destroy()
 with tempfile.TemporaryDirectory() as d:webview.start(test,gui='edgechromium',storage_path=d)

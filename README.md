@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-9.19.9_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-9.19.11_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -48,7 +48,23 @@
 | **V1 · Safe Replace** | Creates a temporary copy, verifies SHA-256 and swaps files with ReplaceFileW. | Requires space for a copy. Checks content and metadata before deleting the backup. |
 | **V2 · System Hybrid** | Selects V1 or NTFS Move per file based on path and hard links. | System items do not fall back to V1 when Move is unavailable. Optional fallback to Move for regular files. |
 | **V3 · Pure NTFS Move** | Relocates clusters within the volume without creating a backup copy. | Requires administrator rights and local NTFS. SHA verification defaults to on. |
-| **V4 · System Safe** | Requires a completed protected Scan of the same volume and uses Move with fixed safeguards. | Dedicated V4 review is pending. Some files remain unavailable on a running system. |
+| **V4 · System Safe** | Requires a completed protected Scan of the same volume and uses Move with fixed safeguards. | Some files remain unavailable on a running system. |
+
+## v9.19.11 WebView
+
+- **SMART** – V4 stops and explains when required health or temperature readings are unavailable. Missing readings alone no longer create a persistent V1–V3 hold. This also covers 9.19.10 records containing only missing readings without evidence of a fault. Actual SMART alarms and serious media errors still block Refresh on the affected volume. Back up data and investigate the disk first. A successful V4 Scan with satisfactory telemetry clears the hold.
+- **Locked files** – after the final sharing violation the file is counted once as locked. Close the application using it and retry the remaining queue. Repeat Scan if the file identity changed.
+- **Fragmentation** – when contiguous moves are preferred, NTFS Move looks for space for an entire extent in the current bitmap window while retaining the configured transfer chunk size. If space is insufficient or taken by another process, smaller runs remain available. The log warns if fragment count increases. Results depend on available space.
+
+## Upgrading from 9.19.9 and using V4
+
+- Select **V4 System Safe** in the method list and run a fresh **Scan** after upgrading. V4 queues from 9.19.9 and earlier are rejected. Run as administrator for Refresh. Check the volume, disk number, Scan age, temperature, selected files and upper estimate against the write limit before confirming. Selective moves may write less.
+- Below 24 hours the standard workflow applies. Between 24 and 72 hours the input SHA pass also checks speed and removes fast files from the queue. Partial operations use resume checks. Selective ranges are confirmed individually. Repeat Scan after 72 hours or if the timestamp is invalid.
+- Before a system volume refresh the app checks for processes associated with updates, installers and driver servicing. If detected or unavailable, defer, check again or choose **Data only**. Only single-link files under Users outside AppData are eligible in that mode. Remaining candidates stay queued. Process detection is a heuristic and maintenance can start later.
+- V4 requires local NTFS with a drive letter, volume GUID and one physical disk. It enforces Move, SHA-256, cluster checks, exclusions and a 70 °C limit. Auto-TRIM stays off even when enabled in SSD Lab. Temporary sharing violations are retried once before relocation. Unavailable queued files can be processed later.
+- A V4 SMART alert or serious media error records a hold on V1–V4 Refresh for that volume in the local database. Back up data and investigate disk health first. A successful fresh V4 Scan with satisfactory telemetry clears the hold. Scope is the volume GUID and this database. Manual TRIM remains separate.
+- Enable **Verify after reboot** independently in SSD Lab for future SHA-verified files. Open the app after restarting and leave it running. The scheduler checks estimated boot time every minute with a two-minute tolerance. It measures read speed, validates SHA and records results in the database. Manual verification may process future checks early.
+- V4 and HTML reports include SHA-verified file and byte counts, matched clusters, mapping failures, peak sampled temperature, changes in health and media errors, and incomplete verification. A dash indicates missing data. Results describe logical NTFS moves.
 
 ## Changes in 9.19.9
 
@@ -61,28 +77,31 @@ The budget tracks logical operations requested by the app. Cluster verification 
 
 ## Installation and build
 
-Windows 10/11 x64, WebView2 Runtime and Python 3.11+ for source builds. [Published releases](../../releases) may differ from main. For 9.19.9 use this source tree or a matching release.
+Windows 10/11 x64, WebView2 Runtime and Python 3.11+ for source builds. [Published releases](../../releases) may differ from main. For 9.19.11 use this source tree or a matching release.
 
 From the project root in PowerShell run
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v9.19.9_webview.py
+pythonw .\src\ssd_gentle_refresh_v9.19.11_webview.py
 ~~~
 
-**build.bat** produces **dist/SSDGentleRefresh_v9.19.9.exe**. On-demand update checks in SSD Lab use an authenticated GitHub CLI. See the [security policy](SECURITY.md).
+**build.bat** produces **dist/SSDGentleRefresh_v9.19.11.exe**. On-demand update checks in SSD Lab use an authenticated GitHub CLI. See the [security policy](SECURITY.md).
 
 ## Verification scope
 
-On Windows, 142 regression tests, 30 V2 scenarios, 37 V3 scenarios and 297 interface checks passed. Tests used real temporary files, locks and NTFS allocation maps. Cluster relocation requests were simulated. A live relocation test on an isolated NTFS volume and a dedicated V4 review remain pending.
+On Windows, 260 program tests, 303 WebView2 checks and 12 isolated NTFS VHDX scenarios passed. Backend tests covered real relocation, SHA-256, hard links, permissions, selected ranges, resume, budget enforcement and queue reload after unlocking. Without required telemetry V4 stopped the Scan. Successful V4 moves used simulated SMART and temperature readings. The tests did not establish safety on a live system, behavior across a real reboot or NAND benefits.
 
 Run the suites from the repository root
 
 ~~~powershell
-python -X utf8 tests/test_v9199.py
-python -X utf8 tests/test_hybrid_9199.py
-python -X utf8 tests/test_move_9199.py
-python -X utf8 tests/test_ui_9199.py
+python -X utf8 tests/test_v91911.py
+python -X utf8 tests/test_hybrid_91911.py
+python -X utf8 tests/test_move_91911.py
+python -X utf8 tests/test_v4.py
+python -X utf8 tests/test_compat.py
+python -X utf8 tests/test_fix11.py
+python -X utf8 tests/test_ui_91911.py
 ~~~
 
 ## Screenshots

@@ -1,6 +1,6 @@
 (async()=>{
 const tests=[];
-function ok(c,label){if(!c)throw Error(label);tests.push(label)}
+function ok(c,label){if(!c)throw Error(label);window.whereTest=label;tests.push(label)}
 for (const lang of ['cs','en']){
  state.lang=lang;applyStaticI18n();
  for(const m of ['safe','replace','move','hybrid']){
@@ -54,6 +54,20 @@ for (const lang of ['cs','en']){
  ok(collectConfig().method==='hybrid','queue');
  state.dryQueue.safe=true;
  ok(collectConfig().method==='safe','safe queue');
+ const prior=openModal;
+ let shown='';
+ openModal=async(title,msg)=>{shown=msg;return false};
+ xo.diagnostic=false;
+
+ const job=onStartClick();
+ for(let i=0;i<50&&!document.querySelector('dialog[open] p');i++)await new Promise(r=>setTimeout(r,40));
+ const warn=Array.from(document.querySelectorAll('dialog[open]')).find(el=>el.textContent.includes('TiWorker.exe'));
+ ok(!!warn,'maintenance '+lang);
+ warn.querySelectorAll('button')[2].click();
+ await job;
+ ok(shown.includes('VOLTEST')&&shown.includes('SHA-256'),'preview '+lang);
+ ok(shown.includes('AppData')&&shown.includes('32 h'),'limited '+lang);
+ openModal=prior;
  setMode(false);
  state.dryQueue={count:0};
  applyUiMode('advanced');

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v9.19.9 WebView
+# SSD Gentle Refresh v9.19.11 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "9.19.9 WebView"
+VERSION = "9.19.11 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -2760,6 +2760,15 @@ def move_file_via_ntfs(
             cur_vcn = vcn_start
             cur_orig_lcn = lcn_start
             rem = ext_len
+            # Look ahead in the current bitmap window, keeping each IOCTL chunk bounded.
+            planned_lcn = None
+            if (getattr(vol_ctx,'prefer_contiguous',False) is True and rem>vol_ctx.max_chunk_clusters
+                    and isinstance(vol_ctx.win_clusters,int) and rem<=vol_ctx.win_clusters and vol_ctx.win_start_lcn>=0):
+                check_pause_and_stop(stop_event,pause_event)
+                start=max(0,(vol_ctx.cursor_lcn-vol_ctx.win_start_lcn)//8)
+                planned_lcn=vol_ctx._search_in_window(rem,start,cur_orig_lcn,rem)
+                if planned_lcn is None and start:
+                    planned_lcn=vol_ctx._search_in_window(rem,0,cur_orig_lcn,rem)
 
             while rem > 0:
                 check_pause_and_stop(stop_event, pause_event)
@@ -2769,9 +2778,12 @@ def move_file_via_ntfs(
                 last_err = 0
 
                 for attempt in range(4):
-                    target_lcn, got_clusters = vol_ctx.find_free_run(
-                        chunk_req, cur_orig_lcn, rem, stop_event, pause_event
-                    )
+                    if planned_lcn is not None:
+                        target_lcn,got_clusters=planned_lcn,chunk_req
+                    else:
+                        target_lcn, got_clusters = vol_ctx.find_free_run(
+                            chunk_req, cur_orig_lcn, rem, stop_event, pause_event
+                        )
 
                     if audit is not None and (target_lcn<0 or target_lcn+got_clusters>vol_ctx.total_clusters or
                             (target_lcn < cur_orig_lcn+rem and target_lcn+got_clusters > cur_orig_lcn)):
@@ -2810,6 +2822,7 @@ def move_file_via_ntfs(
                             if moved_clusters >= total_clusters or (now_cb - last_cb_t) >= 0.1:
                                 progress_cb(min(1.0, moved_clusters / total_clusters), "NTFS Move")
                                 last_cb_t = now_cb
+                        if planned_lcn is not None:planned_lcn+=got_clusters
                         cur_vcn += got_clusters
                         cur_orig_lcn += got_clusters
                         rem -= got_clusters
@@ -2825,11 +2838,13 @@ def move_file_via_ntfs(
                         ERROR_DISK_FULL,
                         ERROR_HANDLE_DISK_FULL,
                     ):
+                        planned_lcn=None
                         vol_ctx.invalidate_and_skip(target_lcn + got_clusters)
                         chunk_req = max(1, got_clusters // 2)
                         continue
                     if last_err in (ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION):
                         if attempt == 0:
+                            planned_lcn=None
                             vol_ctx.invalidate_and_skip(target_lcn + got_clusters)
                             continue
                         raise ImmovableFileError(
@@ -3735,7 +3750,7 @@ from contextlib import closing, nullcontext
 from pathlib import Path
 
 _X = threading.local()
-METHOD_SWITCHES = {'replace': {'include_system': False, 'full_refresh': False, 'verify_move_sha': False, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False, 'retry_locked': False, 'prefer_contiguous': False, 'verify_clusters': False}, 'hybrid': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': True, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}, 'move': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}, 'safe': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': True, 'system_exclusions': True, 'hybrid_fallback': False, 'retry_locked': False, 'prefer_contiguous': True, 'verify_clusters': True}}
+METHOD_SWITCHES = {'replace': {'include_system': False, 'full_refresh': False, 'verify_move_sha': False, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False, 'retry_locked': False, 'prefer_contiguous': False, 'verify_clusters': False}, 'hybrid': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': True, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}, 'move': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}, 'safe': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': True, 'system_exclusions': True, 'hybrid_fallback': False, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}}
 
 X_DEFAULTS = dict(adaptive=False, selective=False, safe=False, diagnostic=False,
                   load=False, battery=True, low=False, delay=False, reboot=False,
@@ -3931,6 +3946,10 @@ def x_health(d):
                 (d.get('health_pct') is not None and d['health_pct']<70) or (d.get('pct_used') or 0)>=100)
 
 def x_unsafe(d):
+    for k in ("temp_c","health_pct","pct_used","avail_spare","avail_spare_thresh","crit_warning","media_errors"):
+        v=d.get(k)
+        if v is not None and (type(v) not in (int,float) or not math.isfinite(v)):
+            return True
     return x_health(d) or d.get('temp_c') is None or all(d.get(k) is None for k in ('crit_warning','media_errors','health_pct'))
 
 def x_power():
@@ -4027,6 +4046,7 @@ def x_db(api):
     db.row_factory=sqlite3.Row
     db.execute('pragma journal_mode=WAL')
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS v4hold(disk TEXT PRIMARY KEY,stamp TEXT,reason TEXT,sample TEXT);
     CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, ts INTEGER, disk TEXT, target TEXT, mode TEXT, data TEXT);
     CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY,run TEXT,ts INTEGER,disk TEXT,path TEXT,size INTEGER,mtime TEXT,avg REAL,p5 REAL,score INTEGER,lim REAL,after REAL,status TEXT,extra TEXT);
     CREATE INDEX IF NOT EXISTS by_path ON files(disk,path,ts);
@@ -4057,6 +4077,91 @@ def x_smart(letter):
         return {k:d.get(k) for k in ('model','serial','temp_c','crit_warning','avail_spare','avail_spare_thresh','pct_used',
               'health_pct','tb_read','tb_written','power_on_hours','media_errors','unsafe_shutdowns','nand_writes')}
     except Exception:return {}
+
+def telemetry_fault(sample):
+    # Missing readings alone must not create a persistent hardware alarm.
+    valid={k:v for k,v in sample.items() if type(v) in (float,int) and math.isfinite(v)}
+    return x_health(valid)
+
+def telemetry_message(sample,lang):
+    if telemetry_fault(sample):return smart_warning(lang)
+    return _tr(lang,'SMART nebo teplota nejsou dostupné. Chráněná operace zastavena. Ověř podporu telemetrie.',
+                    'SMART or temperature unavailable. Protected operation stopped. Check telemetry support.')
+
+def active_hold(db,disk):
+    row=db.execute('select * from v4hold where disk=?',(disk,)).fetchone()
+    if row and row['reason']=='SMART / temperature':
+        # 9.19.10 stored the same reason for missing data and measured alarms.
+        try:
+            raw=json.loads(row['sample'])
+            if not isinstance(raw,dict):return row
+            sample={k:float(v) for k,v in raw.items() if v!='None'}
+            if all(math.isfinite(v) for v in sample.values()) and x_unsafe(sample) and not telemetry_fault(sample):
+                return None
+        except (ValueError,TypeError,OverflowError):pass
+    return row
+
+def v4_hold(db,disk,sample,reason):
+    stamp=datetime.datetime.now().isoformat(timespec='seconds')
+    clean={k:str(v) for k,v in sample.items() if k in ('temp_c','crit_warning','media_errors','health_pct','pct_used','avail_spare','avail_spare_thresh')}
+    db.execute('insert or replace into v4hold values(?,?,?,?)',(disk,stamp,reason,x_json(clean)))
+    db.commit()
+    return dict(time=stamp,reason=reason,last=clean)
+
+def v4_alarm(session,sample,reason):
+    if session and session.opt['safe']:
+        if reason=='SMART / temperature':
+            if not telemetry_fault(sample):
+                session.data['missing_telemetry']=True
+                return
+            reason='SMART'
+        session.data['alarm']=v4_hold(session.db,session.disk,sample,reason)
+
+class V4Fast(Exception):
+    pass
+
+def v4_excluded(p,opt):
+    return x_excluded(p,dict(opt,safe=True)) or is_path_under_onedrive(p,os.path.splitdrive(p)[0],get_onedrive_env_paths())
+
+def v4_age(meta,lang):
+    try:
+        dt=datetime.datetime.fromisoformat(meta['ts'])
+        age=(datetime.datetime.now(dt.tzinfo)-dt).total_seconds()
+        if 0<=age<=72*3600:return age
+    except (ValueError,TypeError,KeyError,OverflowError):pass
+    raise ValueError(_tr(lang,'Neplatný čas nebo Scan starší než 72 h. Zopakuj Scan V4.','Invalid time or Scan older than 72 h. Repeat V4 Scan.'))
+
+def v4_maintenance():
+    import csv,subprocess
+    try:
+        exe=os.path.join(os.environ['SystemRoot'],'System32','tasklist.exe')
+        out=subprocess.run([exe,'/fo','csv','/nh'],capture_output=True,timeout=5,
+                           creationflags=subprocess.CREATE_NO_WINDOW,check=True)
+        names={r[0].lower() for r in csv.reader(out.stdout.decode(errors='replace').splitlines()) if len(r)>=5}
+        if names:
+            return sorted(names & set('tiworker.exe trustedinstaller.exe mousocoreworker.exe setuphost.exe drvinst.exe dism.exe dismhost.exe pnputil.exe msiexec.exe'.split()))
+    except (OSError,KeyError,subprocess.SubprocessError,csv.Error):pass
+    return ['?']
+
+def v4_data(path,links):
+    parts=os.path.normpath(display_path(path)).lower().split('\\')
+    return (links==1 and len(parts)>=4 and parts[1]=='users' and 'appdata' not in parts
+            and not is_system_move_path(display_path(path)))
+
+def v4_peak(session,sample):
+    value=sample.get('temp_c')
+    if session and type(value) in (float,int) and math.isfinite(value):
+        session.data['peak_c']=max(value,session.data.get('peak_c',value))
+
+def v4_summary(data,lang):
+    st=data['stats']
+    def change(k):
+        a,b=[data[t].get(k) for t in ('before','after')]
+        return f"{a} → {b} ({b-a:+g})" if all(type(v) in (float,int) for v in (a,b)) else '—'
+    labels=_tr(lang,['Soubory Move + SHA / bajty','Shodné clustery / chyby mapy','Max. naměřeno °C','Chyby média','Zdraví %','Čeká na SHA / chyby integrity','Částečné přesuny / čeká na Move','Po přeměření rychlé / odloženo při údržbě'],
+                    ['Move + SHA files / bytes','Matched clusters / map failures','Peak sampled °C','Media errors','Health %','Pending SHA / integrity failures','Partial moves / waiting for Move','Fast on retest / deferred for maintenance'])
+    def pair(a,b):return f"{st.get(a,0)} / {st.get(b,0)}"
+    return list(zip(labels,[pair('verified_moves','verified_move_bytes'),pair('verified_clusters','map_errors'),data.get('peak_c','—'),change('media_errors'),change('health_pct'),pair('pending_verify','integrity_errors'),pair('partial_moves','waiting_move'),pair('fast4','deferred4')]))
 
 def x_preflight(opt,raw,meta,vol,lang):
     apply=bool(raw.get('apply'))
@@ -4260,6 +4365,20 @@ class XRun:
             self.data.update(after=x_smart(self.drive),stats=stats,status=status,seconds=round(time.time()-self.start,1))
             if stats.get("move_mode"):
                 self.data["hybrid_rows"]=hybrid_report(stats,self.api._lang)
+            if self.opt['safe']:
+                if x_unsafe(self.data['after']) and not self.data.get('alarm'):
+                    v4_alarm(self,self.data['after'],'SMART / temperature')
+                    self.api._emit_log(telemetry_message(self.data['after'],self.api._lang)+'\n','err')
+                if self.data.get('clean_scan4') and not self.data.get('alarm') and not self.data.get('missing_telemetry') and self.data['after']['temp_c']<70:
+                    self.db.execute('delete from v4hold where disk=?',(self.disk,))
+                for key in ('before','after'):v4_peak(self,self.data[key])
+                self.data['v4_rows']=v4_summary(self.data,self.api._lang)
+                for key in ('before','after'):
+                    self.data[key]={k:v if not isinstance(v,float) or math.isfinite(v) else None for k,v in self.data[key].items()}
+                if self.data.get('missing_telemetry'):
+                    self.data['v4_rows'].append(('SMART',_tr(self.api._lang,'Neúplná telemetrie','Incomplete telemetry')))
+                if self.data.get('alarm'):self.data['v4_rows'].append(('SMART',x_json(self.data['alarm'])))
+                self.data['data_only4']=bool(self.cfg.get('data_only4'))
             self.data['thresholds']=[x_reference(s,self.cfg['threshold']) for s in self.samples]
             self.data['delta']={k:round(self.data['after'][k]-v,6) for k,v in self.data['before'].items()
                 if isinstance(v,(float,int)) and isinstance(self.data['after'].get(k),(float,int))}
@@ -4358,7 +4477,7 @@ class XRun:
                         (stage,x_json(self.current),int(stage=='COMPLETED'),self.jid))
         self.db.commit()
     def begin(self,p,method,size,mtime):
-        self.current={'events':[],'disk':self.disk,'size':size,'mtime':str(mtime),'method':method,'target':self.cfg['target']}
+        self.current={'events':[],'safe':self.opt['safe'],'disk':self.disk,'size':size,'mtime':str(mtime),'method':method,'target':self.cfg['target']}
         self.jid=self.db.execute('insert into journal(run,path,ts,stage,data) values(?,?,?,?,?)',
             (self.id,p,int(time.time()),'DISCOVERED','{}')).lastrowid
         self.phase('DISCOVERED')
@@ -4378,10 +4497,10 @@ class XRun:
             self.comparisons.append(rec['after_avg']/rec['before_avg'])
         self.save(p,rec['size'],rec['mtime_ns'],rec['before_avg'],rec.get('before_p5'),rec.get('after_avg'),'refreshed')
         if rec.get('sha_verified'):self.phase('FINAL_VERIFIED',sha=rec.get('sha256',''))
-        if self.opt['delay'] and rec.get('sha_verified'):
-            check=dict(size=rec['size'],mtime=str(rec['mtime_ns']),sha=rec['sha256'],target=self.cfg['target'],
+        if (self.opt['delay'] or self.opt['reboot']) and rec.get('sha_verified'):
+            check=dict(identity=rec.get('identity'),safe=self.opt['safe'],size=rec['size'],mtime=str(rec['mtime_ns']),sha=rec['sha256'],target=self.cfg['target'],
                        origin=self.id,block=self.cfg['block_mb'],before=rec['before_avg'],after=rec.get('after_avg'))
-            for delta in [86400,604800]+([0] if self.opt['reboot'] else []):
+            for delta in ([86400,604800] if self.opt['delay'] else [])+([0] if self.opt['reboot'] else []):
                 self.db.execute('insert into due(disk,path,due,boot,data) values(?,?,?,?,?)',
                     (self.disk,p,int(time.time())+delta,x_boot() if not delta else '',x_json(check)))
         self.phase('COMPLETED')
@@ -4401,12 +4520,18 @@ class XRun:
             try:
                 win=to_win32_path(p)
                 st=os.lstat(win)
+                if meta.get('identity') and meta['identity']!=x_fingerprint(st):raise ValueError('File ID')
+                if meta.get('safe') and v4_excluded(p,self.opt):raise ValueError('V4')
                 if str(st.st_mtime_ns)!=meta['mtime'] or st.st_size!=meta['size'] or x_disk_id(resolve_volume_info(p))!=self.disk:
                     raise ValueError('Changed')
                 with x_locked(win,x_fingerprint(st)):
                     self.start_capture()
-                    avg,p5,_,_,digest=scan_file_blocks(win,buf,block,self.api._stop_event,self.api._pause_event,compute_sha=True)
-                    if digest!=meta['sha']:raise ValueError('SHA-256')
+                    avg,p5,_,total,digest=scan_file_blocks(win,buf,block,self.api._stop_event,self.api._pause_event,compute_sha=True)
+                    if total!=st.st_size or not digest:raise ValueError('Incomplete read')
+                    if digest!=meta['sha']:
+                        self.data['recheck_mismatch']=self.data.get('recheck_mismatch',0)+1
+                        self.log('Neshoda SHA-256 • '+p,'SHA-256 mismatch • '+p,'err')
+                        raise ValueError('SHA-256')
                     if meta.get('origin'):
                         self.db.execute("update due set data=? where id=?",(x_json(dict(meta,measured=round(avg,1))),row['id']))
                     self.result(p,st.st_size,st.st_mtime_ns,avg,p5,self.limit(st.st_size))
@@ -4477,13 +4602,15 @@ def x_report_html(db,rid,lang):
     def table(labels,rows):
         return '<table><tr>'+''.join('<th>'+esc(x)+'</th>' for x in labels)+'</tr>'+''.join('<tr>'+''.join('<td>'+esc(y)+'</td>' for y in row)+'</tr>' for row in rows)+'</table>'
     d=r['data']
-    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 9.19.9</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
-    content+='<h1>SSD Gentle Refresh 9.19.9 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
+    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 9.19.11</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
+    content+='<h1>SSD Gentle Refresh 9.19.11 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
     content+=table(['SSD Lab',tr('Hodnota','Value')],[(k,d.get(k,0)) for k in ('seconds','excluded','interval_skips','busy_skips','no_gain','program_gib')])
     if d.get("stats",{}).get("move_mode"):
         content+=table([d["stats"]["move_mode"],tr("Počet","Count"),"GiB"],[(name,count,f"{amount:.3f}") for name,count,amount in hybrid_report(d["stats"],lang)])
         st=d["stats"]
         content+='<p>'+tr("Ověřené clustery","Verified clusters")+' · '+esc(st.get("verified_clusters",0))+' · '+tr("Fragmenty před a po","Fragments before and after")+' · '+esc(st.get("fragments_before",0))+' → '+esc(st.get("fragments_after",0))+'</p>'
+    if d.get('v4_rows'):
+        content+='<h3>V4 System Safe</h3>'+''.join('<p>'+esc(k)+' · '+esc(v)+'</p>' for k,v in d['v4_rows'])
     content+='<p>Device GiB · '+esc(d.get('device_gib'))+'</p>'
     content+='<h2>SMART</h2>'+table(['SMART',tr('Před','Before'),tr('Po','After'),'Δ'],[[k,d['before'].get(k),d.get('after',{}).get(k),d.get('delta',{}).get(k)] for k in sorted(set(d['before'])|set(d.get('after',{})))])
     content+='<pre>'+esc(d.get('bitlocker',''))+'</pre>'+table([tr('Statistika','Statistic'),tr('Hodnota','Value')],d.get('stats',{}).items())
@@ -4650,12 +4777,13 @@ class RefreshBackendAPI:
 
     def lab_tick(self,force=False):
         if self._running or self._starting or self._closing:return {}
-        if not (self._opt20['delay'] or self._opt20['schedule'] or force):return {}
+        if not (self._opt20['delay'] or self._opt20['reboot'] or self._opt20['schedule'] or force):return {}
         now=int(time.time())
         with closing(x_db(self)) as db:
-            if self._opt20['delay'] or force:
-                rows=list(db.execute('select * from due where done=0 and (due<=? or ?) order by due limit 1000',(now,int(force))))
-                rows=[dict(r) for r in rows if force or not r['boot'] or abs(int(r['boot'])-int(x_boot()))>120]
+            if self._opt20['delay'] or self._opt20['reboot'] or force:
+                rows=list(map(dict,db.execute("""select * from due where done=0 and
+                    (? or (due<=? and ((boot='' and ?) or (boot<>'' and ? and abs(cast(boot as integer)-?)>120))))
+                    order by due limit 1000""",(int(force),now,int(self._opt20['delay']),int(self._opt20['reboot']),int(x_boot())))))
                 if rows:
                     first=rows[0];meta=json.loads(first['data'])
                     cfg=dict(target=meta['target'],apply=False,method='replace',auto_trim=False,full_refresh=False,
@@ -4784,6 +4912,7 @@ class RefreshBackendAPI:
             d=json.loads(row['data'])
             p=row['path']
             if action=='verify_v2':
+                if d.get('safe') and v4_excluded(p,self._opt20):return dict(error='V4 · exclusion')
                 if row["stage"] != "PENDING_VERIFY" or not d.get("sha") or not d.get("identity"):
                     return {"error":"Missing SHA-256"}
                 win=to_win32_path(p)
@@ -5760,7 +5889,12 @@ class RefreshBackendAPI:
             with self._lock:
                 self._starting = False
 
-    def _start_job_inner(self, raw_cfg: Dict[str, Any], xmode="", items20=None) -> Dict[str, Any]:
+    def v4_preview(self,raw_cfg):
+        if self._running or self._starting or self._closing:return dict(ok=False,error="Busy")
+        try:return self._start_job_inner(raw_cfg,preview=True)
+        except Exception as exc:return dict(ok=False,error=str(exc))
+
+    def _start_job_inner(self, raw_cfg: Dict[str, Any], xmode="", items20=None,preview=False) -> Dict[str, Any]:
 
         raw_cfg=dict(raw_cfg)
         opts=dict(self._opt20)
@@ -5798,6 +5932,7 @@ class RefreshBackendAPI:
                         "error": _tr(self._lang, "Fronta z posledního DRY-RUN je prázdná. Nejdřív spusť chytrý DRY-RUN.", "Queue from the last DRY-RUN is empty. Run a smart DRY-RUN first."),
                     }
                 dry_all_snapshot = [dict(c) for c in self._last_dry_candidates]
+                queue_version=self._dry_queue_ver
                 dry_meta_snapshot = dict(self._last_dry_meta)
             enabled_pairs = [
                 (i, c) for i, c in enumerate(dry_all_snapshot) if c.get("enabled", True)
@@ -5909,6 +6044,34 @@ class RefreshBackendAPI:
         move_unavailable = (method == "hybrid" and (not drive_letter or is_remote or
                             fs_type != "NTFS" or not self._admin_mode))
 
+        if apply_mode:
+            with closing(x_db(self)) as db:
+                held=active_hold(db,x_disk_id(vol_info))
+            if held:
+                return dict(ok=False,error=_tr(self._lang,'Po alarmu zkontroluj disk a dokonči nový Scan V4. ','After an alert check the disk and complete a new V4 Scan. ')+held['stamp']+' '+held['reason'])
+        retest4=data_only4=False
+        if opts['safe'] and apply_mode:
+            if dry_meta_snapshot.get('v4_scan')!=1:
+                return dict(ok=False,error=_tr(self._lang,'Po aktualizaci zopakuj Scan V4.','Repeat V4 Scan after upgrading.'))
+            try:age=v4_age(dry_meta_snapshot,self._lang)
+            except ValueError as exc:return dict(ok=False,error=str(exc))
+            retest4=age>=86400
+            smart=x_smart(drive_letter)
+            if x_unsafe(smart):
+                if telemetry_fault(smart):
+                    with closing(x_db(self)) as db:v4_hold(db,x_disk_id(vol_info),smart,'SMART')
+                return dict(ok=False,error=telemetry_message(smart,self._lang))
+            if smart['temp_c']>=70:
+                return dict(ok=False,error=smart_warning(self._lang) if x_health(smart) else _tr(self._lang,'Ověř SMART a teplotu pod 70 °C.','Check SMART and temperature below 70 °C.'))
+            tasks=[] if self._ez_volume_info(vol_info).get('system') is False else v4_maintenance()
+            data_only4=raw_cfg.get('data_only4') is True
+            if preview:
+                return dict(ok=True,version=queue_version,guid=x_disk_id(vol_info),disk=vol_info['phys_nums'][0],
+                            temp=smart['temp_c'],tasks=tasks,age=round(age/3600,2),retest=retest4,
+                            count=len(enabled_pairs),gib=sum(c['size'] for _,c in enabled_pairs)/2**30,limit=max_write_gb)
+            if raw_cfg.get('version4')!=queue_version or (tasks and not data_only4):
+                return dict(ok=False,error=_tr(self._lang,'Zopakuj potvrzení V4. Zkontroluj frontu a údržbu.','Repeat V4 confirmation. Check queue and maintenance.'))
+        if preview:return dict(ok=False,error="V4 APPLY")
         phys_nums = vol_info.get("phys_nums") or ([get_physical_drive_number(drive_letter + "\\")] if drive_letter else [])
         phys_nums = [p for p in phys_nums if p is not None]
         phys_num = phys_nums[0] if phys_nums else None
@@ -5920,6 +6083,7 @@ class RefreshBackendAPI:
             }
 
         cfg: Dict[str, Any] = {
+             "retest4":retest4,"data_only4":data_only4,
              "x20":opts,"disk20":x_disk_id(vol_info) or os.path.splitdrive(abs_target)[0],"xmode":xmode,"tasks20":items20 or [],
             "target": abs_target,
             "apply": apply_mode,
@@ -6465,14 +6629,20 @@ class RefreshBackendAPI:
                 emit(_tr(lang,"[NTFS] Druhý průchod","[NTFS] Second pass")+f" · {len(retry_items)}\n","info")
                 yield from retry_items
 
-        def defer_locked(exc):
+        def defer_locked(exc,reading=False):
             code = getattr(exc,"winerror",None)
             if move_mode and code == 5:
                 emit(_tr(lang,"[NTFS] Přístup odepřen. Zkontroluj oprávnění.","[NTFS] Access denied. Check permissions.")+f" · {clean_path}\n","warn")
-            if move_mode and (code == 5 or ((retrying or not cfg.get("retry_locked", True)) and code in (32,33))):
+            if (move_mode or strict_move) and (code == 5 or ((retrying or not cfg.get("retry_locked", True)) and code in (32,33))):
+                if reading and code in (32,33):
+                    stats["locked_read_skipped"] += 1
+                    return True
                 stats["still_locked"] += 1
                 stats["locked_bytes"] += int(item["size"] if use_dry_queue else item[1])
-            if not move_mode or strict_move or retrying or not cfg.get("retry_locked", True):
+                if code in (32,33):
+                    emit(_tr(lang,"[NTFS] Čeká na uvolnění","[NTFS] Waiting for unlock")+f" · {clean_path}\n","warn")
+                    return True
+            if not (move_mode or strict_move) or retrying or not cfg.get("retry_locked", True):
                 return False
             if code not in (32,33):
                 return False
@@ -6482,7 +6652,8 @@ class RefreshBackendAPI:
             return True
 
         def check_media(exc,path):
-            if move_mode and getattr(exc,"winerror",None) in (21,23,27,29,30,31,1117,1167,1392,1393):
+            if (move_mode or strict_move) and getattr(exc,"winerror",None) in (21,23,27,29,30,31,1117,1167,1392,1393):
+                v4_alarm(session,{},str(exc))
                 raise MoveSafetyStop(f"{path} · {exc}") from exc
 
 
@@ -6578,8 +6749,10 @@ class RefreshBackendAPI:
             last_thermal_check_t = now_th
             tel = query_drive_telemetry(target_drive_letter + "\\")
             temp_c = tel.get("temp_c")
+            v4_peak(session,tel)
             if session and (session.strict or session.opt.get('smart_guard')) and x_unsafe(tel):
-                raise RuntimeError(smart_warning(lang) if x_health(tel) else 'SMART / temperature')
+                v4_alarm(session,tel,'SMART / temperature')
+                raise MoveSafetyStop(telemetry_message(tel,lang))
             if not thermal_guard:return
             if temp_c is None or temp_c < thermal_max_c:
                 return
@@ -6607,8 +6780,11 @@ class RefreshBackendAPI:
                         check_pause_and_stop(self._stop_event, self._pause_event)
                         time.sleep(0.2)
                     tel2 = query_drive_telemetry(target_drive_letter + "\\")
+                    v4_peak(session,tel2)
                     t2 = tel2.get("temp_c")
-                    if session and (session.strict or session.opt.get("smart_guard")) and x_unsafe(tel2):raise RuntimeError(smart_warning(lang) if x_health(tel2) else 'SMART / temperature')
+                    if session and (session.strict or session.opt.get("smart_guard")) and x_unsafe(tel2):
+                        v4_alarm(session,tel2,'SMART / temperature')
+                        raise MoveSafetyStop(telemetry_message(tel2,lang))
                     if t2 is None:
                         none_streak += 1
                         if none_streak < 3:
@@ -6629,7 +6805,7 @@ class RefreshBackendAPI:
                         last_thermal_check_t = time.perf_counter()
                         return
                     if time.perf_counter() >= cool_deadline:
-                        if session and session.strict:raise RuntimeError('Thermal timeout')
+                        if session and session.strict:raise MoveSafetyStop('Thermal timeout')
                         emit(_tr(lang, f"[TEPELNÁ POJISTKA] Vypršel limit chlazení 15 min ({t2} °C) — pokračuji.\n", f"[THERMAL GUARD] 15 min cooldown cap reached ({t2} °C) — resuming.\n"), "warn")
                         last_thermal_check_t = time.perf_counter()
                         return
@@ -6816,6 +6992,11 @@ class RefreshBackendAPI:
                 self._review={}
                 session=XRun(self,cfg,target_drive_letter)
                 sm=session.data['before']
+                if apply_mode and active_hold(session.db,session.disk):
+                    raise RuntimeError('SMART · Scan V4')
+                if session.opt['safe'] and x_unsafe(sm):
+                    v4_alarm(session,sm,'SMART / temperature')
+                    raise MoveSafetyStop(telemetry_message(sm,lang))
                 if x_health(sm):
                     if apply_mode and (session.strict or session.opt.get('smart_guard')):
                         raise RuntimeError(smart_warning(lang))
@@ -6988,6 +7169,7 @@ class RefreshBackendAPI:
                 st = os.lstat(win_p)
                 if (st.st_size,st.st_mtime_ns) != (fsize,orig_mtime_ns):
                     raise SourceModifiedError(_tr(lang,"Změna před Move, zopakuj měření.","Changed before Move, scan again."))
+                if cfg.get('data_only4') and not v4_data(clean_p,st.st_nlink):raise SourceModifiedError('V4 Users')
                 snap = x_fingerprint(st)
                 if identity and identity != snap:
                     raise SourceModifiedError("File ID")
@@ -7027,7 +7209,7 @@ class RefreshBackendAPI:
                 pre_sha: Optional[str] = None
                 if verify_move_sha:
                     try:
-                        _, _, _, pre_bytes, pre_sha = scan_file_blocks(
+                        pre_avg, pre_p5, _, pre_bytes, pre_sha = scan_file_blocks(
                             win_p, buf, block_size, self._stop_event, self._pause_event,
                             use_backup_semantics=use_backup_semantics,
                             compute_sha=True,
@@ -7045,6 +7227,16 @@ class RefreshBackendAPI:
                 if session and session.strict:
                     if not pre_sha:raise SourceModifiedError(_tr(lang,'Chybí SHA před přesunem','Missing pre-move SHA'))
                     x_guard(win_p,identity)
+                    expired_day=cfg.get('retest4')
+                    if session.opt['safe'] and dry_meta_in.get('ts'):
+                        try:expired_day=v4_age(dry_meta_in,lang)>=86400
+                        except ValueError as exc:raise MoveSafetyStop(str(exc)) from exc
+                    if expired_day and not session.opt['selective'] and not partial.get((os.path.normcase(clean_p),fsize,orig_mtime_ns)):
+                        if not (math.isfinite(pre_avg) and pre_avg>0 and pre_p5 is not None and math.isfinite(pre_p5) and pre_p5>=0):
+                            raise SourceModifiedError('V4 retest')
+                        if pre_avg>=threshold and (avg_only or pre_p5>=threshold*.6):
+                            stats['fast4']=stats.get('fast4',0)+1
+                            raise V4Fast(_tr(lang,'Při přeměření již rychlý.','Fast on retest.'))
                     if session.opt['selective']:
                         # Every selected block must still be slow just before moving.
                         for start,end in cand['ranges']:
@@ -7283,8 +7475,12 @@ class RefreshBackendAPI:
                     stats["verified_clusters"]+=mapping["matched"]
                     stats["fragments_before"]+=mapping["before"]
                     stats["fragments_after"]+=mapping["after"]
+                    if mapping["after"]>mapping["before"]:
+                        stats["more_fragments"]=stats.get("more_fragments",0)+1
+                        emit(_tr(lang,"[NTFS] Více fragmentů","[NTFS] More fragments")+f" · {clean_p}\n","warn")
                     if session:session.measure["allocation"]=mapping
                     emit(f"[NTFS] {mapping['matched']}/{mapping['checked']} · {mapping['before']} → {mapping['after']} · {clean_p}\n","info")
+                move_rec['identity']=snapshot
                 move_rec['selective']=move_spans is not None
                 if session:
                     if previous:session.measure["resumed"]=True
@@ -7405,6 +7601,14 @@ class RefreshBackendAPI:
                             else:
                                 win_path, file_size, mtime_ns = item[:3]
                             clean_path = display_path(win_path)
+                            if strict_move and (os.path.normcase(clean_path),file_size,mtime_ns) in pending:
+                                if (x_excluded(clean_path,session.opt) or is_path_under_onedrive(clean_path,root_clean,onedrive_env_roots) or
+                                    (cfg.get('data_only4') and not v4_data(clean_path,1)) or
+                                    (use_dry_queue and item.get("identity")!=pending[(os.path.normcase(clean_path),file_size,mtime_ns)].get("identity")) or
+                                    os.path.normcase(os.path.commonpath([target_path,clean_path]))!=os.path.normcase(os.path.normpath(target_path)) or
+                                    x_disk_id(resolve_volume_info(clean_path))!=session.disk):
+                                    stats["modified_skipped"]+=1
+                                    continue
                             if verify_pending():
                                 if not retrying:
                                     prog_files_done += 1
@@ -7429,8 +7633,9 @@ class RefreshBackendAPI:
 
                             def _finish_queue_item() -> None:
                                 nonlocal prog_done_bytes, prog_files_done
-                                prog_done_bytes += expected_size
-                                prog_files_done += 1
+                                if not retrying:
+                                    prog_done_bytes += expected_size
+                                    prog_files_done += 1
                                 update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
 
                             if session:
@@ -7450,7 +7655,12 @@ class RefreshBackendAPI:
                                         x_guard(win_path,identity)
                                         if session.opt['selective']:
                                             move_spans=x_clusters(cand.get('ranges'),expected_size,vol_ctx.cluster_size)
-                                    except (ValueError,TypeError,OSError,SourceModifiedError):
+                                    except (ValueError,TypeError,OSError,SourceModifiedError) as err:
+                                        check_media(err,clean_path)
+                                        if getattr(err,'winerror',None) in (5,32,33):
+                                            defer_locked(err)
+                                            _finish_queue_item()
+                                            continue
                                         stats['modified_skipped']+=1
                                         _finish_queue_item()
                                         continue
@@ -7504,8 +7714,7 @@ class RefreshBackendAPI:
                                 check_media(e,clean_path)
                                 winerr = getattr(e, "winerror", None)
                                 if winerr in (ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION):
-                                    defer_locked(e)
-                                    stats["locked_read_skipped"] += 1
+                                    if not defer_locked(e,reading=True):stats["locked_read_skipped"] += 1
                                     emit(_tr(lang, f"[ZAMČENO - PONECHÁNO VE FRONTĚ] {clean_path} ({e})\n", f"[LOCKED - KEPT IN QUEUE] {clean_path} ({e})\n"), "warn")
                                 else:
                                     stats["errors"] += 1
@@ -7714,8 +7923,8 @@ class RefreshBackendAPI:
                                     check_media(e,clean_path)
                                     winerr = getattr(e, "winerror", None)
                                     if winerr in (ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION):
-                                        defer_locked(e)
-                                        stats["locked_read_skipped"] += 1
+                                        deferred=defer_locked(e,reading=True)
+                                        if not deferred:stats["locked_read_skipped"] += 1
                                     else:
                                         stats["errors"] += 1
                                         emit(_tr(lang, f"[CHYBA ČTENÍ] {clean_path} ({e})\n", f"[READ ERROR] {clean_path} ({e})\n"), "err")
@@ -7729,6 +7938,8 @@ class RefreshBackendAPI:
                                     update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
                                     continue
 
+                                if strict_move and read_bytes != file_size:
+                                    raise MoveSafetyStop(_tr(lang,"Neúplné čtení. Zopakuj Scan. ","Incomplete read. Scan again. ")+clean_path)
                                 if read_bytes == 0:
                                     prog_done_bytes += file_size
                                     prog_files_done += 1
@@ -7740,7 +7951,9 @@ class RefreshBackendAPI:
                                     limit=threshold if avg_mb<threshold else p5_threshold
                                     if session.opt['selective'] and (avg_mb<threshold or (not avg_only and p5_mb<p5_threshold)):
                                         try:confirmed=x_verified_ranges(session,win_path,buf,block_size,limit)
-                                        except (OSError,SourceModifiedError):confirmed=[]
+                                        except (OSError,SourceModifiedError) as err:
+                                            check_media(err,clean_path)
+                                            confirmed=[]
                                     session.result(clean_path,file_size,mtime_ns,avg_mb,p5_mb,threshold,bool(confirmed),confirmed)
                                     if session.opt['selective'] and not confirmed:
                                         if avg_mb<threshold or (not avg_only and p5_mb<p5_threshold):
@@ -7790,6 +8003,7 @@ class RefreshBackendAPI:
                                             use_backup_semantics=use_backup_semantics,
                                         )
                                     except OSError as e:
+                                        check_media(e,clean_path)
                                         stats["errors"] += 1
                                         emit(_tr(lang, f"[CHYBA RETEST] {clean_path} ({e})\n", f"[RETEST ERROR] {clean_path} ({e})\n"), "err")
                                         prog_done_bytes += read_bytes
@@ -7890,6 +8104,7 @@ class RefreshBackendAPI:
                                             use_backup_semantics=use_backup_semantics,
                                         )
                                     except OSError as e:
+                                        check_media(e,clean_path)
                                         stats["errors"] += 1
                                         emit(_tr(lang, f"[CHYBA RETEST] {clean_path} ({e})\n", f"[RETEST ERROR] {clean_path} ({e})\n"), "err")
                                         prog_done_bytes += read_bytes
@@ -7989,6 +8204,11 @@ class RefreshBackendAPI:
                                     update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
                                     continue
 
+                        if cfg.get('data_only4') and not v4_data(clean_path,nlink):
+                            stats['deferred4']=stats.get('deferred4',0)+1
+                            prog_done_bytes+=file_size
+                            prog_files_done+=1
+                            continue
                         # --- APPLY větev ---
                         if hybrid and prefer_move and vol_ctx is None:
                             stats["waiting_move"] += 1
@@ -8301,6 +8521,13 @@ class RefreshBackendAPI:
                                     avg_mb, p5_mb, None, "conflict_post_replace", "v6 Replace", clean_path,
                                 )
                             emit(_tr(lang, f"[KONFLIKT PO VÝMĚNĚ] {clean_path} ({e})\n", f"[POST-REPLACE CONFLICT] {clean_path} ({e})\n"), "err")
+                        except V4Fast as e:
+                            if session and session.current:
+                                session.phase('COMPLETED',skipped='fast')
+                                session.current=None
+                            done_dry_indices.add(item_idx)
+                            write_csv_row(cur_pt_id or alloc_pt_id(),cum_gib,size_mib,avg_mb,p5_mb,None,'fast_retest','V4',clean_path)
+                            emit(f"[V4] {e} · {clean_path}\n","info")
                         except SourceModifiedError as e:
                             stats["modified_skipped"] += 1
                             if use_dry_queue and not prefer_move:
@@ -8309,7 +8536,7 @@ class RefreshBackendAPI:
                                 row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
                                 write_csv_row(
                                     row_id, cum_gib, size_mib,
-                                    avg_mb, p5_mb, None, "skipped_modified", "v6 Replace", clean_path,
+                                    avg_mb, p5_mb, None, "skipped_modified", "NTFS Move" if prefer_move else "V1 Replace", clean_path,
                                 )
                             emit(_tr(lang, f"[ZMĚNĚNO OS - PŘESKOČENO] {clean_path} ({e})\n", f"[MODIFIED BY OS - SKIPPED] {clean_path} ({e})\n"), "warn")
                         except ImmovableFileError as e:
@@ -8512,12 +8739,18 @@ class RefreshBackendAPI:
                 else:
                     emit(_tr(lang, "[AUTO-TRIM] Cíl není lokální oddíl — přeskočeno.\n", "[AUTO-TRIM] Target is not a local volume — skipped.\n"), "warn")
 
+        except MoveSafetyStop as exc:
+            final_msg=safety_reason=str(exc)
+            emit(final_msg+'\n','err')
+            launch_auto_trim_drive=None
         except Exception as e:
             emit(_tr(lang, f"\n[NEOČEKÁVANÁ CHYBA] {e}\n", f"\n[UNEXPECTED ERROR] {e}\n"), "err")
             final_msg = _tr(lang, f"Chyba: {e}", f"Error: {e}")
             launch_auto_trim_drive = None
         finally:
             if session:
+                if session.opt['safe']:
+                    session.data['clean_scan4']=bool(not apply_mode and not cfg.get('xmode') and scan_completed_ok and not stopped_by_user and not safety_reason and not stats['errors'] and not root_blocked_onedrive and not unreadable_dirs)
                 try:session.finish(stats,final_msg)
                 except Exception as xerr:
                     emit(str(xerr)+'\n','err')
@@ -8550,7 +8783,7 @@ class RefreshBackendAPI:
                         updated_meta = dict(dry_meta_in)
                         updated_meta["count"] = len(remaining)
                         updated_meta["total_bytes"] = sum(int(c.get("size", 0)) for c in remaining)
-                        updated_meta["stopped"] = bool(safety_reason or stopped_by_user or tbw_limit_reached or dry_meta_in.get("stopped"))
+                        updated_meta["stopped"] = bool((strict_move and not scan_completed_ok) or safety_reason or stopped_by_user or tbw_limit_reached or dry_meta_in.get("stopped"))
                         self._last_dry_candidates = remaining
                         self._last_dry_meta = updated_meta
                     else:
@@ -8560,13 +8793,21 @@ class RefreshBackendAPI:
                     self._dry_queue_ver += 1
                 elif not apply_mode and not full_refresh and not cfg.get("xmode"):
                     can_publish_dry = (not root_blocked_onedrive and not unreadable_dirs and (scan_completed_ok or stopped_by_user))
+                    if strict_move and (not can_publish_dry or not scan_completed_ok or stopped_by_user or safety_reason or stats["errors"]):
+                        can_publish_dry=False
+                        if self._last_dry_meta and self._last_dry_meta.get("protected"):
+                            self._last_dry_meta["stopped"]=True
+                            self._save_dry_queue_locked()
+                            self._dry_queue_ver+=1
+                        if not safety_reason:
+                            final_msg=_tr(lang,"Neúplný chráněný Scan. Zopakuj měření.","Incomplete protected Scan. Scan again.")
                     if can_publish_dry:
                         if session and scan_completed_ok and not stopped_by_user:
                             self._review=dict(mode='DRY-RUN',id=session.id,stats=stats,warning=x_health(session.data['before']))
                         if dry_candidates:
                             self._last_dry_candidates = dry_candidates
                             self._last_dry_meta = {
-                                 "disk":cfg.get('disk20'),"protected":bool(session and session.strict),"safe":bool(session and session.opt['safe']),
+                                 "v4_scan":1,"disk":cfg.get('disk20'),"protected":bool(session and session.strict),"safe":bool(session and session.opt['safe']),
                                 "selective":bool(session and session.opt['selective']),"block_mb":cfg['block_mb'],
                                 "target": target_path,
                                 "threshold": threshold,
@@ -8662,7 +8903,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v9.19.9</title>
+<title>SSD Gentle Refresh v9.19.11</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -9298,7 +9539,7 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.19.9</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.19.11</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno GPT-6.3 Astra</div>
       </div>
     </div>
@@ -10002,7 +10243,7 @@ const I18N = {
     qWarnMethod: 'Upozornění: Scan běžel s metodou "{a}", nyní je zvolena "{b}".',
     qWarnTarget: "Upozornění: Zpracuje se cíl z fronty ({a}), nikoli aktuální pole ({b}).",
     qWarnAvgOnly: "Režim JEN PRŮMĚR: soubory z fronty s avg >= původního prahu budou přeskočeny (zůstanou ve frontě).",
-    qApplyBody: "Zdroj: Fronta ze Scanu ({sel} / {tot} vybraných souborů, {gib} GiB — bez opakovaného skenu)\nCíl: {tgt}\nMetoda: {method} | Řazení: {order}\nTBW limit: {tbw} GiB | Blok: {blk} MiB\n{extra}\n\nKaždý soubor se před zápisem znovu ověří (existence, velikost, mtime, cloud, hardlinky).{warns}\n\nPřed spuštěním ulož rozdělanou práci a zavři aplikace intenzivně zapisující na disk.",
+    qApplyBody: "Zdroj: Fronta ze Scanu ({sel} / {tot} vybraných souborů, {gib} GiB)\nCíl: {tgt}\nMetoda: {method} | Řazení: {order}\nTBW limit: {tbw} GiB | Blok: {blk} MiB\n{extra}\n\nKaždý soubor se před zápisem znovu ověří (existence, velikost, mtime, cloud, hardlinky).{warns}\n\nPřed spuštěním ulož rozdělanou práci a zavři aplikace intenzivně zapisující na disk.",
     applyModeFull: "FULL REFRESH (obnoví všechny nalezené soubory)",
     applyModeAvg: "CHYTRÝ — jen průměr (avg < {t} MB/s, P5 ignorováno)",
     applyModeSmart: "CHYTRÝ (avg < {t} MB/s nebo P5 < 60 %)",
@@ -10131,8 +10372,10 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Novinky v9.6–v9.19.9 WebView</h3>
+        <h3>Novinky v9.6–v9.19.11 WebView</h3>
         <ul>
+          <li><strong>9.19.11</strong> Rozlišení chyb SMART a chybějících údajů, samostatné vykázání zámků a hledání souvislého prostoru před přesunem.</li>
+          <li><strong>9.19.10</strong> V4 kontroluje stáří fronty, SMART a údržbu před potvrzením. Kontrolu po restartu lze zapnout samostatně.</li>
           <li><strong>9.19.9</strong> V3 používá pouze NTFS Move. V2, V3 a V4 sdílejí kontrolu identity souboru a svazku, zámek během přesunu a kontrolu zbývajícího limitu před každým požadavkem. Při zapnutém SHA je před přesunem nutné úplné čtení. Po potvrzené neshodě SHA nebo závažné chybě čtení se další zápisy i Auto-TRIM zastaví. Ve V3 jsou standardně zapnuté volby Zopakovat zamčené soubory, Preferovat souvislé přesuny a Ověřit přesun clusterů. Druhý průchod zopakuje dočasný konflikt sdílení jen jednou. Při chybě výstupní kontroly lze v SSD Lab dokončit SHA bez dalšího přesunu. Kontrola clusterů porovnává umístění v NTFS, fyzické rozložení v NAND nezná. Přednost souvislých rozsahů nezaručuje snížení fragmentace. Pro starší frontu bez ID souborů spusť nový Scan. Při přerušeném přesunu se ukládají dokončené logické rozsahy. Při dalším spuštění V3 se pokračuje po ověření identity, SHA, rozsahů a aktuální mapy NTFS. Pokud údaje nejsou důvěryhodné, spusť nový Scan a prověř soubor. Volba Ignorovat historii u nově změřené fronty dovolí začít danou operaci znovu od začátku a může zvýšit zápisy. Čekající kontrola SHA má stále přednost.</li>
           <li><strong>9.19.8</strong> V2 používá V1 Replace pro běžná data a NTFS Move pro systémové cesty a pevné odkazy. Bez dostupného Move pokračuje jen s běžnými daty. Položky ze stávající fronty čekají na další pokus. Pro Move spusť program jako správce na místním NTFS. Volba „Zopakovat zamčené soubory“ je ve V2 výchozí. Na konci obnovy zopakuje jednou dočasné konflikty sdílení. Po dokončeném přesunu se opakuje pouze čtení a SHA-256. Nedokončenou kontrolu lze také spustit v SSD Lab v přehledu nedokončených operací tlačítkem „Dokončit ověření“. Tato kontrola nemění obsah cílového souboru. Při změně identity souboru zopakuj Scan. V2 kontroluje identitu, čas, velikost, skutečné rozsahy a zbývající limit před každým požadavkem Move. Pokud je SHA zapnuté, bez úplného vstupního otisku Move nezačne. Při chybě CRC, závažné chybě I/O nebo potvrzené neshodě SHA se běh ukončí bez Auto-TRIM. Před novým během prověř disk a zálohu. Výsledky a HTML report rozlišují metody a soubory čekající na kontrolu. Náhradní Move a druhý průchod se s ostatními řádky překrývají. Limit sleduje logický objem operací programu.</li>
           <li><strong>9.19.7</strong> V1 obnoví časy a atributy pod zámkem a před odstraněním zálohy zkontroluje čas změny, vytvoření a spravované atributy. Při chybě ohlásí konflikt a ponechá dostupné kopie. Historie používá ověřený čas změny. ReplaceFileW už neignoruje chyby přenosu oprávnění. Platí také pro výměnu souboru v hybridním režimu.</li>
@@ -10156,7 +10399,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v9.19.9</h3>
+        <h3>Co na živém C:\\ nepřesune ani v9.19.11</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -10380,7 +10623,7 @@ const I18N = {
     qWarnMethod: 'Note: Scan used method "{a}", Refresh is now set to "{b}".',
     qWarnTarget: "Note: The queue target ({a}) will be processed, not the current input ({b}).",
     qWarnAvgOnly: "AVG-ONLY mode: queued files with avg >= original threshold will be skipped (kept in queue).",
-    qApplyBody: "Source: Scan queue ({sel} / {tot} selected files, {gib} GiB — no re-scan)\nTarget: {tgt}\nMethod: {method} | Order: {order}\nTBW limit: {tbw} GiB | Block: {blk} MiB\n{extra}\n\nEach file is re-verified before writing (existence, size, mtime, cloud, hardlinks).{warns}\n\nSave your work and close disk-heavy apps before starting.",
+    qApplyBody: "Source: Scan queue ({sel} / {tot} selected files, {gib} GiB)\nTarget: {tgt}\nMethod: {method} | Order: {order}\nTBW limit: {tbw} GiB | Block: {blk} MiB\n{extra}\n\nEach file is re-verified before writing (existence, size, mtime, cloud, hardlinks).{warns}\n\nSave your work and close disk-heavy apps before starting.",
     applyModeFull: "FULL REFRESH (refreshes all matching files)",
     applyModeAvg: "SMART — average only (avg < {t} MB/s, P5 ignored)",
     applyModeSmart: "SMART (avg < {t} MB/s or P5 < 60%)",
@@ -10509,8 +10752,10 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>New in v9.6–v9.19.9 WebView</h3>
+        <h3>New in v9.6–v9.19.11 WebView</h3>
         <ul>
+          <li><strong>9.19.11</strong> Separate SMART faults from missing readings, count locked files separately and look ahead for contiguous space.</li>
+          <li><strong>9.19.10</strong> V4 checks queue age, SMART and maintenance before confirmation. Reboot checks work independently.</li>
           <li><strong>9.19.9</strong> V3 uses NTFS Move only. V2, V3 and V4 share file and volume identity checks, file locking and per-request write budget enforcement. Enabling SHA requires a complete read before relocation. Confirmed hash mismatches and serious read errors stop further writes and Auto-TRIM. Retry locked files, Prefer contiguous moves and Verify cluster relocation default to on in V3. Temporary sharing violations are retried once. Pending SHA checks can be completed in SSD Lab without rewriting data. Verification checks NTFS locations only. It cannot determine NAND placement. Preferring contiguous runs does not guarantee fewer fragments. Rescan legacy queues without file identities. Interrupted moves record completed logical ranges. On a subsequent V3 run the application checks identity, SHA, ranges and the current NTFS mapping before resuming. If the checkpoint is unverifiable, rescan and inspect the file. Ignore history with a newly scanned queue allows restarting the operation from scratch, potentially increasing writes. Pending SHA verification still takes priority.</li>
           <li><strong>9.19.8</strong> V2 keeps V1 Replace for regular data and NTFS Move for system paths and hard links. If Move is unavailable only ordinary data is processed. Existing queue entries requiring Move are retained. Run as administrator on local NTFS for Move. “Retry locked files” defaults to on in V2. Temporary sharing conflicts get one more attempt at the end of Refresh. After a successful move only reading and SHA-256 are retried. Use “Finish verification” in the SSD Lab recovery list to check pending files without rewriting them. Run Scan again if file identity changes. V2 checks file identity, timestamp, size, actual extents and remaining write budget before issuing moves. With SHA enabled a complete input hash is required. CRC errors, serious I/O errors or confirmed hash mismatches stop the run and prevent Auto-TRIM. Check disk health and backups before another run. Results and HTML reports distinguish methods and pending checks. Fallback and second-pass counts overlap other rows. The budget tracks logical operations requested by the program.</li>
           <li><strong>9.19.7</strong> V1 restores timestamps and attributes under the verification lock and checks creation time, modification time and managed attributes before deleting the backup. On failure it reports a conflict and keeps available copies. History uses the verified modification time. ReplaceFileW no longer ignores permission merge errors. This also applies to the replace step in hybrid mode.</li>
@@ -10534,7 +10779,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v9.19.9 cannot move on live C:\\</h3>
+        <h3>What even v9.19.11 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -11756,6 +12001,38 @@ async function onStartClick() {
     }
     if(cfg.method==='hybrid' && state.lastInitInfo?.admin===false)
     modalBody += lx("\n\nV2 bez správce obnoví pouze běžná data. Pro systémové soubory zruš spuštění a otevři aplikaci jako správce.","\n\nWithout administrator rights V2 refreshes regular data only. Cancel and run as administrator for system files.");
+  if(cfg.method==='safe'){
+    for(;;){
+      let p;
+      try{p=await window.pywebview.api.v4_preview(cfg)}
+      catch(e){showToast(String(e),'err');return}
+      if(!p?.ok){showToast(p?.error||t('toastStartErr'),'err');return}
+      if(p.tasks.length){
+        const decision=await new Promise(resolve=>{
+          const dlg=document.createElement('dialog');
+          dlg.style.cssText='max-width:480px;background:#151e30;color:white;padding:22px;border-radius:12px';
+          const msg=document.createElement('p');
+          msg.textContent=lx('Možná údržba Windows nebo nelze zjistit stav. Doporučuji počkat. Jen data zahrnuje běžné soubory v Users mimo AppData bez pevných odkazů. ','Possible Windows maintenance or unknown status. Waiting is recommended. Data only includes regular single-link files under Users outside AppData. ')+p.tasks.join(', ');
+          dlg.append(msg);
+          for(const [id,title] of [['wait',lx('Odložit','Defer')],['retry',lx('Zkontrolovat znovu','Check again')],['data',lx('Jen data','Data only')]]){
+            const b=document.createElement('button');b.textContent=title;b.className='btn';b.onclick=()=>{dlg.close(id);dlg.remove();resolve(id)};dlg.append(b)
+          }
+          dlg.oncancel=()=>{dlg.remove();resolve('wait')};
+          document.body.append(dlg);dlg.showModal();
+        });
+        if(decision==='retry')continue;
+        if(decision!=='data')return;
+        cfg.data_only4=true;
+      }
+      cfg.version4=p.version;
+      modalBody='V4 System Safe · Admin ✓ · '+lx('místní NTFS','local NTFS')+' ✓ · Disk '+p.disk+'\n'+p.guid+
+        '\nSMART ✓ · '+p.temp+' °C / 70 °C · SHA-256 ✓ · '+lx('mapa clusterů a výluky','cluster map and exclusions')+' ✓'+
+        '\n'+lx('Dokončený chráněný Scan','Completed protected Scan')+' · '+p.age+' h'+(p.retest?lx(' · přeměřit',' · retest'):'')+
+        '\n'+lx('Vybráno','Selected')+' '+p.count+' · ≤ '+p.gib.toFixed(3)+' GiB / '+p.limit+' GiB'+(p.gib>p.limit?lx(' · nad limitem',' · over budget'):'')+
+        (cfg.data_only4?'\n'+lx('Jen data v Users mimo AppData','Only data under Users outside AppData'):'')+'\n\n'+modalBody;
+      break;
+    }
+  }
   modalBody += await labEstimate(cfg);
     const ok = await openModal(modalTitle, modalBody, btnText, true);
     if (!ok) return;
@@ -12241,7 +12518,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.19.9 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.19.11 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -12618,7 +12895,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "9.19.9 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "9.19.11 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
@@ -12726,7 +13003,7 @@ const methodDefaults = {
     "smart_guard": true,
     "system_exclusions": true,
     "hybrid_fallback": false,
-    "retry_locked": false,
+    "retry_locked": true,
     "prefer_contiguous": true,
     "verify_clusters": true
   }
@@ -12944,6 +13221,7 @@ async function showReview(){
  let html='';
  if(r.mode==='APPLY'){
    html='<p>'+xe(r.data.status)+'</p>'+outcomeHtml(r.data);
+   if(r.data.v4_rows)html+='<h4>V4 System Safe</h4>'+r.data.v4_rows.map(([k,v])=>xe(k)+' · '+xe(String(v))).join('<br>');
    if(r.data.hybrid_rows)html+=xtable([xe(r.data.stats?.move_mode||'V2'),lx('Počet','Count'),'GiB'],r.data.hybrid_rows.map(([name,count,gb])=>[xe(name),xe(count),Number(gb).toFixed(3)]));
    if(r.data.stats?.move_mode) {
      const f=r.data.stats;
@@ -13004,7 +13282,7 @@ function xfields(){return [
 ]}
 function xplans(){return [
  ['delay',lx('Ověřit po 24 h a 7 dnech','Verify after 24 h and 7 days'),lx('Pro nové obnovy s ověřeným SHA. Vypnutí pozastaví čekající kontroly.','New SHA-verified refreshes. Disabling pauses pending checks.')],
- ['reboot',lx('Také po restartu','Also after reboot'),lx('Doplňuje odloženou kontrolu.','Requires delayed verification.')],
+ ['reboot',lx('Ověřit po restartu','Verify after reboot'),lx('Samostatně po restartu při otevřené aplikaci. Jen čtení, rychlost a SHA-256.','Independent read-only speed and SHA-256 check when the app is open after reboot.')],
  ['schedule',lx('Periodický Scan','Periodic Scan'),lx('Uloží aktuální cíl a parametry. Každé uložení posune začátek.','Saves current target and settings. Saving resets next start.')]
 ]}
 function xform(rows){return '<div id="xfields">'+rows.map(([k,t,d])=>'<label><input id="xx'+k+'" type="checkbox" '+(xo[k]?'checked':'')+'><b>'+t+'</b><small>'+d+'</small></label>').join('')+'</div>'}
@@ -13148,7 +13426,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.19.9")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.19.11")
     except Exception:
         pass
 
@@ -13213,7 +13491,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v9.19.9",
+                    "SSD Gentle Refresh v9.19.11",
                     0x10,
                 )
             sys.exit(1)
@@ -13222,7 +13500,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v9.19.9",
+                "SSD Gentle Refresh v9.19.11",
                 0x10,
             )
         sys.exit(1)
