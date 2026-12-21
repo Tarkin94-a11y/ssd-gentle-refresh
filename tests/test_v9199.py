@@ -1,12 +1,12 @@
-"""Regresní testy v9.19.6, Windows, Python 3.13. Regrese 9.19 a nové kontroly SSD Lab. WindowsIO pracuje jen s vlastními dočasnými soubory."""
+"""Regresní testy v9.19.9, Windows, Python 3.13. Regrese 9.19 a nové kontroly SSD Lab. WindowsIO pracuje jen s vlastními dočasnými soubory."""
 from pathlib import Path
 from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v9.19.6_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v9.19.9_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != '3b8b64e8bda5b79a7d6e41c3c6c8380ddcd612345dee288c1117922849760738':
+if hashlib.sha256(raw).hexdigest() != 'd866c7d5d3a94f80fb59d6204995c5529d911741db3e3897d2f17bf5306a1933':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 m = ModuleType('review')
 m.__file__ = str(source)
@@ -33,11 +33,26 @@ class Audit(unittest.TestCase):
         self.api = m.RefreshBackendAPI()
         self.api._lang='en'
         self.stop=threading.Event()
-        self.st=NS(st_size=3,st_ino=1,st_mtime_ns=1,st_nlink=1)
+        self.st=NS(st_dev=77,st_file_attributes=0,st_size=3,st_ino=1,st_mtime_ns=1,st_nlink=1)
+        def handle_info(h,ref):
+            obj=ref._obj
+            st=self.st
+            obj.dwVolumeSerialNumber=st.st_dev
+            obj.nFileIndexLow=st.st_ino
+            obj.nFileSizeHigh=st.st_size>>32
+            obj.nFileSizeLow=st.st_size&0xffffffff
+            ticks=st.st_mtime_ns//100+116444736000000000
+            obj.ftLastWriteTime.dwHighDateTime=ticks>>32
+            obj.ftLastWriteTime.dwLowDateTime=ticks&0xffffffff
+            return True
+        self.k.GetFileInformationByHandle.side_effect=handle_info
+        original_check=m.check_move_handle
+        self.enterContext(patch.object(m,"check_move_handle",lambda h,snap:original_check(h,[*snap[:3],str(int(snap[3])//100*100)])))
         self.fakeos=Mock(wraps=os)
         self.fakeos.path=os.path
         self.fakeos.sep=os.sep
         self.fakeos.lstat.return_value=self.st
+        self.fakeos.stat.return_value=self.st
         self.fakeos.remove=Mock()
         self.fakeos.unlink=Mock()
         self.fakeos.replace=Mock()
@@ -66,7 +81,7 @@ class Audit(unittest.TestCase):
         self.fakeos.path=Mock(wraps=os.path)
         self.fakeos.path.exists.return_value=True
         with patch.multiple(m,os=self.fakeos,shutil=Mock(disk_usage=lambda _:NS(free=100*N)),
-            get_file_times=Mock(),set_file_times=Mock(),restore_file_attrs_preserving_extra=Mock(),
+            get_file_times=Mock(return_value=(m.FILETIME(),m.FILETIME(),m.FILETIME(3577643008,27111902))),set_file_times=Mock(),restore_file_attrs_preserving_extra=Mock(),
             _win32_path_state=Mock(return_value='exists'),time=Mock(wraps=m.time,sleep=Mock())):
             return m.refresh_single_file_replace(r'C:\test\a',3,0,buf,4096,self.stop,threading.Event())
     def test_existing_tmp(self):
@@ -113,6 +128,7 @@ class Audit(unittest.TestCase):
         self.assertEqual(self.api._stats['refreshed_bytes'],N)
     def test_stop_after_move(self):
         self.scan.side_effect=[(500,300,0,N,'sha'),m.StopRequested()]
+        self.st.st_size=N
         self.worker(method='move',verify_move_sha=True)
         self.move.assert_called_once()
         self.assertEqual(self.api._stats['refreshed_bytes'],N)
@@ -220,6 +236,10 @@ class Audit(unittest.TestCase):
         self.assertGreaterEqual(m.query_drive_telemetry.call_count,3)
         self.assertEqual(self.api._stats['refreshed_bytes'],80*N)
     def test_partial_cooldown(self):
+        def file_stat(p):
+            self.st.st_size=20*N if str(p).endswith('a') else N
+            return self.st
+        self.fakeos.lstat.side_effect=file_stat
         self.files.return_value=[(r'C:\test\a',20*N,1,0,0,1),(r'C:\test\b',N,1,0,0,1)]
         def move(path,ctx,stop,pause,acc,chunk_cb,**kw):
             if path.endswith('a'):
@@ -245,6 +265,7 @@ class Audit(unittest.TestCase):
         self.assertEqual(exc.exception.winerror,5)
     def test_move_verify_record(self):
         self.scan.side_effect=[(500,300,0,N,'sha'),m.StopRequested()]
+        self.st.st_size=N
         self.worker(method='move',verify_move_sha=True)
         self.assertIn('moved_verify_stopped',Path(self.api._log_path).read_text(encoding='utf-8-sig'))
     def test_close_at_publication(self):
@@ -301,7 +322,7 @@ class Audit(unittest.TestCase):
         self.assertTrue(calls[5].args[0].endswith('.ssdrefresh.bak'))
         self.assertNotEqual(calls[1].args[0],calls[2].args[0])
         self.fakeos.remove.assert_not_called()
-        self.k.SetFileInformationByHandle.assert_called_once()
+        self.assertEqual([c.args[1] for c in self.k.SetFileInformationByHandle.call_args_list],[0,m.FileDispositionInfo])
         self.assertEqual(self.k.SetFileInformationByHandle.call_args.args[0],6)
     def test_shutdown_live_return(self):
         self.api._worker_thread=Mock(is_alive=lambda:True)
@@ -435,6 +456,92 @@ class WindowsIO(unittest.TestCase):
         self.path.write_bytes(self.data)
         self.args=(m.to_win32_path(str(self.path)),self.enterContext(m.AlignedBuffer(2**20)),
                    2**20,threading.Event(),threading.Event())
+    def test_v1_metadata_lock(self):
+        real=m.kernel32
+        proxy=Mock(wraps=real)
+        def update(h,kind,*args):
+            if kind==0:
+                with self.assertRaises(PermissionError):
+                    self.path.open('r+b').close()
+                with self.assertRaises(PermissionError):
+                    self.path.rename(self.path.with_suffix('.other'))
+                self.assertTrue(next(self.path.parent.rglob('*.ssdrefresh.bak')).exists())
+            return real.SetFileInformationByHandle(h,kind,*args)
+        proxy.SetFileInformationByHandle.side_effect=update
+        before=self.path.stat()
+        with patch.object(m,'kernel32',proxy):
+            m.refresh_single_file_replace(self.args[0],len(self.data),before.st_file_attributes,
+                *self.args[1:],expected_mtime_ns=before.st_mtime_ns)
+        self.assertEqual(proxy.ReplaceFileW.call_args.args[3],0)
+        self.assertEqual([c.args[1] for c in proxy.SetFileInformationByHandle.call_args_list],[0,m.FileDispositionInfo])
+        self.assertEqual(self.path.stat().st_mtime_ns,before.st_mtime_ns)
+        self.assertEqual(self.path.read_bytes(),self.data)
+    def test_v1_metadata_denied(self):
+        import stat
+        self.path.chmod(stat.S_IREAD)
+        proxy=Mock(wraps=m.kernel32)
+        def denied(*args):
+            ctypes.set_last_error(5)
+            return False
+        proxy.SetFileInformationByHandle.side_effect=denied
+        try:
+            with patch.object(m,'kernel32',proxy),self.assertRaisesRegex(m.ReplaceConflictError,'metadata|metadat'):
+                self.do_replace()
+            self.assertEqual(self.path.read_bytes(),self.data)
+            self.assertEqual(next(self.path.parent.rglob('*.ssdrefresh.bak')).read_bytes(),self.data)
+            self.assertEqual([c.args[1] for c in proxy.SetFileInformationByHandle.call_args_list],[0])
+        finally:
+            self.path.chmod(stat.S_IWRITE)
+    def test_v1_metadata_not_applied(self):
+        import stat
+        self.path.chmod(stat.S_IREAD)
+        try:
+            proxy=Mock(wraps=m.kernel32)
+            proxy.SetFileInformationByHandle.return_value=True
+            with patch.object(m,'kernel32',proxy),self.assertRaises(m.ReplaceConflictError):
+                self.do_replace()
+            self.assertEqual(next(self.path.parent.rglob('*.ssdrefresh.bak')).read_bytes(),self.data)
+        finally:
+            self.path.chmod(stat.S_IWRITE)
+    def test_v1_stale_time(self):
+        with self.assertRaises(m.SourceModifiedError):
+            m.refresh_single_file_replace(self.args[0],len(self.data),self.path.stat().st_file_attributes,
+                *self.args[1:],expected_mtime_ns=self.path.stat().st_mtime_ns-100)
+        self.assertEqual(list(self.path.parent.iterdir()),[self.path])
+    def test_v1_acl(self):
+        import subprocess
+        def acl(*args):
+            return subprocess.check_output(['icacls.exe',str(self.path),*args],creationflags=subprocess.CREATE_NO_WINDOW)
+        initial=acl()
+        sid=subprocess.check_output(['whoami.exe','/user','/fo','csv','/nh']).split(b',')[-1].strip().strip(b'"').decode('ascii')
+        acl('/grant','*'+sid+':(R)')  # current user, disposable sample only
+        explicit=acl()
+        self.assertNotEqual(initial,explicit)
+        self.do_replace()
+        self.assertEqual(acl(),explicit)
+    def test_v1_game_archive(self):
+        self.data=bytes(range(256))*262144+b'end'
+        self.path.write_bytes(self.data)
+        before=self.path.stat()
+        _,digest,warn=self.do_replace()
+        self.assertEqual(self.path.read_bytes(),self.data)
+        self.assertEqual(digest,hashlib.sha256(self.data).hexdigest())
+        self.assertEqual(before.st_mtime_ns,self.path.stat().st_mtime_ns)
+        self.assertIsNone(warn)
+        self.assertEqual(list(self.path.parent.iterdir()),[self.path])
+    def test_v1_writer_open(self):
+        with self.path.open('r+b') as stream:
+            with self.assertRaises((OSError,RuntimeError)):
+                self.do_replace()
+        self.assertEqual(self.path.read_bytes(),self.data)
+        self.assertEqual(list(self.path.parent.iterdir()),[self.path])
+    def test_v1_ads(self):
+        ads=Path(str(self.path)+':sgr-test')
+        ads.write_bytes(b'notes')
+        _,digest,warn=self.do_replace()
+        self.assertEqual(self.data,self.path.read_bytes())
+        self.assertEqual(ads.read_bytes(),b'notes')
+        self.assertIsNone(warn)
     def test_real_read(self):
         avg,p5,offset,n,digest=m.scan_file_blocks(*self.args,compute_sha=True)
         self.assertEqual(n,len(self.data))
@@ -575,6 +682,7 @@ class WindowsIO(unittest.TestCase):
         proxy=Mock(wraps=k)
         blocked=[]
         def mark(h,*args):
+            if args[0]==0:return k.SetFileInformationByHandle(h,*args)
             bak=next(self.path.parent.rglob('*.ssdrefresh.bak'))
             writer=k.CreateFileW(str(bak),m.GENERIC_WRITE,7,None,m.OPEN_EXISTING,0,None)
             if not m.is_valid_handle(writer): blocked.append(ctypes.get_last_error())
@@ -641,8 +749,10 @@ class WindowsIO(unittest.TestCase):
         finally:
             self.path.chmod(stat.S_IWRITE)
     def test_delete_mark_failure(self):
+        kernel=m.kernel32
         proxy=Mock(wraps=m.kernel32)
         def fail(*a):
+            if a[1]==0:return kernel.SetFileInformationByHandle(*a)
             ctypes.set_last_error(5)
             return False
         proxy.SetFileInformationByHandle.side_effect=fail
@@ -721,7 +831,7 @@ class WindowsIO(unittest.TestCase):
         proxy.SetFileInformationByHandle.side_effect=mark
         with patch.object(m,'kernel32',proxy):
             self.do_replace()
-        proxy.SetFileInformationByHandle.assert_called_once()
+        self.assertEqual([c.args[1] for c in proxy.SetFileInformationByHandle.call_args_list],[0,m.FileDispositionInfo])
         self.assertEqual(self.path.read_bytes(),self.data)
     def test_final_open_failure(self):
         kernel=m.kernel32
@@ -925,6 +1035,32 @@ class LabIO(unittest.TestCase):
         self.assertEqual(Path(out).read_bytes(),b'old')
         self.assertEqual(self.path.read_bytes(),self.data)
         self.assertTrue(bak.exists())
+    def test_pending_manual(self):
+        r=self.session()
+        st=self.path.stat()
+        r.begin(str(self.path),'move',st.st_size,st.st_mtime_ns)
+        r.phase('PENDING_VERIFY',identity=m.x_fingerprint(st),sha=hashlib.sha256(self.data).hexdigest())
+        with patch.object(m,'resolve_volume_info',return_value=dict(vol_guid='D')):
+            result=self.api.lab_recover(r.jid,'verify_v2')
+        self.assertTrue(result.get('ok'),result)
+        self.assertTrue(m.load_done_log(self.api._log_path,1000,False))
+        self.assertEqual(self.data,self.path.read_bytes())
+        self.assertEqual(self.path.stat().st_mtime_ns,st.st_mtime_ns)
+    def test_real_handle_snapshot(self):
+        snap=m.x_fingerprint(self.path.stat())
+        with m.x_locked(self.args[0],snap) as h:
+            m.check_move_handle(h,snap)
+            areas=m.get_file_extents(h)
+            self.assertTrue(areas)
+            self.assertEqual(m.span_matches(areas,areas),sum(n for v,n,l in areas))
+            with self.assertRaises(m.SourceModifiedError):
+                m.check_move_handle(h,[snap[0],"0",*snap[2:]])
+    def test_locked_sha(self):
+        st=self.path.stat()
+        with m.x_locked(self.args[0],m.x_fingerprint(st)) as h:
+            self.assertTrue(m.is_valid_handle(h))
+            self.assertEqual(m.scan_file_blocks(*self.args,compute_sha=True)[4],hashlib.sha256(self.data).hexdigest())
+            self.assertRaises(PermissionError,self.path.open,'r+b')
     def test_journal_replace(self):
         r=self.session()
         r.begin(str(self.path),'replace',len(self.data),1)
@@ -1046,7 +1182,7 @@ class NewFeatures(unittest.TestCase):
         c['metrics']['busy']=True
         self.assertFalse(m.recommend_file(c))
     def test_versions(self):
-        self.assertGreater(m.release_version('v9.19.10'),m.release_version('v9.19.6'))
+        self.assertGreater(m.release_version('v9.19.10'),m.release_version('v9.19.9'))
         self.assertRaises(ValueError,m.release_version,'v9.19.10-alpha')
     def test_block_download(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -1054,7 +1190,7 @@ class NewFeatures(unittest.TestCase):
                 if action=='download':(Path(args[-1])/args[2]).write_bytes(b'test')
                 else:raise RuntimeError('invalid')
             with patch.object(m,'release_command',cli):
-                self.assertRaises(RuntimeError,m.verified_download,'v9.19.7',folder)
+                self.assertRaises(RuntimeError,m.verified_download,'v9.19.10',folder)
             self.assertFalse(list(Path(folder).iterdir()))
     def test_gain(self):
         row=dict(avg=50,after=100,size=4096,after_avg=100)

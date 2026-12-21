@@ -1,3 +1,23 @@
+## v9.19.9 WebView
+
+V3 používá pouze NTFS Move. V2, V3 a V4 sdílejí kontrolu identity souboru a svazku, zámek během přesunu a kontrolu zbývajícího limitu před každým požadavkem. Při zapnutém SHA je před přesunem nutné úplné čtení. Po potvrzené neshodě SHA nebo závažné chybě čtení se další zápisy i Auto-TRIM zastaví.
+
+Ve V3 jsou standardně zapnuté volby Zopakovat zamčené soubory, Preferovat souvislé přesuny a Ověřit přesun clusterů. Druhý průchod zopakuje dočasný konflikt sdílení jen jednou. Při chybě výstupní kontroly lze v SSD Lab dokončit SHA bez dalšího přesunu. Kontrola clusterů porovnává umístění v NTFS, fyzické rozložení v NAND nezná. Přednost souvislých rozsahů nezaručuje snížení fragmentace.
+
+Pro starší frontu bez ID souborů spusť nový Scan. Při přerušeném přesunu se ukládají dokončené logické rozsahy. Při dalším spuštění V3 se pokračuje po ověření identity, SHA, rozsahů a aktuální mapy NTFS. Pokud údaje nejsou důvěryhodné, spusť nový Scan a prověř soubor. Volba Ignorovat historii u nově změřené fronty dovolí začít danou operaci znovu od začátku a může zvýšit zápisy. Čekající kontrola SHA má stále přednost.
+
+## v9.19.8 WebView
+
+V2 používá V1 Replace pro běžná data a NTFS Move pro systémové cesty a pevné odkazy. Bez dostupného Move pokračuje jen s běžnými daty. Položky ze stávající fronty čekají na další pokus. Pro Move spusť program jako správce na místním NTFS.
+
+Volba „Zopakovat zamčené soubory“ je ve V2 výchozí. Na konci obnovy zopakuje jednou dočasné konflikty sdílení. Po dokončeném přesunu se opakuje pouze čtení a SHA-256. Nedokončenou kontrolu lze také spustit v SSD Lab v přehledu nedokončených operací tlačítkem „Dokončit ověření“. Tato kontrola nemění obsah cílového souboru. Při změně identity souboru zopakuj Scan.
+
+V2 kontroluje identitu, čas, velikost, skutečné rozsahy a zbývající limit před každým požadavkem Move. Pokud je SHA zapnuté, bez úplného vstupního otisku Move nezačne. Při chybě CRC, závažné chybě I/O nebo potvrzené neshodě SHA se běh ukončí bez Auto-TRIM. Před novým během prověř disk a zálohu. Výsledky a HTML report rozlišují metody a soubory čekající na kontrolu. Náhradní Move a druhý průchod se s ostatními řádky překrývají. Limit sleduje logický objem operací programu.
+
+## v9.19.7 WebView
+
+- V1 obnoví časy a atributy pod zámkem a před odstraněním zálohy zkontroluje čas změny, vytvoření a spravované atributy. Při chybě ohlásí konflikt a ponechá dostupné kopie. Historie používá ověřený čas změny. ReplaceFileW už neignoruje chyby přenosu oprávnění. Platí také pro výměnu souboru v hybridním režimu.
+
 ## v9.19.6 WebView
 
 - **Po Scanu** můžeš vybrat doporučené soubory, všechny pomalé nebo výsledek zavřít. Refresh vždy vyžádá potvrzení. Do doporučení vstupuje opakované měření s AVG pod 60 % prahu nebo P5 pod 36 % prahu AVG. Vytížená měření se vynechají.
@@ -213,7 +233,7 @@ s odstupem a použij funkci Porovnat CSV.
 
 2.3 Tři metody obnovy v režimu APPLY
 ------------------------------------
-A) `replace` — v6 Bezpečný přepis (`refresh_single_file_replace`):
+A) `replace` — v1 Bezpečný přepis (`refresh_single_file_replace`):
    1. Kontrola volného místa: `free >= file_size + FREE_SPACE_RESERVE (512 MiB)`
       (jinak vyvolá `InsufficientSpaceError`).
    2. Unikátní název kopie `.<nazev>.<pid>.<hex8>.ssdrefresh.tmp` (zkrácený

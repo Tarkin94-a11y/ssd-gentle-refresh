@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v9.19.6 WebView
+# SSD Gentle Refresh v9.19.9 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "9.19.6 WebView"
+VERSION = "9.19.9 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -129,7 +129,6 @@ FILE_FLAG_OPEN_NO_RECALL = 0x00100000
 FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 
 FILE_BEGIN = 0
-REPLACEFILE_IGNORE_MERGE_ERRORS = 0x00000002
 
 # NTFS Defragmentation API & Storage Telemetry IOCTLs
 FSCTL_GET_VOLUME_BITMAP = 0x0009006F
@@ -554,6 +553,10 @@ if kernel32 is not None and advapi32 is not None:
     if dwmapi is not None:
         dwmapi.DwmSetWindowAttribute.argtypes = [wt.HWND, wt.DWORD, wt.LPVOID, wt.DWORD]
         dwmapi.DwmSetWindowAttribute.restype = ctypes.c_long
+
+
+class MoveSafetyStop(Exception):
+    """Stop this volume without marking any unverified file as complete."""
 
 
 class StopRequested(Exception):
@@ -2208,7 +2211,7 @@ def decimate_points_preserve_dips(
     return out
 
 
-def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool) -> Set[Tuple[str, int, int]]:
+def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pending=None, require_sha=False, partial=None) -> Set[Tuple[str, int, int]]:
     done: Set[Tuple[str, int, int]] = set()
     if not os.path.exists(log_path):
         return done
@@ -2220,20 +2223,40 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool) -> Se
                     continue
                 try:
                     rec = json.loads(line)
-                    if not isinstance(rec, dict) or rec.get("status") != "refreshed":
+                    if not isinstance(rec, dict) or 'path' not in rec:
                         continue
-                    if not full_refresh:
+                    key = (os.path.normcase(os.path.normpath(display_path(str(rec["path"])))),
+                           int(rec["size"]), int(rec["mtime_ns"]))
+                    status = rec.get("status")
+                    if status=="mapping_error":
+                        done.discard(key)
+                        continue
+                    if status=="partial_move":
+                        done.discard(key)
+                        if partial is not None:partial[key]=rec
+                        continue
+                    if partial is not None and status in ("pending_verify","sha_mismatch","moved_verify_stopped","refreshed"):
+                        partial.pop(key,None)
+                    if status in ("pending_verify","sha_mismatch","moved_verify_stopped","modified_during_move"):
+                        done.discard(key)
+                        if pending is not None and rec.get("pre_sha") and rec.get("identity"):
+                            pending[key] = rec
+                        continue
+                    if status != "refreshed":
+                        continue
+                    done.discard(key)
+                    if pending is not None:
+                        pending.pop(key,None)
+                    if rec.get("engine") == "ntfs_move" and not rec.get("sha_verified"):
+                        if require_sha or rec.get("sha_status") != "disabled":
+                            continue
+                    if not full_refresh and not (rec.get("verified_only") and rec.get("sha_verified")):
                         after_val = rec.get("after_avg")
                         if after_val is None:
                             continue
                         af = float(after_val)
                         if not math.isfinite(af) or af < min_after_avg:
                             continue
-                    key = (
-                        os.path.normcase(os.path.normpath(display_path(str(rec["path"])))),
-                        int(rec["size"]),
-                        int(rec["mtime_ns"]),
-                    )
                     done.add(key)
                 except (ValueError, KeyError, TypeError):
                     continue
@@ -2355,10 +2378,14 @@ class VolumeMoveContext:
 
         actual_start, rem_clusters = struct.unpack_from("<qq", self.raw_buf, 0)
         avail_bytes = max(0, bytes_ret.value - 16)
-        whole_bytes = min(avail_bytes, max(0, rem_clusters // 8))
+        if actual_start < 0 or rem_clusters <= 0 or not avail_bytes:
+            raise OSError("Invalid NTFS bitmap")
+        whole_bytes = min(avail_bytes, (rem_clusters + 7) // 8)
         self.win_start_lcn = actual_start
         self.win_data = bytearray(memoryview(self.raw_buf)[16 : 16 + whole_bytes])
-        self.win_clusters = whole_bytes * 8
+        self.win_clusters = min(rem_clusters, whole_bytes * 8)
+        if self.win_clusters % 8:
+            self.win_data[-1] |= (0xff << (self.win_clusters % 8)) & 0xff
 
     def invalidate_and_skip(self, skip_to_lcn: int) -> None:
         self.cursor_lcn = skip_to_lcn % max(1, self.total_clusters)
@@ -2406,6 +2433,36 @@ class VolumeMoveContext:
                     self.cursor_lcn = cand_lcn + want_clusters
                     return cand_lcn
                 pos = idx + 1
+            if not getattr(self,"prefer_contiguous",True):
+                return None
+            # A run can start inside a byte. Search the aligned interior first.
+            data = self.win_data
+            interior = (want_clusters-8)//8
+            anchor = b"\0"*interior
+            pos = max(0,start_byte)+1
+            while pos < len(data):
+                idx = data.find(anchor,pos) if interior else pos
+                if idx < 0:
+                    break
+                pos = idx+1
+                left = 8-data[idx-1].bit_length()
+                if not left:
+                    continue
+                start = idx*8-left
+                remaining = want_clusters-left
+                end = idx+remaining//8
+                if end >= len(data) and (remaining % 8 or end>len(data)):
+                    continue
+                if remaining//8 > interior and data[end-1]:
+                    continue
+                if remaining%8 and data[end] & ((1 << (remaining%8))-1):
+                    continue
+                lcn = self.win_start_lcn+start
+                if lcn+want_clusters>self.total_clusters or self._overlaps(lcn,want_clusters,avoid_start,avoid_len):
+                    continue
+                self._mark_bits_used(start,want_clusters)
+                self.cursor_lcn=lcn+want_clusters
+                return lcn
             return None
 
         run_start = -1
@@ -2501,7 +2558,7 @@ class VolumeMoveContext:
         self.close()
 
 
-def get_file_extents(h_file: wt.HANDLE) -> List[Tuple[int, int, int]]:
+def _read_file_extents(h_file: wt.HANDLE) -> List[Tuple[int, int, int]]:
     extents: List[Tuple[int, int, int]] = []
     out_buf = ctypes.create_string_buffer(65536)
     starting_vcn = 0
@@ -2523,32 +2580,102 @@ def get_file_extents(h_file: wt.HANDLE) -> List[Tuple[int, int, int]]:
         if not ok:
             err = ctypes.get_last_error()
             if err == ERROR_HANDLE_EOF:
+                if starting_vcn:raise InvalidExtentMap("Truncated retrieval pointers")
                 break
             if err == ERROR_MORE_DATA:
                 more_data = True
             else:
                 raise ctypes.WinError(err)
 
-        if bytes_ret.value < 16:
-            break
-
+        if not 16 <= bytes_ret.value <= len(out_buf):
+            raise InvalidExtentMap("Truncated retrieval pointers header")
         extent_count, start_vcn = struct.unpack_from("<I4xq", out_buf, 0)
+        if (extent_count < 1 or 16+16*extent_count > bytes_ret.value
+                or start_vcn < 0 or start_vcn > starting_vcn):
+            raise InvalidExtentMap("Invalid extent count or VCN gap")
         cur_vcn = start_vcn
         for i in range(extent_count):
-            off = 16 + i * 16
-            if off + 16 > bytes_ret.value:
-                break
-            next_vcn, lcn = struct.unpack_from("<qq", out_buf, off)
-            length = next_vcn - cur_vcn
-            if length > 0 and lcn >= 0:
-                extents.append((cur_vcn, length, lcn))
-            cur_vcn = next_vcn
-
-        if not more_data or cur_vcn <= starting_vcn:
-            break
-        starting_vcn = cur_vcn
-
+            next_vcn, lcn = struct.unpack_from("<qq", out_buf, 16+16*i)
+            if next_vcn <= cur_vcn or lcn < -1:
+                raise InvalidExtentMap("Invalid retrieval pointers")
+            # Windows may round down to the beginning of the first extent.
+            first = max(cur_vcn,starting_vcn)
+            if lcn >= 0 and next_vcn > first:
+                extents.append((first,next_vcn-first,lcn+first-cur_vcn))
+            cur_vcn=next_vcn
+        if cur_vcn <= starting_vcn:
+            raise InvalidExtentMap("No forward progress in retrieval pointers")
+        if not more_data:
+            return extents
+        starting_vcn=cur_vcn
     return extents
+
+
+class InvalidExtentMap(OSError):
+    pass
+
+
+def get_file_extents(h_file: wt.HANDLE) -> List[Tuple[int,int,int]]:
+    try:
+        return _read_file_extents(h_file)
+    except InvalidExtentMap:
+        return _read_file_extents(h_file)
+
+
+def check_move_handle(handle,snapshot):
+    info=BY_HANDLE_FILE_INFORMATION()
+    if not kernel32.GetFileInformationByHandle(handle,ctypes.byref(info)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    ft=info.ftLastWriteTime
+    actual=[info.dwVolumeSerialNumber, (info.nFileIndexHigh<<32)|info.nFileIndexLow,
+            (info.nFileSizeHigh<<32)|info.nFileSizeLow,
+            (((ft.dwHighDateTime<<32)|ft.dwLowDateTime)-116444736000000000)*100]
+    # CPython may expose a 64-bit volume serial. The legacy Win32 field is a DWORD.
+    # The full volume ID is checked independently by x_guard and the drive-root check.
+    expected=[int(v) for v in snapshot]
+    expected[0] &= 0xffffffff
+    if actual!=expected or info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT:
+        raise SourceModifiedError("NTFS file identity changed")
+
+
+def span_matches(mapping, spans):
+    """Count clusters for which a VCN still points at the expected LCN."""
+    idx=matched=0
+    for v,n,l in spans:
+        while idx<len(mapping) and mapping[idx][0]+mapping[idx][1]<=v:
+            idx+=1
+        j=idx
+        while j<len(mapping) and mapping[j][0]<v+n:
+            start,count,lcn=mapping[j]
+            if lcn-start==l-v:
+                matched+=max(0,min(v+n,start+count)-max(v,start))
+            j+=1
+    return matched
+
+
+def remaining_extents(mapping, previous, capacity):
+    """Only subtract completed VCNs whose current allocation still matches."""
+    cursor=0
+    for v,n,l in previous:
+        if v<cursor or n<=0 or l<0 or l+n>capacity:
+            raise SourceModifiedError("Invalid partial move")
+        cursor=v+n
+    if span_matches(mapping,previous)!=sum(n for v,n,l in previous):
+        raise SourceModifiedError("Partial move mapping changed")
+    result=[]
+    i=0
+    for v,n,l in mapping:
+        pos=v
+        while i<len(previous) and previous[i][0]+previous[i][1]<=v:
+            i+=1
+        j=i
+        while j<len(previous) and previous[j][0]<v+n:
+            a,b,_=previous[j]
+            if pos<a:result.append((pos,a-pos,l+pos-v))
+            pos=max(pos,a+b)
+            j+=1
+        if pos<v+n:result.append((pos,v+n-pos,l+pos-v))
+    return result
 
 
 def format_trigger_tag(
@@ -2585,9 +2712,9 @@ def move_file_via_ntfs(
     progress_cb=None,
     lang: str = DEFAULT_LANG,
     chunk_cb=None,
-    spans=None,
+    spans=None, *, locked_handle=None, budget_bytes=None, audit=None,
 ) -> Tuple[int, bool]:
-    h_file = kernel32.CreateFileW(
+    h_file = locked_handle if locked_handle is not None else kernel32.CreateFileW(
         win_path,
         FILE_READ_ATTRIBUTES | SYNCHRONIZE,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -2605,10 +2732,26 @@ def move_file_via_ntfs(
     try:
         extents = get_file_extents(h_file)
         if not extents:
+            if audit and audit["previous"]:
+                raise SourceModifiedError("Missing mapping for partial move")
             return (0, True)
 
+        if audit is not None:
+            cursor=0
+            for v,n,l in extents:
+                if v!=cursor or n<=0 or l<0:raise InvalidExtentMap("Non-contiguous VCN map")
+                cursor=v+n
+            if cursor*vol_ctx.cluster_size<audit["size"]:
+                raise InvalidExtentMap("Incomplete NTFS allocation")
+            audit["before"]=len(extents)
+            if any(l+n>vol_ctx.total_clusters for _,n,l in extents):
+                raise InvalidExtentMap("LCN outside volume")
         if spans is not None: extents=x_clip(extents,spans)
+        if audit is not None and audit["previous"]:
+            extents=remaining_extents(extents,audit["previous"],vol_ctx.total_clusters)
         total_clusters = sum(ext_len for _, ext_len, _ in extents)
+        if budget_bytes is not None and total_clusters * vol_ctx.cluster_size > budget_bytes:
+            raise MoveSafetyStop(_tr(lang,"Rozsahy přesahují zbývající limit TBW.","Extents exceed remaining write budget."))
         moved_clusters = 0
         bytes_ret = wt.DWORD(0)
         last_cb_t = 0.0
@@ -2630,6 +2773,12 @@ def move_file_via_ntfs(
                         chunk_req, cur_orig_lcn, rem, stop_event, pause_event
                     )
 
+                    if audit is not None and (target_lcn<0 or target_lcn+got_clusters>vol_ctx.total_clusters or
+                            (target_lcn < cur_orig_lcn+rem and target_lcn+got_clusters > cur_orig_lcn)):
+                        raise InvalidExtentMap("Invalid target LCN")
+                    if budget_bytes is not None and (not 0 < got_clusters <= chunk_req or
+                            (moved_clusters + got_clusters) * vol_ctx.cluster_size > budget_bytes):
+                        raise MoveSafetyStop(_tr(lang,"Překročení limitu TBW zabráněno.","Write budget protected."))
                     mfd = MOVE_FILE_DATA()
                     mfd.FileHandle = h_file
                     mfd.StartingVcn = cur_vcn
@@ -2647,6 +2796,8 @@ def move_file_via_ntfs(
                         None,
                     )
                     if ok:
+                        if audit is not None:
+                            audit["done"].append((cur_vcn,got_clusters,target_lcn))
                         moved_clusters += got_clusters
                         delta_b = got_clusters * vol_ctx.cluster_size
                         if moved_bytes_out is not None:
@@ -2699,9 +2850,21 @@ def move_file_via_ntfs(
                         )
                     )
 
+        if audit is not None and audit["verify"]:
+            try:
+                after=get_file_extents(h_file)
+                expected=sorted(audit["previous"]+audit["done"])
+                audit["after"]=len(after)
+                audit["checked"]=sum(n for v,n,l in expected)
+                audit["matched"]=span_matches(after,expected)
+                if audit["matched"]!=audit["checked"]:
+                    audit["map_error"]="NTFS VCN/LCN mismatch"
+            except OSError as err:
+                audit["map_error"]=str(err)
         return (moved_clusters * vol_ctx.cluster_size, False)
     finally:
-        kernel32.CloseHandle(h_file)
+        if locked_handle is None:
+            kernel32.CloseHandle(h_file)
 
 
 # ======================================================================================
@@ -3009,13 +3172,46 @@ def set_file_times(win_path: str, times: Tuple[FILETIME, FILETIME, FILETIME]) ->
         kernel32.CloseHandle(h)
 
 
+class FILE_BASIC_INFO(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_longlong) for name in
+                ("CreationTime", "LastAccessTime", "LastWriteTime", "ChangeTime")] + [
+                    ("FileAttributes", wt.DWORD)]
+
+
+def _restore_verified_metadata(handle, times, attrs, backup_path, lang):
+    """Update the verified object before releasing either lock or deleting the backup."""
+    def ticks(ft):
+        return (ft.dwHighDateTime << 32) | ft.dwLowDateTime
+
+    mask = RESTORABLE_ATTR_MASK | PRESERVED_EXTRA_ATTR_MASK
+    ct, at, mt = map(ticks, times)
+    basic = FILE_BASIC_INFO(ct, at, mt, 0, (attrs & mask) or FILE_ATTRIBUTE_NORMAL)
+    try:
+        # FileBasicInfo = 0. ChangeTime = 0 leaves NTFS change tracking to Windows.
+        if not kernel32.SetFileInformationByHandle(
+                handle, 0, ctypes.byref(basic), ctypes.sizeof(basic)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        actual = BY_HANDLE_FILE_INFORMATION()
+        if not kernel32.GetFileInformationByHandle(handle, ctypes.byref(actual)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if ((actual.dwFileAttributes ^ attrs) & mask
+                or ticks(actual.ftCreationTime) != ct or ticks(actual.ftLastWriteTime) != mt):
+            raise OSError(_tr(lang, "Nesouhlasí atributy nebo časy.", "Attributes or timestamps differ."))
+    except OSError as err:
+        raise ReplaceConflictError(_tr(
+            lang, f"Obsah ověřen, chyba metadat ({err}). Zkontroluj dostupné kopie a cestu zálohy {display_path(backup_path)}.",
+            f"Content verified, metadata error ({err}). Inspect available copies and backup path {display_path(backup_path)}.",
+        )) from err
+
+
 @contextmanager
 def _verified_refresh_handle(path: str, expected_size: int, digest: str, block_size: int,
-                             backup_path: str, lang: str, *, backup_mtime_ns: Optional[int] = None):
+                             backup_path: str, lang: str, *, backup_mtime_ns: Optional[int] = None,
+                             restore_metadata: bool = False):
     """Keep the exact verified stream locked through the caller's commit decision."""
     backup = backup_mtime_ns is not None
     h = kernel32.CreateFileW(
-        path, GENERIC_READ | (DELETE if backup else 0), FILE_SHARE_READ, None,
+        path, GENERIC_READ | (DELETE if backup else 0) | (FILE_WRITE_ATTRIBUTES if restore_metadata else 0), FILE_SHARE_READ, None,
         OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT, None,
     )
     try:
@@ -3075,6 +3271,7 @@ def refresh_single_file_replace(
     fs_type: str = "NTFS",
     written_out: Optional[List[int]] = None,
     chunk_cb=None,
+    expected_mtime_ns: Optional[int] = None,
 ) -> Tuple[float, str, Optional[str]]:
     parent_dir = os.path.dirname(win_orig)
     base_name = os.path.basename(win_orig)
@@ -3107,6 +3304,8 @@ def refresh_single_file_replace(
     bak_dir: Optional[str] = None
     win_bak: Optional[str] = None
     orig_st = os.lstat(win_orig)
+    if expected_mtime_ns is not None and orig_st.st_mtime_ns != expected_mtime_ns:
+        raise SourceModifiedError(_tr(lang, "Změnil se čas zdroje.", "Source timestamp changed."))
     if orig_st.st_size != file_size:
         raise SourceModifiedError(
             _tr(
@@ -3116,6 +3315,11 @@ def refresh_single_file_replace(
             )
         )
     orig_times = get_file_times(win_orig)
+    if expected_mtime_ns is not None:
+        saved_write = orig_times[2]
+        saved_ticks = (saved_write.dwHighDateTime << 32) | saved_write.dwLowDateTime
+        if (saved_ticks - 116444736000000000) * 100 != expected_mtime_ns:
+            raise SourceModifiedError(_tr(lang, "Změnil se čas zdroje.", "Source timestamp changed."))
     readonly_cleared = False
     recovery_warning: Optional[str] = None
 
@@ -3350,10 +3554,11 @@ def refresh_single_file_replace(
                     )
                 )
             ok = kernel32.ReplaceFileW(
-                win_orig, win_tmp, win_bak, REPLACEFILE_IGNORE_MERGE_ERRORS, None, None
+                win_orig, win_tmp, win_bak, 0, None, None
             )
             if ok:
                 last_err = None
+                readonly_cleared = False  # Never retarget cleanup to a new file at the old name.
                 tmp_created_by_us = False  # ReplaceFileW consumed the temporary name.
                 x_phase('REPLACED',bak=win_bak)
                 # The input may have changed after the initial read-back or during a retry.
@@ -3369,9 +3574,10 @@ def refresh_single_file_replace(
                             f"All available copies kept, inspect: {display_path(win_bak)}",
                         )
                     )
-                with _verified_refresh_handle(win_orig, file_size, src_digest, block_size, win_bak, lang):
+                with _verified_refresh_handle(win_orig, file_size, src_digest, block_size, win_bak, lang, restore_metadata=True) as result:
                     with _verified_refresh_handle(win_bak, file_size, src_digest, block_size, win_bak, lang,
                                                   backup_mtime_ns=orig_st.st_mtime_ns) as h_bak:
+                        _restore_verified_metadata(result, orig_times, orig_attrs, win_bak, lang)
                         disp = FILE_DISPOSITION_INFO(DeleteFile=1)
                         if not kernel32.SetFileInformationByHandle(
                             h_bak, FileDispositionInfo, ctypes.byref(disp), ctypes.sizeof(disp)
@@ -3402,6 +3608,7 @@ def refresh_single_file_replace(
                             # Use os.rename (MoveFileW) so recovery FAILS atomically instead of overwriting
                             # a newly arrived file at win_orig!
                             os.rename(win_tmp, win_orig)
+                            readonly_cleared = False
                             tmp_created_by_us = False
                             x_phase('REPLACED',bak=win_bak)
                             recovered = True
@@ -3422,8 +3629,8 @@ def refresh_single_file_replace(
                             rec_err = e_rec
                             time.sleep(0.25 * (rec_try + 1))
                     if recovered:
-                        with _verified_refresh_handle(win_orig, file_size, src_digest, block_size, win_bak, lang):
-                            pass
+                        with _verified_refresh_handle(win_orig, file_size, src_digest, block_size, win_bak, lang, restore_metadata=True) as result:
+                            _restore_verified_metadata(result, orig_times, orig_attrs, win_bak, lang)
                         if last_err == ERROR_UNABLE_TO_MOVE_REPLACEMENT:
                             recovery_warning = _tr(
                                 lang,
@@ -3496,15 +3703,6 @@ def refresh_single_file_replace(
                 pass
             bak_dir = None
 
-        try:
-            set_file_times(win_orig, orig_times)
-        except OSError:
-            pass
-        try:
-            restore_file_attrs_preserving_extra(win_orig, orig_attrs)
-        except OSError:
-            pass
-
         return (after_avg_mb_s, dst_digest, recovery_warning)
 
     except BaseException:
@@ -3537,7 +3735,7 @@ from contextlib import closing, nullcontext
 from pathlib import Path
 
 _X = threading.local()
-METHOD_SWITCHES = {'replace': {'include_system': False, 'full_refresh': False, 'verify_move_sha': False, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False}, 'hybrid': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': True}, 'move': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False}, 'safe': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': True, 'system_exclusions': True, 'hybrid_fallback': False}}
+METHOD_SWITCHES = {'replace': {'include_system': False, 'full_refresh': False, 'verify_move_sha': False, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False, 'retry_locked': False, 'prefer_contiguous': False, 'verify_clusters': False}, 'hybrid': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': True, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}, 'move': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}, 'safe': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': True, 'system_exclusions': True, 'hybrid_fallback': False, 'retry_locked': False, 'prefer_contiguous': True, 'verify_clusters': True}}
 
 X_DEFAULTS = dict(adaptive=False, selective=False, safe=False, diagnostic=False,
                   load=False, battery=True, low=False, delay=False, reboot=False,
@@ -3911,7 +4109,7 @@ def x_locked(path,identity):
     if not is_valid_handle(h):raise ctypes.WinError(ctypes.get_last_error())
     try:
         x_guard(path,identity)
-        yield
+        yield h
     finally:kernel32.CloseHandle(h)
 
 
@@ -4060,6 +4258,8 @@ class XRun:
     def finish(self,stats,status):
         try:
             self.data.update(after=x_smart(self.drive),stats=stats,status=status,seconds=round(time.time()-self.start,1))
+            if stats.get("move_mode"):
+                self.data["hybrid_rows"]=hybrid_report(stats,self.api._lang)
             self.data['thresholds']=[x_reference(s,self.cfg['threshold']) for s in self.samples]
             self.data['delta']={k:round(self.data['after'][k]-v,6) for k,v in self.data['before'].items()
                 if isinstance(v,(float,int)) and isinstance(self.data['after'].get(k),(float,int))}
@@ -4253,6 +4453,23 @@ def x_disk_report(db,rid):
 def x_files(db,rid,limit=500):
     return [dict(row) for row in db.execute('select * from files where run=? order by score desc,id desc limit ?',(rid,limit))]
 
+def hybrid_report(stats,lang):
+    fields = [
+        ("V1 Replace + SHA","V1 Replace + SHA","replaced_files","replace_bytes"),
+        ("Move + SHA","Move + SHA","verified_moves","verified_move_bytes"),
+        ("Move bez SHA","Move without SHA","unchecked_moves","unchecked_bytes"),
+        ("Náhradní Move (včetně čekajících)","Fallback Move incl. pending","fallback_files","fallback_bytes"),
+        ("Dokončeno ve druhém průchodu","Completed in second pass","retry_success","retry_bytes"),
+        ("Ověřeno bez zápisu","Verified without writing","verify_only","verify_bytes"),
+        ("Čeká na SHA","Awaiting SHA","pending_verify","pending_bytes"),
+        ("Čeká na Move","Waiting for Move","waiting_move","waiting_bytes"),
+        ("Nedostupné po pokusech","Still locked","still_locked","locked_bytes"),
+        ("Neshoda SHA","SHA mismatch","integrity_errors","integrity_bytes"),
+    ]
+    return [(_tr(lang,cs,en),stats.get(c,0),stats.get(b,0)/2**30) for cs,en,c,b in fields
+            if stats.get("move_mode")=="V2" or c not in ("replaced_files","fallback_files","waiting_move")]
+
+
 def x_report_html(db,rid,lang):
     r=x_disk_report(db,rid)
     def esc(s):return html.escape(str(s if s is not None else '—'))
@@ -4260,15 +4477,30 @@ def x_report_html(db,rid,lang):
     def table(labels,rows):
         return '<table><tr>'+''.join('<th>'+esc(x)+'</th>' for x in labels)+'</tr>'+''.join('<tr>'+''.join('<td>'+esc(y)+'</td>' for y in row)+'</tr>' for row in rows)+'</table>'
     d=r['data']
-    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 9.19.6</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
-    content+='<h1>SSD Gentle Refresh 9.19.6 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
+    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 9.19.9</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
+    content+='<h1>SSD Gentle Refresh 9.19.9 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
     content+=table(['SSD Lab',tr('Hodnota','Value')],[(k,d.get(k,0)) for k in ('seconds','excluded','interval_skips','busy_skips','no_gain','program_gib')])
+    if d.get("stats",{}).get("move_mode"):
+        content+=table([d["stats"]["move_mode"],tr("Počet","Count"),"GiB"],[(name,count,f"{amount:.3f}") for name,count,amount in hybrid_report(d["stats"],lang)])
+        st=d["stats"]
+        content+='<p>'+tr("Ověřené clustery","Verified clusters")+' · '+esc(st.get("verified_clusters",0))+' · '+tr("Fragmenty před a po","Fragments before and after")+' · '+esc(st.get("fragments_before",0))+' → '+esc(st.get("fragments_after",0))+'</p>'
     content+='<p>Device GiB · '+esc(d.get('device_gib'))+'</p>'
     content+='<h2>SMART</h2>'+table(['SMART',tr('Před','Before'),tr('Po','After'),'Δ'],[[k,d['before'].get(k),d.get('after',{}).get(k),d.get('delta',{}).get(k)] for k in sorted(set(d['before'])|set(d.get('after',{})))])
     content+='<pre>'+esc(d.get('bitlocker',''))+'</pre>'+table([tr('Statistika','Statistic'),tr('Hodnota','Value')],d.get('stats',{}).items())
     content+='<p>'+tr('Host Writes zahrnuje i jiné procesy. Zápisy NAND a životnost jsou uvedeny jen při dostupném měření.','Host Writes includes other processes. NAND writes and wear require device support.')+'</p>'
     content+=table([tr('Cesta','Path'),'MiB','AVG MB/s','P5','Score',tr('Práh','Limit'),tr('Po','After'),tr('Změna','Change'),'Status'],
         ([f['path'],round(f['size']/2**20,2),f['avg'],f['p5'],f['score'],f['lim'],f['after'],('%+.1f%%'%((f['after']/f['avg']-1)*100)) if f['avg'] and f['after'] else None,f['status']] for f in db.execute('select * from files where run=?',(rid,))))
+    if d.get("stats",{}).get("move_mode"):
+        allocations=[]
+        for f in db.execute("select path,extra from files where run=? and status='refreshed'",(rid,)):
+            extra=json.loads(f["extra"])
+            loc=extra.get("allocation")
+            if loc:
+                allocations.append([f["path"],loc["before"],loc["after"],loc["matched"],loc["checked"],extra.get("sha")])
+        if allocations:
+            content+='<h2>NTFS</h2>'+table([tr("Cesta","Path"),tr("Fragmenty před","Fragments before"),
+                tr("Fragmenty po","Fragments after"),tr("Potvrzené clustery","Confirmed clusters"),
+                tr("Požadované clustery","Requested clusters"),"SHA-256"],allocations)
     if d.get('outcome'):
         content+='<h2>'+tr('Přínos obnovy','Refresh results')+'</h2>'+table(['Metric','Value'],d['outcome'].items())
     return content
@@ -4551,6 +4783,24 @@ class RefreshBackendAPI:
             if not row:return {'error':'No record'}
             d=json.loads(row['data'])
             p=row['path']
+            if action=='verify_v2':
+                if row["stage"] != "PENDING_VERIFY" or not d.get("sha") or not d.get("identity"):
+                    return {"error":"Missing SHA-256"}
+                win=to_win32_path(p)
+                if x_disk_id(resolve_volume_info(p)) != d["disk"]:
+                    return {"error":_tr(self._lang,"Jiný svazek.","Different volume.")}
+                with x_locked(win,d["identity"]):
+                    digest=x_file_hash(win)
+                    x_guard(win,d["identity"])
+                    if digest!=d["sha"]:return {"error":f"SHA-256 · {digest} ≠ {d['sha']}"}
+                    rec=dict(ts=datetime.datetime.now().isoformat(timespec="seconds"),path=p,size=d["size"],
+                             mtime_ns=int(d["mtime"]),engine="ntfs_move",status="refreshed",sha_status="ok",
+                             sha_verified=True,sha256=digest,verified_only=True,identity=d["identity"])
+                    with open(self._log_path,"a",encoding="utf-8") as log:
+                        log.write(x_json(rec)+"\n")
+                    db.execute("update journal set stage='COMPLETED',closed=1 where id=?",(row['id'],))
+                    db.commit()
+                return {"ok":True,"out":"SHA-256 OK · "+p}
             if action=='dismiss':
                 db.execute('update journal set closed=1 where id=?',(row['id'],));db.commit()
                 return {'ok':True}
@@ -4864,6 +5114,13 @@ class RefreshBackendAPI:
             "refreshed_bytes": 0,
             "moved_files": 0,
             "moved_unverified": 0,
+            "resumed_files":0,"map_errors":0,"verified_clusters":0,"fragments_before":0,"fragments_after":0,
+            "still_locked": 0, "locked_bytes": 0, "verify_bytes": 0,
+            "retry_queued": 0, "retry_success": 0, "retry_bytes": 0,
+            "waiting_move": 0, "waiting_bytes": 0, "pending_verify": 0, "pending_bytes": 0,
+            "fallback_files": 0, "fallback_bytes": 0, "verified_moves": 0,
+            "verified_move_bytes": 0, "replace_bytes": 0, "integrity_errors": 0, "integrity_bytes": 0,
+            "verify_only": 0, "unchecked_moves": 0, "unchecked_bytes": 0,
             "partial_moves": 0,
             "recovered_replace_warnings": 0,
             "modified_skipped": 0,
@@ -5074,7 +5331,7 @@ class RefreshBackendAPI:
             "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
             "include_system", "full_refresh", "avg_only", "verify_move_sha",
             "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
-            "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback",
+            "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
         )
         with self._lock:
             last = self._config_data.setdefault("last", {})
@@ -5092,7 +5349,7 @@ class RefreshBackendAPI:
             "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
             "include_system", "full_refresh", "avg_only", "verify_move_sha",
             "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
-            "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback",
+            "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
         )
         if not isinstance(raw_cfg, dict):
             return {"ok": False, "error": _tr(self._lang, "Neplatná konfigurace profilu.", "Invalid profile configuration.")}
@@ -5635,7 +5892,11 @@ class RefreshBackendAPI:
                     "ok": False,
                     "error": _tr(self._lang, "Metoda NTFS Move (FSCTL_MOVE_FILE) funguje jen na lokálním NTFS oddílu (např. C:\\).", "NTFS Move (FSCTL_MOVE_FILE) only works on a local NTFS volume (e.g. C:\\)."),
                 }
-            if fs_type and fs_type != "NTFS":
+            if not fs_type:
+                retry_info=resolve_volume_info(abs_target)
+                if x_disk_id(retry_info)==x_disk_id(vol_info):
+                    fs_type=str(retry_info.get("fs_type") or "").upper()
+            if fs_type != "NTFS":
                 return {
                     "ok": False,
                     "error": _tr(self._lang, f"Metoda NTFS Move vyžaduje souborový systém NTFS (zjištěno {fs_type}). Zvol v1 Bezpečný přepis.", f"NTFS Move requires NTFS filesystem (detected {fs_type}). Choose v1 Safe Replace."),
@@ -5645,10 +5906,8 @@ class RefreshBackendAPI:
                     "ok": False,
                     "error": _tr(self._lang, "Metoda NTFS Move vyžaduje spuštění programu jako Správce.", "NTFS Move requires running the program as Administrator."),
                 }
-        elif apply_mode and method == "hybrid":
-            # Graceful degrade: hybrid -> safe v6 Replace without Admin / on UNC / on non-NTFS!
-            if (drive_letter is None) or is_remote or (fs_type and fs_type != "NTFS") or (not self._admin_mode):
-                method = "replace"
+        move_unavailable = (method == "hybrid" and (not drive_letter or is_remote or
+                            fs_type != "NTFS" or not self._admin_mode))
 
         phys_nums = vol_info.get("phys_nums") or ([get_physical_drive_number(drive_letter + "\\")] if drive_letter else [])
         phys_nums = [p for p in phys_nums if p is not None]
@@ -5672,6 +5931,10 @@ class RefreshBackendAPI:
             "method": method,
             "threshold": threshold,
             "hybrid_fallback":bool(raw_cfg.get("hybrid_fallback",True)),
+            "move_unavailable":move_unavailable,
+            "retry_locked":bool(raw_cfg.get("retry_locked",True)),
+            "prefer_contiguous":bool(raw_cfg.get("prefer_contiguous",True)),
+            "verify_clusters":bool(raw_cfg.get("verify_clusters",True)) or opts["safe"] or opts["selective"],
             "min_size_mb": min_size_mb,
             "max_write_gb": max_write_gb,
             "block_mb": block_mb,
@@ -5726,7 +5989,7 @@ class RefreshBackendAPI:
                         "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
                         "include_system", "full_refresh", "avg_only", "verify_move_sha",
                         "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
-                        "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback",
+                        "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
                     ) if k in raw_cfg
                 }
                 _last_upd["method"] = req_method
@@ -6182,8 +6445,46 @@ class RefreshBackendAPI:
         trig_p5_thresh = trig_thresh * 0.6
 
         done_set: Set[Tuple[str, int, int]] = set()
-        if apply_mode and not ignore_log:
-            done_set = load_done_log(self._log_path, log_thresh, full_refresh)
+        hybrid = method == "hybrid" and apply_mode
+        move_mode = apply_mode and method in ("move","hybrid")
+        strict_move = bool(cfg.get("x20",{}).get("safe") or cfg.get("x20",{}).get("selective"))
+        v3 = method=="move" and not strict_move
+        partial = {}
+        pending = {}
+        if apply_mode and (move_mode or not ignore_log):
+            done_set = load_done_log(self._log_path, log_thresh, full_refresh,
+                                     pending if move_mode else None, move_mode and verify_move_sha, partial if move_mode else None)
+        safety_reason = ""
+        retry_items = []
+        retrying = False
+        def second_pass(items):
+            nonlocal retrying
+            yield from items
+            if retry_items:
+                retrying = True
+                emit(_tr(lang,"[NTFS] Druhý průchod","[NTFS] Second pass")+f" · {len(retry_items)}\n","info")
+                yield from retry_items
+
+        def defer_locked(exc):
+            code = getattr(exc,"winerror",None)
+            if move_mode and code == 5:
+                emit(_tr(lang,"[NTFS] Přístup odepřen. Zkontroluj oprávnění.","[NTFS] Access denied. Check permissions.")+f" · {clean_path}\n","warn")
+            if move_mode and (code == 5 or ((retrying or not cfg.get("retry_locked", True)) and code in (32,33))):
+                stats["still_locked"] += 1
+                stats["locked_bytes"] += int(item["size"] if use_dry_queue else item[1])
+            if not move_mode or strict_move or retrying or not cfg.get("retry_locked", True):
+                return False
+            if code not in (32,33):
+                return False
+            retry_items.append((item_idx,item))
+            stats["retry_queued"] += 1
+            emit(_tr(lang,"[NTFS] Zkusím znovu","[NTFS] Will retry")+f" · {clean_path}\n","warn")
+            return True
+
+        def check_media(exc,path):
+            if move_mode and getattr(exc,"winerror",None) in (21,23,27,29,30,31,1117,1167,1392,1393):
+                raise MoveSafetyStop(f"{path} · {exc}") from exc
+
 
         job_start_t = time.perf_counter()
         if use_dry_queue:
@@ -6540,12 +6841,33 @@ class RefreshBackendAPI:
                 csv_file = None
                 csv_writer = None
 
-            if apply_mode and method in ("hybrid", "move"):
+            if move_mode:
+                stats["move_mode"] = "V2" if hybrid else ("V3" if v3 else "NTFS Move")
+                if session:
+                    for row in session.db.execute("select id,path,data from journal where stage='PARTIAL_MOVE' and closed=0 order by id desc"):
+                        meta=json.loads(row["data"])
+                        if meta.get("disk")!=session.disk or not meta.get("identity"):
+                            continue
+                        k=(os.path.normcase(row["path"]),int(meta["size"]),int(meta["mtime"]))
+                        if k not in done_set and k not in pending:
+                            partial.setdefault(k,dict(meta,jid=row["id"],pre_sha=meta.get("sha")))
+                    for row in session.db.execute("select id,path,data from journal where stage='PENDING_VERIFY' and closed=0 order by id"):
+                        meta=json.loads(row['data'])
+                        if meta.get('disk')!=session.disk or not meta.get('identity') or not meta.get('sha'):
+                            continue
+                        k = (os.path.normcase(row['path']),int(meta['size']),int(meta['mtime']))
+                        pending.setdefault(k,dict(jid=row['id'],identity=meta['identity'],pre_sha=meta['sha'],
+                            size=k[1],mtime_ns=k[2],path=row['path'],engine='ntfs_move'))
+            if hybrid and (cfg.get("move_unavailable") or not target_drive_letter):
+                emit(_tr(lang,"[NTFS] Move nedostupný. Pouze běžná data. Pro systémové soubory spusť jako správce na místním NTFS.\n",
+                              "[NTFS] Move unavailable. Regular data only. For system files run as administrator on local NTFS.\n"),"warn")
+            elif apply_mode and method in ("hybrid", "move"):
                 drive = target_drive_letter
                 if not drive:
                     raise RuntimeError(_tr(lang, "Metoda NTFS Move vyžaduje lokální oddíl s písmenem jednotky (např. C:\\).", "NTFS Move requires a local volume with a drive letter (e.g. C:\\)."))
                 try:
                     vol_ctx = VolumeMoveContext(drive, block_size, lang=lang)
+                    vol_ctx.prefer_contiguous = cfg.get("prefer_contiguous",True)
                     emit(
                         _tr(
                             lang,
@@ -6558,9 +6880,8 @@ class RefreshBackendAPI:
                     )
                 except (OSError, RuntimeError) as ve:
                     if method == "hybrid":
-                        emit(_tr(lang, f"[HYBRID -> v6] NTFS Move nedostupný ({ve}) — pokračuji bezpečným v6 přepisem.\n", f"[HYBRID -> v6] NTFS Move unavailable ({ve}) — falling back to safe v6 Replace.\n"), "warn")
-                        method = "replace"
-                        allow_hardlinks = False
+                        emit(_tr(lang,f"[NTFS] Move nedostupný ({ve}). Obnovím jen běžná data.\n",
+                                      f"[NTFS] Move unavailable ({ve}). Regular data only.\n"),"warn")
                         vol_ctx = None
                     else:
                         raise
@@ -6607,6 +6928,76 @@ class RefreshBackendAPI:
                         check_thermal_guard(cur_p)
                 return _on_chunk
 
+            moved_here = set()
+            pending_here = set()
+
+            def verify_pending():
+                key = (os.path.normcase(clean_path),file_size,mtime_ns)
+                rec = pending.get(key)
+                if not rec:
+                    return False
+                try:
+                    if key not in pending_here:
+                        pending_here.add(key)
+                        stats["pending_verify"] += 1
+                        stats["pending_bytes"] += file_size
+                        stats["moved_unverified"] += 1
+                    with x_locked(win_path,rec["identity"]):
+                        speed,_,_,n,digest = scan_file_blocks(
+                            win_path,buf,block_size,self._stop_event,self._pause_event,
+                            use_backup_semantics=use_backup_semantics,compute_sha=True,file_size_hint=file_size)
+                        if digest != rec["pre_sha"] or n != file_size:
+                            stats["integrity_errors"] += 1
+                            stats["integrity_bytes"] += file_size
+                            raise MoveSafetyStop(f"SHA-256 · {clean_path} · {rec['pre_sha']} / {digest}")
+                        x_guard(win_path,rec["identity"])
+                        result = dict(rec,status="refreshed",sha_status="ok",sha_verified=True,sha256=digest,
+                                      after_avg=speed,ts=datetime.datetime.now().isoformat(timespec="seconds"),detail="")
+                        write_jsonl_record(result)
+                        if log_file: log_file.flush()
+                        if session:
+                            session.save(clean_path,file_size,mtime_ns,rec.get("before_avg"),rec.get("before_p5"),speed,"verified_only")
+                            if rec.get('jid'):
+                                session.db.execute("update journal set closed=1,stage='COMPLETED' where id=? and path=? and stage='PENDING_VERIFY'",(rec['jid'],clean_path))
+                                session.db.commit()
+                        stats["verify_only"] += 1
+                        stats["verify_bytes"] += file_size
+                        stats["pending_verify"] -= 1
+                        stats["pending_bytes"] -= file_size
+                        stats["moved_unverified"] -= 1
+                        if key in moved_here:
+                            stats["refreshed_files"] += 1
+                            stats["moved_files"] += 1
+                            stats["verified_moves"] += 1
+                            stats["verified_move_bytes"] += rec["moved_bytes"]
+                        if retrying:
+                            stats["retry_success"] += 1
+                            stats["retry_bytes"] += file_size
+                        pending.pop(key,None)
+                        if use_dry_queue:done_dry_indices.add(item_idx)
+                        write_csv_row(alloc_pt_id(),prog_done_bytes/2**30,file_size/2**20,None,None,speed,"verified_only","V2 SHA",clean_path)
+                        emit(f"[NTFS SHA OK] {clean_path}\n","ok")
+                except (OSError,SourceModifiedError) as err:
+                    check_media(err,clean_path)
+                    if not defer_locked(err):
+                        stats["errors"] += 1
+                        emit(f"[NTFS SHA] {clean_path} · {err}\n","warn")
+                return True
+
+            def guarded_move(win_p, clean_p, fsize, orig_mtime_ns, *args, **kwargs):
+                st = os.lstat(win_p)
+                if (st.st_size,st.st_mtime_ns) != (fsize,orig_mtime_ns):
+                    raise SourceModifiedError(_tr(lang,"Změna před Move, zopakuj měření.","Changed before Move, scan again."))
+                snap = x_fingerprint(st)
+                if identity and identity != snap:
+                    raise SourceModifiedError("File ID")
+                if st.st_dev != os.stat(target_drive_letter + "\\").st_dev:
+                    raise SourceModifiedError("Volume ID")
+                with x_locked(win_p,snap) as handle:
+                    check_move_handle(handle,snap)
+                    return execute_ntfs_move(win_p,clean_p,fsize,orig_mtime_ns,*args,
+                                             locked_handle=handle,snapshot=snap,**kwargs)
+
             def execute_ntfs_move(
                 win_p: str,
                 clean_p: str,
@@ -6616,9 +7007,9 @@ class RefreshBackendAPI:
                 before_p5: Optional[float],
                 pt_id: Optional[int],
                 cum_gib: float,
-                progress_cb=None,
+                progress_cb=None, locked_handle=None, snapshot=None,
             ) -> bool:
-                nonlocal bytes_since_cooldown, file_csv_written
+                nonlocal bytes_since_cooldown, file_csv_written, move_started
                 assert vol_ctx is not None
 
                 trig_lbl, trig_short = format_trigger_tag(
@@ -6636,7 +7027,7 @@ class RefreshBackendAPI:
                 pre_sha: Optional[str] = None
                 if verify_move_sha:
                     try:
-                        _, _, _, _, pre_sha = scan_file_blocks(
+                        _, _, _, pre_bytes, pre_sha = scan_file_blocks(
                             win_p, buf, block_size, self._stop_event, self._pause_event,
                             use_backup_semantics=use_backup_semantics,
                             compute_sha=True,
@@ -6645,8 +7036,11 @@ class RefreshBackendAPI:
                         )
                     except StopRequested:
                         raise
-                    except OSError:
-                        pre_sha = None
+                    except OSError as err:
+                        check_media(err,clean_p)
+                        raise
+                    if not pre_sha or pre_bytes != fsize:
+                        raise SourceModifiedError(_tr(lang,"Neúplné čtení před Move.","Incomplete pre-move read."))
 
                 if session and session.strict:
                     if not pre_sha:raise SourceModifiedError(_tr(lang,'Chybí SHA před přesunem','Missing pre-move SHA'))
@@ -6659,6 +7053,26 @@ class RefreshBackendAPI:
                                 if confirm_slow_zone(win_p,offset,buf,block_size)>=(threshold if cand['avg']<threshold else threshold*.6):
                                     raise SourceModifiedError(_tr(lang,'Pomalý rozsah se nepotvrdil.','Slow range not confirmed.'))
                     check_thermal_guard(clean_p,force_now=True)
+                x_guard(win_p,snapshot)
+                check_move_handle(locked_handle,snapshot)
+                entry_key=(os.path.normcase(clean_p),fsize,orig_mtime_ns)
+                old=partial.get(entry_key)
+                previous=[]
+                # A freshly measured and explicitly confirmed queue may start from scratch
+                # if a prior checkpoint cannot be authenticated.
+                superseded = None
+                if old and use_dry_queue and ignore_log and int(cand.get("scan_ns",0)) > int(old.get("checkpoint_ns",0)):
+                    superseded=old.get("jid")
+                    old=None
+                if old:
+                    if (not pre_sha or old.get("pre_sha")!=pre_sha or old.get("identity")!=snapshot
+                            or old.get("cluster_size")!=vol_ctx.cluster_size or old.get("spans")!=move_spans):
+                        raise SourceModifiedError(_tr(lang,"Nelze ověřit částečný přesun. Zopakuj Scan.",
+                                                      "Cannot verify partial move. Scan again."))
+                    previous=[tuple(x) for x in old.get("completed",[])]
+                    if not previous:
+                        raise SourceModifiedError("Missing VCN checkpoint")
+                audit=dict(size=fsize,previous=previous,done=[],verify=cfg.get("verify_clusters",True))
                 x_phase('MOVING',sha=pre_sha,spans=move_spans)
                 set_status(_tr(lang, "NTFS Move (jádro)", "NTFS Move (kernel)"), clean_p, stats)
                 size_mib = fsize / (1024 * 1024)
@@ -6667,11 +7081,13 @@ class RefreshBackendAPI:
                 try:
                     mv_lo = 0.25 if (verify_move_sha and pre_sha is not None) else 0.0
                     mv_hi = 0.75 if (verify_move_sha and pre_sha is not None) else 1.0
+                    move_started = True
                     moved_bytes, is_resident = move_file_via_ntfs(
                         win_p, vol_ctx, self._stop_event, self._pause_event, moved_acc,
                         progress_cb=_sub_cb(mv_lo, mv_hi, "NTFS Move"),
                         lang=lang,
                         chunk_cb=make_write_chunk_cb(clean_p, mv_chunk_acc),
+                        locked_handle=locked_handle,budget_bytes=max_write_bytes-stats['refreshed_bytes'],audit=audit,
                         **({'spans':move_spans} if move_spans is not None else {}),
                     )
                 except BaseException:
@@ -6683,6 +7099,9 @@ class RefreshBackendAPI:
                         write_jsonl_record({
                             "ts": datetime.datetime.now().isoformat(timespec="seconds"),
                             "status": "partial_move",
+                            "identity":snapshot,"pre_sha":pre_sha,"spans":move_spans,
+                            "jid":session.jid if session else None, "checkpoint_ns":time.time_ns(),
+                            "cluster_size":vol_ctx.cluster_size,"completed":sorted(previous+audit["done"]),
                             "engine": "ntfs_move",
                             "path": clean_p,
                             "size": fsize,
@@ -6695,6 +7114,15 @@ class RefreshBackendAPI:
                             "sha_verified": False,
                             "sha_status": "partial",
                         })
+                        if log_file: log_file.flush()
+                        if session:
+                            session.phase("PARTIAL_MOVE",completed=sorted(previous+audit["done"]),
+                                          identity=snapshot,cluster_size=vol_ctx.cluster_size,
+                                          checkpoint_ns=time.time_ns())
+                            if previous and old.get("jid"):
+                                session.db.execute("update journal set closed=1 where id=? and path=? and stage='PARTIAL_MOVE'",
+                                                   (old["jid"],clean_p))
+                                session.db.commit()
                         part_id = pt_id if pt_id is not None else alloc_pt_id()
                         write_csv_row(
                             part_id, cum_gib, size_mib,
@@ -6730,17 +7158,50 @@ class RefreshBackendAPI:
                 final_sha = ""
                 sha_verified = False
                 sha_status = "disabled"
-                sha_mismatch = False
 
-                effective_bytes = moved_bytes if move_spans is not None else max(moved_bytes, fsize)
+                effective_bytes = moved_bytes
                 stats["refreshed_bytes"] += effective_bytes
                 rem_mv_cd = max(0, effective_bytes - mv_chunk_acc[0])
                 bytes_since_cooldown += rem_mv_cd
 
+                if hybrid and not prefer_move:
+                    stats["fallback_files"] += 1
+                    stats["fallback_bytes"] += effective_bytes
+                if audit.get("map_error"):
+                    stats["map_errors"]+=1
+                    if session:session.phase("MAPPING_ERROR",detail=audit["map_error"])
+                    write_jsonl_record(dict(status="mapping_error",path=clean_p,size=fsize,mtime_ns=orig_mtime_ns,
+                                            detail=audit["map_error"],moved_bytes=moved_bytes,sha_verified=False))
+                    raise MoveSafetyStop(clean_p+" · "+audit["map_error"])
+                def pending_record(reason,detail=""):
+                    rec=dict(ts=datetime.datetime.now().isoformat(timespec="seconds"),status={"verify_stopped":"moved_verify_stopped","sha_mismatch":"sha_mismatch"}.get(reason,"pending_verify"),
+                             engine="ntfs_move",path=clean_p,size=fsize,mtime_ns=orig_mtime_ns,sha_verified=False,
+                             identity=snapshot,pre_sha=pre_sha,sha_status=reason,detail=str(detail),
+                             before_avg=before_avg,before_p5=before_p5,moved_bytes=effective_bytes)
+                    if session:
+                        if old and old.get("jid"):
+                            session.db.execute("update journal set closed=1 where id=? and path=? and stage='PARTIAL_MOVE'",
+                                               (old["jid"],clean_p))
+                        rec["jid"] = session.jid
+                        session.capture=False
+                        session.phase("PENDING_VERIFY",sha=pre_sha,identity=snapshot,reason=reason,detail=str(detail))
+                    moved_here.add((os.path.normcase(clean_p),fsize,orig_mtime_ns))
+                    pending_here.add((os.path.normcase(clean_p),fsize,orig_mtime_ns))
+                    write_jsonl_record(rec)
+                    if log_file: log_file.flush()
+                    stats["pending_verify"] += 1
+                    stats["pending_bytes"] += fsize
+                    stats["moved_unverified"] += 1
+                    if use_dry_queue:
+                        done_dry_indices.discard(item_idx)
+                    write_csv_row(pt_id or alloc_pt_id(),cum_gib,size_mib,before_avg,before_p5,None,reason,"NTFS Move",clean_p)
+                    emit(_tr(lang,"[NTFS] Čeká na ověření","[NTFS] Pending verification")+f" · {clean_p} · {detail}\n","warn")
+                    pending[(os.path.normcase(clean_p),fsize,orig_mtime_ns)] = rec
+
                 if verify_move_sha and pre_sha is not None:
                     try:
                         if session:session.start_capture()
-                        after_avg, _, _, _, post_sha = scan_file_blocks(
+                        after_avg, _, _, post_bytes, post_sha = scan_file_blocks(
                             win_p, buf, block_size, self._stop_event, self._pause_event,
                             use_backup_semantics=use_backup_semantics,
                             compute_sha=True,
@@ -6750,104 +7211,49 @@ class RefreshBackendAPI:
                         if session:
                             session.capture=False
                             session.after_blocks=session.blocks
-                        if post_sha == pre_sha:
-                            sha_note = "SHA-256 OK"
-                            final_sha = post_sha
-                            sha_verified = True
-                            sha_status = "ok"
-                        else:
-                            cur_st = os.lstat(win_p)
-                            if cur_st.st_mtime_ns != orig_mtime_ns or cur_st.st_size != fsize:
-                                sha_note = _tr(lang, "změněno OS za běhu — bez SHA", "modified by OS mid-run — no SHA")
-                                sha_status = "modified_by_os"
-                            else:
-                                sha_note = _tr(lang, "SHA-256 NESOUHLASÍ!", "SHA-256 MISMATCH!")
-                                sha_status = "mismatch"
-                                sha_mismatch = True
+                        if x_fingerprint(os.lstat(win_p)) != snapshot or post_bytes != fsize:
+                            pending_record("modified_during_move")
+                            raise MoveSafetyStop(_tr(lang,"Soubor se změnil, zopakuj Scan.","File changed, scan again.")+" "+clean_p)
+                        if post_sha != pre_sha:
+                            after_avg,_,_,post_bytes,post_sha = scan_file_blocks(
+                                win_p,buf,block_size,self._stop_event,self._pause_event,
+                                use_backup_semantics=use_backup_semantics,compute_sha=True,file_size_hint=fsize)
+                            if post_sha != pre_sha or post_bytes != fsize or x_fingerprint(os.lstat(win_p)) != snapshot:
+                                pending_record("sha_mismatch",f"{pre_sha} / {post_sha}")
+                                stats["integrity_errors"] += 1
+                                stats["integrity_bytes"] += fsize
+                                raise MoveSafetyStop("SHA-256 · "+clean_p)
+                        sha_note = "SHA-256 OK"
+                        final_sha = post_sha
+                        sha_verified = True
+                        sha_status = "ok"
                     except StopRequested:
-                        write_jsonl_record({
-                            "ts": datetime.datetime.now().isoformat(timespec="seconds"),
-                            "status": "moved_verify_stopped",
-                            "engine": "ntfs_move",
-                            "path": clean_p,
-                            "size": fsize,
-                            "moved_bytes": effective_bytes,
-                            "mtime_ns": orig_mtime_ns,
-                            "sha256": "",
-                            "sha_verified": False,
-                            "sha_status": "verify_stopped",
-                        })
-                        emit(_tr(lang, f"[NTFS MOVE] Přesun ({effective_bytes / (1024**2):.1f} MiB) dokončen, post-SHA zastavena uživatelem | {clean_p}\n", f"[NTFS MOVE] Move ({effective_bytes / (1024**2):.1f} MiB) completed, post-SHA stopped by user | {clean_p}\n"), "warn")
+                        pending_record("verify_stopped")
                         raise
-                    except OSError:
-                        sha_note = _tr(lang, "zamčeno pro ověření — bez SHA", "locked for verify — no SHA")
-                        sha_status = "locked_verify"
-                elif not verify_move_sha:
-                    sha_note = _tr(lang, "bez SHA kontroly", "no SHA check")
-                    sha_status = "disabled"
+                    except OSError as err:
+                        pending_record("locked_verify",err)
+                        check_media(err,clean_p)
+                        if not defer_locked(err):
+                            stats["errors"] += 1
+                        return False
                 else:
-                    sha_note = _tr(lang, "zamčený OS soubor — bez SHA", "locked OS file — no SHA")
-                    sha_status = "locked_source"
-
-                if session and session.strict and not sha_verified:
-                    sha_mismatch=True
-                    self._stop_event.set()
-                try:
-                    new_st = os.lstat(win_p)
-                    new_mtime = new_st.st_mtime_ns
-                except OSError:
-                    new_mtime = orig_mtime_ns
-
-                if sha_mismatch:
-                    stats["errors"] += 1
-                    write_jsonl_record({
-                        "ts": datetime.datetime.now().isoformat(timespec="seconds"),
-                        "status": "sha_mismatch",
-                        "engine": "ntfs_move",
-                        "path": clean_p,
-                        "size": fsize,
-                        "mtime_ns": new_mtime,
-                        "before_avg": round(before_avg, 1) if before_avg is not None else None,
-                        "before_p5": round(before_p5, 1) if before_p5 is not None else None,
-                        "after_avg": round(after_avg, 1) if after_avg is not None else None,
-                        "sha256": "",
-                        "sha_verified": False,
-                        "sha_status": "mismatch",
-                    })
-                    if pt_id is not None:
-                        err_row_id = pt_id
-                        self._patch_graph_point(pt_id, {
-                            "after_avg": None,
-                            "status": "error",
-                            "engine": _tr(lang, "NTFS Move SHA-256 CHYBA", "NTFS Move SHA-256 ERROR"),
-                        })
-                    else:
-                        err_row_id = alloc_pt_id()
-                        if after_avg is not None:
-                            self._add_graph_point({
-                                "id": err_row_id,
-                                "path": clean_p,
-                                "size_mib": size_mib,
-                                "cum_gib": cum_gib,
-                                "avg": None,
-                                "p5": None,
-                                "after_avg": after_avg,
-                                "status": "error",
-                                "engine": _tr(lang, "NTFS Move SHA-256 CHYBA", "NTFS Move SHA-256 ERROR"),
-                            })
-                    write_csv_row(
-                        err_row_id, cum_gib, size_mib,
-                        before_avg, before_p5, after_avg, "sha_mismatch", "NTFS Move", clean_p,
-                    )
-                    file_csv_written = True
-                    emit(
-                        _tr(lang, f"[CHYBA SHA-256] Po NTFS Move nesedí hash bez změny souboru: {clean_p}\n", f"[SHA-256 ERROR] Hash mismatch after NTFS Move without file change: {clean_p}\n"),
-                        "err",
-                    )
-                    return True
-
+                    sha_note = _tr(lang, "bez SHA kontroly", "no SHA check")
+                check_move_handle(locked_handle,snapshot)
+                x_guard(win_p,snapshot)
+                new_mtime=orig_mtime_ns
+                if previous:
+                    stats["resumed_files"]+=1
+                    if session and old.get("jid"):
+                        session.db.execute("update journal set closed=1 where id=? and path=? and stage='PARTIAL_MOVE'",
+                                           (old['jid'],clean_p))
+                if superseded and session:
+                    session.db.execute("update journal set closed=1 where id=? and path=? and stage='PARTIAL_MOVE'",
+                                       (superseded,clean_p))
+                partial.pop(entry_key,None)
                 stats["refreshed_files"] += 1
                 stats["moved_files"] += 1
+                stats["verified_moves" if sha_verified else "unchecked_moves"] += 1
+                stats["verified_move_bytes" if sha_verified else "unchecked_bytes"] += effective_bytes
                 if verify_move_sha and not sha_verified:
                     stats["moved_unverified"] += 1
 
@@ -6868,8 +7274,21 @@ class RefreshBackendAPI:
                 if trig_short:
                     move_rec["trigger"] = trig_short
                 move_rec['moved_bytes']=effective_bytes
+                if session:
+                    session.measure.pop("allocation",None)
+                    session.measure.pop("resumed",None)
+                if "matched" in audit:
+                    mapping={k:audit[k] for k in ("before","after","matched","checked")}
+                    move_rec["allocation"]=mapping
+                    stats["verified_clusters"]+=mapping["matched"]
+                    stats["fragments_before"]+=mapping["before"]
+                    stats["fragments_after"]+=mapping["after"]
+                    if session:session.measure["allocation"]=mapping
+                    emit(f"[NTFS] {mapping['matched']}/{mapping['checked']} · {mapping['before']} → {mapping['after']} · {clean_p}\n","info")
                 move_rec['selective']=move_spans is not None
-                if session:session.complete(move_rec)
+                if session:
+                    if previous:session.measure["resumed"]=True
+                    session.complete(move_rec)
                 write_jsonl_record(move_rec)
 
                 csv_status = "refreshed" if (sha_verified or not verify_move_sha) else f"refreshed_{sha_status}"
@@ -6976,10 +7395,21 @@ class RefreshBackendAPI:
 
                     update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
 
-                    for q_pos, (item_idx, item) in enumerate(work_items, 1):
+                    for q_pos, (item_idx, item) in enumerate(second_pass(work_items), 1):
                         check_pause_and_stop(self._stop_event, self._pause_event)
 
                         move_spans=None
+                        if move_mode and pending:
+                            if use_dry_queue:
+                                win_path, file_size, mtime_ns = str(item["win_path"]),int(item["size"]),int(item["mtime_ns"])
+                            else:
+                                win_path, file_size, mtime_ns = item[:3]
+                            clean_path = display_path(win_path)
+                            if verify_pending():
+                                if not retrying:
+                                    prog_files_done += 1
+                                    prog_done_bytes += file_size
+                                continue
                         confirmed=[]
                         identity=[]
                         if session:
@@ -7071,8 +7501,10 @@ class RefreshBackendAPI:
                                 _finish_queue_item()
                                 continue
                             except OSError as e:
+                                check_media(e,clean_path)
                                 winerr = getattr(e, "winerror", None)
                                 if winerr in (ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION):
+                                    defer_locked(e)
                                     stats["locked_read_skipped"] += 1
                                     emit(_tr(lang, f"[ZAMČENO - PONECHÁNO VE FRONTĚ] {clean_path} ({e})\n", f"[LOCKED - KEPT IN QUEUE] {clean_path} ({e})\n"), "warn")
                                 else:
@@ -7086,6 +7518,13 @@ class RefreshBackendAPI:
                             attrs = getattr(st, "st_file_attributes", 0)
                             reparse_tag = getattr(st, "st_reparse_tag", 0)
                             nlink = st.st_nlink
+                            if move_mode:
+                                identity=cand.get("identity") or x_fingerprint(st)
+                                if method=="move" and (not cand.get("identity") or identity!=x_fingerprint(st)):
+                                    stats["modified_skipped"] += 1
+                                    emit(_tr(lang,"Změna identity nebo stará fronta. Zopakuj Scan. ","Identity changed or old queue. Scan again. ")+clean_path+"\n","warn")
+                                    _finish_queue_item()
+                                    continue
                             size_mib = file_size / (1024 * 1024)
 
                             if file_size != expected_size or mtime_ns != expected_mtime_ns:
@@ -7144,7 +7583,7 @@ class RefreshBackendAPI:
                                     continue
                                 if st.st_ino:
                                     ino_key = (st.st_dev, st.st_ino)
-                                    if ino_key in seen_queue_inodes:
+                                    if not retrying and ino_key in seen_queue_inodes:
                                         stats["hardlink_dedup"] += 1
                                         done_dry_indices.add(item_idx)
                                         _finish_queue_item()
@@ -7192,6 +7631,27 @@ class RefreshBackendAPI:
                             win_path, file_size, mtime_ns, attrs, reparse_tag, nlink = item
                             clean_path = display_path(win_path)
 
+                            if method=="move" or (hybrid and (nlink > 1 or is_system_move_path(clean_path))):
+                                try:
+                                    live = os.lstat(win_path)
+                                    identity=x_fingerprint(live)
+                                    if (live.st_size,live.st_mtime_ns) != (file_size,mtime_ns) and not full_refresh:
+                                        x_guard(win_path,identity)
+                                        if live.st_size < min_size_bytes or not live.st_size:
+                                            continue
+                                        file_size,mtime_ns = live.st_size,live.st_mtime_ns
+                                        nlink = live.st_nlink
+                                        attrs = live.st_file_attributes
+                                        emit(_tr(lang,"[NTFS] Nové měření","[NTFS] Remeasuring")+f" · {clean_path}\n","info")
+                                except SourceModifiedError:
+                                    stats["modified_skipped"] += 1
+                                    continue
+                                except OSError as err:
+                                    check_media(err,clean_path)
+                                    if not defer_locked(err):
+                                        stats["errors"] += 1
+                                        emit(f"[NTFS] {clean_path} · {err}\n","warn")
+                                    continue
                             if session:
                                 if not session.before_file(clean_path,file_size) or session.skip_low(clean_path,file_size,mtime_ns):
                                     prog_files_done+=1
@@ -7251,8 +7711,10 @@ class RefreshBackendAPI:
                                 except StopRequested:
                                     raise
                                 except OSError as e:
+                                    check_media(e,clean_path)
                                     winerr = getattr(e, "winerror", None)
                                     if winerr in (ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION):
+                                        defer_locked(e)
                                         stats["locked_read_skipped"] += 1
                                     else:
                                         stats["errors"] += 1
@@ -7352,7 +7814,8 @@ class RefreshBackendAPI:
                                                     avg_mb, p5_mb = avg2, p5_2
                                             except StopRequested:
                                                 raise
-                                            except OSError:
+                                            except OSError as err:
+                                                check_media(err,clean_path)
                                                 if session and session.strict:is_jitter_hit=True
                                                 pass
                                         else:
@@ -7378,7 +7841,8 @@ class RefreshBackendAPI:
                                                     if sp < threshold:
                                                         all_fast = False
                                                         break
-                                                except OSError:
+                                                except OSError as err:
+                                                    check_media(err,clean_path)
                                                     if session and session.strict:is_jitter_hit=True
                                                     all_fast = False
                                                     break
@@ -7493,7 +7957,7 @@ class RefreshBackendAPI:
                                         avg_mb, p5_mb, threshold, p5_threshold, False, avg_only
                                     )
                                     dry_candidates.append({
-                                         "identity":identity,"ranges":confirmed,"metrics":{k:v for k,v in session.measure.items() } if session else {},
+                                         "identity":identity,"scan_ns":time.time_ns(),"ranges":confirmed,"metrics":{k:v for k,v in session.measure.items() } if session else {},
                                         "path": clean_path,
                                         "win_path": win_path,
                                         "size": file_size,
@@ -7526,6 +7990,14 @@ class RefreshBackendAPI:
                                     continue
 
                         # --- APPLY větev ---
+                        if hybrid and prefer_move and vol_ctx is None:
+                            stats["waiting_move"] += 1
+                            stats["waiting_bytes"] += file_size
+                            write_csv_row(cur_pt_id or alloc_pt_id(),cum_gib,size_mib,avg_mb,p5_mb,None,"waiting_move","V2",clean_path)
+                            emit(f"[V2 / Move] {clean_path} · "+_tr(lang,"čeká na Move","waiting for Move")+"\n","warn")
+                            prog_done_bytes += file_size
+                            prog_files_done += 1
+                            continue
                         check_thermal_guard(clean_path)
                         apply_file_cb = make_file_cb(file_size)
                         trig_lbl, trig_short = format_trigger_tag(
@@ -7568,6 +8040,10 @@ class RefreshBackendAPI:
                             need_tbw_bytes = file_size
                         if move_spans is not None:
                             need_tbw_bytes=sum(b-a for a,b in move_spans)*vol_ctx.cluster_size
+                        resume=partial.get((os.path.normcase(clean_path),file_size,mtime_ns))
+                        if resume and prefer_move and vol_ctx is not None:
+                            # Exact budget is enforced against fresh extents under the lock.
+                            need_tbw_bytes=0
                         if need_tbw_bytes > remaining_tbw:
                             if need_tbw_bytes > max_write_bytes:
                                 stats["tbw_oversized_skipped"] += 1
@@ -7628,15 +8104,15 @@ class RefreshBackendAPI:
                         item_accounted = False
                         try:
                             did_write = False
+                            move_started = False
                             errors_before_apply = stats["errors"]
                             if session:session.begin(clean_path,'move' if prefer_move else 'replace',file_size,mtime_ns)
                             if prefer_move:
-                                with (x_locked(win_path,identity) if session and session.strict else nullcontext()):
-                                    did_write = execute_ntfs_move(
-                                        win_path, clean_path, file_size, mtime_ns, avg_mb, p5_mb, cur_pt_id, cum_gib,
-                                        progress_cb=apply_file_cb,
-                                    )
-                                if use_dry_queue and stats["errors"] == errors_before_apply:
+                                did_write = guarded_move(
+                                    win_path, clean_path, file_size, mtime_ns, avg_mb, p5_mb, cur_pt_id, cum_gib,
+                                    progress_cb=apply_file_cb,
+                                )
+                                if use_dry_queue and stats["errors"] == errors_before_apply and did_write:
                                     done_dry_indices.add(item_idx)
                             else:
                                 set_status(_tr(lang, "Přepisuji + SHA-256 (v6)", "Rewriting + SHA-256 (v6)"), clean_path, stats)
@@ -7662,6 +8138,7 @@ class RefreshBackendAPI:
                                             progress_cb=apply_file_cb,
                                             lang=lang,
                                             fs_type=cfg.get("fs_type", "NTFS"),
+                                            expected_mtime_ns=mtime_ns,
                                             written_out=written_acc,
                                             chunk_cb=make_write_chunk_cb(clean_path, rep_chunk_acc),
                                         )
@@ -7709,11 +8186,11 @@ class RefreshBackendAPI:
                                             )
                                             did_write = False
                                         else:
-                                            did_write = execute_ntfs_move(
+                                            did_write = guarded_move(
                                                 win_path, clean_path, file_size, mtime_ns, avg_mb, p5_mb, cur_pt_id, cum_gib,
                                                 progress_cb=apply_file_cb,
                                             )
-                                            if use_dry_queue and stats["errors"] == errors_before_apply:
+                                            if use_dry_queue and stats["errors"] == errors_before_apply and did_write:
                                                 done_dry_indices.add(item_idx)
                                     else:
                                         raise
@@ -7721,24 +8198,20 @@ class RefreshBackendAPI:
                                 if replace_succeeded:
                                     stats["refreshed_files"] += 1
                                     stats["replaced_files"] += 1
+                                    stats["replace_bytes"] += file_size
                                     did_write = True
                                     if use_dry_queue:
                                         done_dry_indices.add(item_idx)
                                     if rec_warn:
                                         stats["recovered_replace_warnings"] += 1
 
-                                    try:
-                                        new_st = os.lstat(win_path)
-                                        new_mtime_ns_rep = new_st.st_mtime_ns
-                                    except OSError:
-                                        new_mtime_ns_rep = mtime_ns
                                     log_rec: Dict[str, Any] = {
                                         "ts": datetime.datetime.now().isoformat(timespec="seconds"),
                                         "status": "refreshed",
                                         "engine": "replace_v6",
                                         "path": clean_path,
                                         "size": file_size,
-                                        "mtime_ns": new_mtime_ns_rep,
+                                        "mtime_ns": mtime_ns,
                                         "before_avg": round(avg_mb, 1) if avg_mb is not None else None,
                                         "before_p5": round(p5_mb, 1) if p5_mb is not None else None,
                                         "after_avg": round(after_mb, 1),
@@ -7807,6 +8280,9 @@ class RefreshBackendAPI:
                                             ),
                                             "ok",
                                         )
+                            if did_write and retrying:
+                                stats["retry_success"] += 1
+                                stats["retry_bytes"] += file_size
                             if did_write and bytes_since_cooldown >= COOLDOWN_BYTES:
                                 run_slc_pause_and_thermal(clean_path)
                             item_accounted = True
@@ -7827,7 +8303,7 @@ class RefreshBackendAPI:
                             emit(_tr(lang, f"[KONFLIKT PO VÝMĚNĚ] {clean_path} ({e})\n", f"[POST-REPLACE CONFLICT] {clean_path} ({e})\n"), "err")
                         except SourceModifiedError as e:
                             stats["modified_skipped"] += 1
-                            if use_dry_queue:
+                            if use_dry_queue and not prefer_move:
                                 done_dry_indices.add(item_idx)
                             if not file_csv_written:
                                 row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
@@ -7838,8 +8314,7 @@ class RefreshBackendAPI:
                             emit(_tr(lang, f"[ZMĚNĚNO OS - PŘESKOČENO] {clean_path} ({e})\n", f"[MODIFIED BY OS - SKIPPED] {clean_path} ({e})\n"), "warn")
                         except ImmovableFileError as e:
                             stats["immovable_skipped"] += 1
-                            if use_dry_queue:
-                                done_dry_indices.add(item_idx)
+                            # Keep incomplete operations in the queue, including partial moves.
                             if not file_csv_written:
                                 row_id = cur_pt_id if cur_pt_id is not None else alloc_pt_id()
                                 write_csv_row(
@@ -7848,6 +8323,12 @@ class RefreshBackendAPI:
                                 )
                             emit(_tr(lang, f"[NEPŘESUNUTELNÉ] {clean_path} ({e})\n", f"[IMMOVABLE] {clean_path} ({e})\n"), "warn")
                         except OSError as e:
+                            check_media(e,clean_path)
+                            if not move_started and defer_locked(e):
+                                if session and session.current:
+                                    session.phase("COMPLETED",deferred=True)
+                                    session.current=None
+                                continue
                             stats["errors"] += 1
                             if cur_pt_id is not None:
                                 self._patch_graph_point(cur_pt_id, {"status": "error", "engine": _tr(lang, "Chyba obnovy", "Refresh error")})
@@ -7870,7 +8351,7 @@ class RefreshBackendAPI:
                                 )
                             emit(f"[ZASTAVENO/CHYBA] {clean_path} ({e})\n", "err")
                         finally:
-                            if not self._stop_event.is_set() or item_accounted:
+                            if not retrying and (not self._stop_event.is_set() or item_accounted):
                                 prog_done_bytes += file_size
                                 prog_files_done += 1
                             update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
@@ -7881,6 +8362,10 @@ class RefreshBackendAPI:
                         emit(_tr(lang, f"[VAROVÁNÍ SKENU] Nečitelné položky ({len(unreadable_dirs)}): {sample_u}{more_u} — uložená fronta zůstane zachována.\n", f"[SCAN WARNING] Unreadable entries ({len(unreadable_dirs)}): {sample_u}{more_u} — saved queue preserved.\n"), "warn")
                     if not root_blocked_onedrive and not unreadable_dirs:
                         scan_completed_ok = True
+                except MoveSafetyStop as exc:
+                    safety_reason = _tr(lang,"NTFS zastaveno pro ochranu dat. ","NTFS stopped to protect data. ")+str(exc)
+                    stats["errors"] += 1
+                    emit(safety_reason+"\n","err")
                 except StopRequested:
                     stopped_by_user = True
                     emit(_tr(lang, "\n[ZASTAVENO UŽIVATELEM] Bezpečné ukončení (data jsou konzistentní).\n", "\n[STOPPED BY USER] Safe shutdown (data is consistent).\n"), "warn")
@@ -7907,13 +8392,18 @@ class RefreshBackendAPI:
                 emit(
                     _tr(
                         lang,
-                        f"Úspěšně obnoveno:      {stats['refreshed_files']} souborů ({stats['refreshed_bytes'] / (1024**3):.2f} GiB) "
-                        f"[v6 Replace: {stats['replaced_files']}, NTFS Move: {stats['moved_files']}]\n",
-                        f"Refreshed ok:          {stats['refreshed_files']} files ({stats['refreshed_bytes'] / (1024**3):.2f} GiB) "
-                        f"[v6 Replace: {stats['replaced_files']}, NTFS Move: {stats['moved_files']}]\n",
+                        f"Dokončeno:             {stats['refreshed_files']} souborů (celkové zápisy {stats['refreshed_bytes'] / (1024**3):.2f} GiB) "
+                        f"[V1 Replace: {stats['replaced_files']}, NTFS Move: {stats['moved_files']}]\n",
+                        f"Completed:             {stats['refreshed_files']} files (total writes {stats['refreshed_bytes'] / (1024**3):.2f} GiB) "
+                        f"[V1 Replace: {stats['replaced_files']}, NTFS Move: {stats['moved_files']}]\n",
                     ),
                     "ok",
                 )
+                if move_mode:
+                    for label,count,gib in hybrid_report(stats,lang):
+                        emit(f"{label}: {count} · {gib:.3f} GiB\n","info")
+                    if stats["integrity_errors"]:
+                        emit(f"SHA-256 · {stats['integrity_errors']}\n","err")
                 if stats["moved_unverified"]:
                     emit(_tr(lang, f"NTFS Move bez SHA:     {stats['moved_unverified']} souborů\n", f"NTFS Move (no SHA):    {stats['moved_unverified']} files\n"), "warn")
                 if stats["partial_moves"]:
@@ -7988,7 +8478,13 @@ class RefreshBackendAPI:
                     )
 
             final_msg = _tr(lang, "Běh zastaven uživatelem." if stopped_by_user else "Hotovo.", "Run stopped by user." if stopped_by_user else "Done.")
-            if not stopped_by_user and not tbw_limit_reached and not root_blocked_onedrive:
+            if safety_reason:
+                final_msg = safety_reason
+            elif move_mode and not stopped_by_user and (stats["waiting_move"] or stats["pending_verify"]):
+                final_msg = _tr(lang,"NTFS · část souborů čeká na Move nebo ověření.","NTFS · some files await Move or verification.")
+            elif move_mode and not stopped_by_user and (stats["errors"] or stats["still_locked"] or stats["partial_moves"] or stats["modified_skipped"] or stats["immovable_skipped"]):
+                final_msg = _tr(lang,"NTFS · zkontroluj chyby a zamčené soubory.","NTFS · check errors and locked files.")
+            if not safety_reason and not stopped_by_user and not tbw_limit_reached and not root_blocked_onedrive:
                 if prog_mode in ("exact", "approx"):
                     update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase=_tr(lang, "Dokončeno", "Done"), force_pct=100.0)
                 else:
@@ -7999,7 +8495,8 @@ class RefreshBackendAPI:
 
             launch_auto_trim_drive = None
             if (
-                auto_trim
+                auto_trim and not safety_reason
+                and not (move_mode and (stats["errors"] or stats["pending_verify"] or stats["partial_moves"]))
                 and not (session and session.data.get("stop_low"))
                 and not (session and session.strict and (stats['errors'] or self._stop_event.is_set() or tbw_limit_reached))
                 and apply_mode
@@ -8053,7 +8550,7 @@ class RefreshBackendAPI:
                         updated_meta = dict(dry_meta_in)
                         updated_meta["count"] = len(remaining)
                         updated_meta["total_bytes"] = sum(int(c.get("size", 0)) for c in remaining)
-                        updated_meta["stopped"] = bool(stopped_by_user or tbw_limit_reached or dry_meta_in.get("stopped"))
+                        updated_meta["stopped"] = bool(safety_reason or stopped_by_user or tbw_limit_reached or dry_meta_in.get("stopped"))
                         self._last_dry_candidates = remaining
                         self._last_dry_meta = updated_meta
                     else:
@@ -8165,7 +8662,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v9.19.6</title>
+<title>SSD Gentle Refresh v9.19.9</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -8801,7 +9298,7 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.19.6</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v9.19.9</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno GPT-6.3 Astra</div>
       </div>
     </div>
@@ -8949,7 +9446,19 @@ HTML_UI = r"""<!DOCTYPE html>
           <div class="sec-title"><span data-i18n="secFilters">Filtry a ochrana TBW</span></div>
           <div class="toggles">
 
-            <label class="toggle-row" data-i18n-hint="hintFallback">
+            <label class="toggle-row" data-i18n-hint="hintMapping">
+              <span class="toggle-text" data-i18n="togMapping"></span>
+              <span class="switch"><input id="chkMapping" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintContiguous">
+              <span class="toggle-text" data-i18n="togContiguous"></span>
+              <span class="switch"><input id="chkContiguous" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintRetryLocked">
+          <span class="toggle-text" data-i18n="togRetryLocked"></span>
+          <span class="switch"><input id="chkRetryLocked" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+        </label>
+        <label class="toggle-row" data-i18n-hint="hintFallback">
               <span class="toggle-text" data-i18n="togFallback"></span>
               <span class="switch"><input id="chkFallback" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
             </label>
@@ -9314,6 +9823,12 @@ const I18N = {
     resetLabel: "Výchozí",
     togSmart: "Povinná kontrola SMART",
     togExclude: "Všechny systémové výluky",
+    togMapping: "Ověřit přesun clusterů",
+    hintMapping: "Po přesunu porovná logické umístění clusterů NTFS s cílem. Neurčuje umístění v NAND.",
+    togContiguous: "Preferovat souvislé přesuny",
+    hintContiguous: "Před zmenšením požadavku hledá i souvislé volné místo přes hranice bajtů bitmapy.",
+    togRetryLocked: "Zopakovat zamčené soubory",
+    hintRetryLocked: "Na konci obnovy zopakuje dočasně zamčené položky jednou. Po dokončeném přesunu opakuje jen kontrolu SHA.",
     togFallback: "v2 · Při chybě přejít na Move",
     hintSmart: "Blokuje obnovu při varování SMART nebo chybějících údajích o zdraví a teplotě.",
     hintExclude: "Vynechá vybrané databáze, virtuální disky, poštu, registry, aktualizace a profily prohlížečů.",
@@ -9616,8 +10131,11 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Novinky v9.6–v9.19.6 WebView</h3>
+        <h3>Novinky v9.6–v9.19.9 WebView</h3>
         <ul>
+          <li><strong>9.19.9</strong> V3 používá pouze NTFS Move. V2, V3 a V4 sdílejí kontrolu identity souboru a svazku, zámek během přesunu a kontrolu zbývajícího limitu před každým požadavkem. Při zapnutém SHA je před přesunem nutné úplné čtení. Po potvrzené neshodě SHA nebo závažné chybě čtení se další zápisy i Auto-TRIM zastaví. Ve V3 jsou standardně zapnuté volby Zopakovat zamčené soubory, Preferovat souvislé přesuny a Ověřit přesun clusterů. Druhý průchod zopakuje dočasný konflikt sdílení jen jednou. Při chybě výstupní kontroly lze v SSD Lab dokončit SHA bez dalšího přesunu. Kontrola clusterů porovnává umístění v NTFS, fyzické rozložení v NAND nezná. Přednost souvislých rozsahů nezaručuje snížení fragmentace. Pro starší frontu bez ID souborů spusť nový Scan. Při přerušeném přesunu se ukládají dokončené logické rozsahy. Při dalším spuštění V3 se pokračuje po ověření identity, SHA, rozsahů a aktuální mapy NTFS. Pokud údaje nejsou důvěryhodné, spusť nový Scan a prověř soubor. Volba Ignorovat historii u nově změřené fronty dovolí začít danou operaci znovu od začátku a může zvýšit zápisy. Čekající kontrola SHA má stále přednost.</li>
+          <li><strong>9.19.8</strong> V2 používá V1 Replace pro běžná data a NTFS Move pro systémové cesty a pevné odkazy. Bez dostupného Move pokračuje jen s běžnými daty. Položky ze stávající fronty čekají na další pokus. Pro Move spusť program jako správce na místním NTFS. Volba „Zopakovat zamčené soubory“ je ve V2 výchozí. Na konci obnovy zopakuje jednou dočasné konflikty sdílení. Po dokončeném přesunu se opakuje pouze čtení a SHA-256. Nedokončenou kontrolu lze také spustit v SSD Lab v přehledu nedokončených operací tlačítkem „Dokončit ověření“. Tato kontrola nemění obsah cílového souboru. Při změně identity souboru zopakuj Scan. V2 kontroluje identitu, čas, velikost, skutečné rozsahy a zbývající limit před každým požadavkem Move. Pokud je SHA zapnuté, bez úplného vstupního otisku Move nezačne. Při chybě CRC, závažné chybě I/O nebo potvrzené neshodě SHA se běh ukončí bez Auto-TRIM. Před novým během prověř disk a zálohu. Výsledky a HTML report rozlišují metody a soubory čekající na kontrolu. Náhradní Move a druhý průchod se s ostatními řádky překrývají. Limit sleduje logický objem operací programu.</li>
+          <li><strong>9.19.7</strong> V1 obnoví časy a atributy pod zámkem a před odstraněním zálohy zkontroluje čas změny, vytvoření a spravované atributy. Při chybě ohlásí konflikt a ponechá dostupné kopie. Historie používá ověřený čas změny. ReplaceFileW už neignoruje chyby přenosu oprávnění. Platí také pro výměnu souboru v hybridním režimu.</li>
           <li><strong>v9.19.2</strong> Metody obnovy přečíslovány intuitivně na <code>v1–v4</code> a režim <strong>System Safe</strong> přesunut z <em>SSD Lab</em> přímo do seznamu metod jako <strong>v4 System Safe</strong>.</li>
       <li><strong>v9.19.1</strong> Režim <em>Jen diagnostika</em> nyní rovnou zamyká a zašedí tlačítka <code>Refresh</code>, <code>TRIM</code>, <code>Auto-TRIM</code> i <code>+ TMP / + BAK</code>. Popisky rozhraní přejmenovány z <code>DRY-RUN</code> / <code>APPLY</code> na <code>Scan</code> / <code>Refresh</code>.</li>
       <li><strong>v9.19</strong> Po výměně se ověřuje i výsledný soubor. Při konfliktu zkontrolujte cesty v logu. Záložní složky se vynechávají.</li>
@@ -9638,7 +10156,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v9.19.6</h3>
+        <h3>Co na živém C:\\ nepřesune ani v9.19.9</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -9683,6 +10201,12 @@ const I18N = {
     resetLabel: "Defaults",
     togSmart: "Require SMART checks",
     togExclude: "System exclusions",
+    togMapping: "Verify cluster relocation",
+    hintMapping: "Check NTFS cluster locations against the requested targets. This does not measure NAND placement.",
+    togContiguous: "Prefer contiguous moves",
+    hintContiguous: "Look for free runs across bitmap byte boundaries before reducing the request.",
+    togRetryLocked: "Retry locked files",
+    hintRetryLocked: "Retry temporary sharing locks once at the end of Refresh. After a completed move only SHA verification is retried.",
     togFallback: "v2 · Fall back to Move",
     hintSmart: "Blocks refresh on SMART warnings or missing health and temperature readings.",
     hintExclude: "Skips selected databases, VM disks, mail, registry, update and browser files.",
@@ -9985,8 +10509,11 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>New in v9.6–v9.19.6 WebView</h3>
+        <h3>New in v9.6–v9.19.9 WebView</h3>
         <ul>
+          <li><strong>9.19.9</strong> V3 uses NTFS Move only. V2, V3 and V4 share file and volume identity checks, file locking and per-request write budget enforcement. Enabling SHA requires a complete read before relocation. Confirmed hash mismatches and serious read errors stop further writes and Auto-TRIM. Retry locked files, Prefer contiguous moves and Verify cluster relocation default to on in V3. Temporary sharing violations are retried once. Pending SHA checks can be completed in SSD Lab without rewriting data. Verification checks NTFS locations only. It cannot determine NAND placement. Preferring contiguous runs does not guarantee fewer fragments. Rescan legacy queues without file identities. Interrupted moves record completed logical ranges. On a subsequent V3 run the application checks identity, SHA, ranges and the current NTFS mapping before resuming. If the checkpoint is unverifiable, rescan and inspect the file. Ignore history with a newly scanned queue allows restarting the operation from scratch, potentially increasing writes. Pending SHA verification still takes priority.</li>
+          <li><strong>9.19.8</strong> V2 keeps V1 Replace for regular data and NTFS Move for system paths and hard links. If Move is unavailable only ordinary data is processed. Existing queue entries requiring Move are retained. Run as administrator on local NTFS for Move. “Retry locked files” defaults to on in V2. Temporary sharing conflicts get one more attempt at the end of Refresh. After a successful move only reading and SHA-256 are retried. Use “Finish verification” in the SSD Lab recovery list to check pending files without rewriting them. Run Scan again if file identity changes. V2 checks file identity, timestamp, size, actual extents and remaining write budget before issuing moves. With SHA enabled a complete input hash is required. CRC errors, serious I/O errors or confirmed hash mismatches stop the run and prevent Auto-TRIM. Check disk health and backups before another run. Results and HTML reports distinguish methods and pending checks. Fallback and second-pass counts overlap other rows. The budget tracks logical operations requested by the program.</li>
+          <li><strong>9.19.7</strong> V1 restores timestamps and attributes under the verification lock and checks creation time, modification time and managed attributes before deleting the backup. On failure it reports a conflict and keeps available copies. History uses the verified modification time. ReplaceFileW no longer ignores permission merge errors. This also applies to the replace step in hybrid mode.</li>
           <li><strong>v9.19.2</strong> Refresh methods renumbered intuitively to <code>v1–v4</code> and <strong>System Safe</strong> moved from <em>SSD Lab</em> into the Method dropdown as <strong>v4 System Safe</strong>.</li>
       <li><strong>v9.19.1</strong> <em>Diagnostics only</em> mode now visibly disables <code>Refresh</code>, <code>TRIM</code>, <code>Auto-TRIM</code>, and <code>+ TMP / + BAK</code>. UI labels renamed from <code>DRY-RUN</code> / <code>APPLY</code> to <code>Scan</code> / <code>Refresh</code>.</li>
       <li><strong>v9.19</strong> The destination is verified after replacement. Check the logged paths if a conflict occurs. Backup directories are excluded.</li>
@@ -10007,7 +10534,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v9.19.6 cannot move on live C:\\</h3>
+        <h3>What even v9.19.9 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -11092,7 +11619,7 @@ function collectConfig(forSave = false) {
     use_dry_queue: !!(state.applyMode && state.useDryQueue && (state.dryQueue?.count || 0) > 0),
     queue_order: $("queueSortSelect")?.value || "avg_asc",
     method: $("methodSelect").value,
-    smart_guard:$("chkSmart").checked, system_exclusions:$("chkExclude").checked, hybrid_fallback:$("chkFallback").checked,
+    smart_guard:$("chkSmart").checked, system_exclusions:$("chkExclude").checked, hybrid_fallback:$("chkFallback").checked, retry_locked:$("chkRetryLocked").checked, prefer_contiguous:$("chkContiguous").checked, verify_clusters:$("chkMapping").checked,
     excluded_groups:exclusionInputs().filter(el=>el.checked).map(el=>el.dataset.exclusion),
     threshold: $("thresholdInput").value,
     min_size_mb: $("minSizeInput").value,
@@ -11227,7 +11754,9 @@ async function onStartClick() {
         space: spaceWarn ? "\n\n" + spaceWarn : "",
       });
     }
-    modalBody += await labEstimate(cfg);
+    if(cfg.method==='hybrid' && state.lastInitInfo?.admin===false)
+    modalBody += lx("\n\nV2 bez správce obnoví pouze běžná data. Pro systémové soubory zruš spuštění a otevři aplikaci jako správce.","\n\nWithout administrator rights V2 refreshes regular data only. Cancel and run as administrator for system files.");
+  modalBody += await labEstimate(cfg);
     const ok = await openModal(modalTitle, modalBody, btnText, true);
     if (!ok) return;
   }
@@ -11712,7 +12241,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.19.6 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "9.19.9 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -12089,7 +12618,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "9.19.6 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "9.19.9 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
@@ -12130,7 +12659,7 @@ const methodSwitches = {
   chkSystem: 'include_system', chkFull: 'full_refresh', chkVerifySha: 'verify_move_sha',
   chkAvgOnly: 'avg_only', chkAutoTrim: 'auto_trim', chkJitter: 'anti_jitter',
   chkThermal: 'thermal_guard', chkOneDrive: 'skip_onedrive', chkIgnoreLog: 'ignore_log',
-  chkSmart: 'smart_guard', chkExclude: 'system_exclusions', chkFallback: 'hybrid_fallback'
+  chkSmart: 'smart_guard', chkExclude: 'system_exclusions', chkFallback: 'hybrid_fallback', chkRetryLocked: 'retry_locked', chkContiguous:'prefer_contiguous', chkMapping:'verify_clusters'
 };
 const methodDefaults = {
   "replace": {
@@ -12145,7 +12674,10 @@ const methodDefaults = {
     "ignore_log": false,
     "smart_guard": false,
     "system_exclusions": false,
-    "hybrid_fallback": false
+    "hybrid_fallback": false,
+    "retry_locked": false,
+    "prefer_contiguous": false,
+    "verify_clusters": false
   },
   "hybrid": {
     "include_system": true,
@@ -12159,7 +12691,10 @@ const methodDefaults = {
     "ignore_log": false,
     "smart_guard": false,
     "system_exclusions": false,
-    "hybrid_fallback": true
+    "hybrid_fallback": true,
+    "retry_locked": true,
+    "prefer_contiguous": true,
+    "verify_clusters": true
   },
   "move": {
     "include_system": true,
@@ -12173,7 +12708,10 @@ const methodDefaults = {
     "ignore_log": false,
     "smart_guard": false,
     "system_exclusions": false,
-    "hybrid_fallback": false
+    "hybrid_fallback": false,
+    "retry_locked": true,
+    "prefer_contiguous": true,
+    "verify_clusters": true
   },
   "safe": {
     "include_system": true,
@@ -12187,7 +12725,10 @@ const methodDefaults = {
     "ignore_log": false,
     "smart_guard": true,
     "system_exclusions": true,
-    "hybrid_fallback": false
+    "hybrid_fallback": false,
+    "retry_locked": false,
+    "prefer_contiguous": true,
+    "verify_clusters": true
   }
 };
 
@@ -12213,14 +12754,14 @@ function syncMethodLocks() {
   const selective = !!xo.selective;
   const forced = safe ? methodDefaults.safe : selective ?
     {verify_move_sha:true,anti_jitter:true,thermal_guard:true,smart_guard:true,
-     skip_onedrive:true,full_refresh:false,auto_trim:!!xo.auto,hybrid_fallback:false} : {};
+     skip_onedrive:true,full_refresh:false,auto_trim:!!xo.auto,hybrid_fallback:false,retry_locked:false,verify_clusters:true,prefer_contiguous:true} : {};
   for (const [id,key] of Object.entries(methodSwitches)) {
     const input = $(id);
     const fixed = Object.hasOwn(forced,key);
     if (fixed) input.checked = forced[key];
     input.disabled = state.running || fixed || (id==='chkAutoTrim' && xo.diagnostic)
-      || (id==='chkFallback' && method!=='hybrid');
-    if (id==='chkFallback' && method!=='hybrid') input.checked=false;
+      || ((id==='chkFallback' && method!=='hybrid') || (['chkRetryLocked','chkContiguous','chkMapping'].includes(id) && method==='replace'));
+    if ((id==='chkFallback' && method!=='hybrid') || (['chkRetryLocked','chkContiguous','chkMapping'].includes(id) && method==='replace')) input.checked=false;
   }
   for (const input of exclusionInputs()) {
     input.disabled = safe || state.running;
@@ -12403,6 +12944,11 @@ async function showReview(){
  let html='';
  if(r.mode==='APPLY'){
    html='<p>'+xe(r.data.status)+'</p>'+outcomeHtml(r.data);
+   if(r.data.hybrid_rows)html+=xtable([xe(r.data.stats?.move_mode||'V2'),lx('Počet','Count'),'GiB'],r.data.hybrid_rows.map(([name,count,gb])=>[xe(name),xe(count),Number(gb).toFixed(3)]));
+   if(r.data.stats?.move_mode) {
+     const f=r.data.stats;
+     html+='<p>'+lx('Ověřené clustery','Verified clusters')+' · '+xe(f.verified_clusters)+' · '+lx('Fragmenty','Fragments')+' · '+xe(f.fragments_before)+' → '+xe(f.fragments_after)+' · '+lx('Navázáno','Resumed')+' · '+xe(f.resumed_files)+'</p>';
+   }
  }else{
    const gib=n=>(n/2**30).toFixed(2)+' GiB';
    html='<h3>'+lx('Výsledek Scanu','Scan results')+'</h3><p>'+lx('Přečteno','Read')+' '+gib(r.stats.scanned_bytes)+' · '+lx('Pomalé soubory','Slow files')+' '+r.count+'</p>';
@@ -12518,7 +13064,7 @@ async function xrender(tab){
  try{
  const v=await window.pywebview.api.lab_view(xr,xq,xc);if(gen!==xgen)return;
  if(tab===2){b.innerHTML=xform(xplans())+'<p>'+xnum('hours',lx('Interval Scanu v hodinách','Scan interval in hours'))+'</p>'+lx('Jen při otevřené aplikaci. Žádný automatický Refresh.','Only while app is open. No automatic Refresh.')+'<p>'+xe(xo.target)+' · '+xd(v.plan)+'</p>'+xbtn(lx('Spustit čekající kontroly hned','Run pending checks now'),'xnow()')+xtable([lx('Kdy','When'),lx('Soubor','File'),'Status'],v.due.map(d=>[d.boot?'Restart':xd(d.due),xe(d.path),d.done===1?'SHA ✓':d.done?'⚠':'…']));return}
- if(tab===3){const dMsg=xo.diagnostic?lx('Blokováno režimem Jen diagnostika (SSD Lab → Nastavení).','Blocked by Diagnostics-only mode (SSD Lab → Settings).'):'';b.innerHTML=xbtn(lx('Najít TMP / BAK v aktuálním cíli','Find TMP / BAK in current target'),'xfind()')+'<p>'+lx('Nedokončené operace. Obnova vytvoří novou kopii vedle originálu. Porovnej nejdřív SHA-256.','Unfinished operations. Recovery creates a new copy beside the original. Compare SHA-256 first.')+(xo.diagnostic?'<p style="color:var(--amber);font-weight:600;">'+xe(dMsg)+'</p>':'')+xtable(['Status',lx('Cesta','Path'),''],v.journal.map(j=>[xe(j.stage)+'<br>'+xd(j.ts),xe(j.path)+'<br>'+xe(j.data.tmp)+'<br>'+xe(j.data.bak),['compare','resume','tmp','bak','dismiss'].map((a,i)=>{const dis=xo.diagnostic&&['tmp','bak'].includes(a);return xbtn([lx('Porovnat','Compare'),'Scan','+ TMP','+ BAK',lx('Uzavřít','Dismiss')][i],"xrecover("+j.id+",'"+a+"')",'btn btn-sm',dis,dis?dMsg:'')}).join(' ')]));return}
+ if(tab===3){const dMsg=xo.diagnostic?lx('Blokováno režimem Jen diagnostika (SSD Lab → Nastavení).','Blocked by Diagnostics-only mode (SSD Lab → Settings).'):'';b.innerHTML=xbtn(lx('Najít TMP / BAK v aktuálním cíli','Find TMP / BAK in current target'),'xfind()')+'<p>'+lx('Nedokončené operace. Obnova vytvoří novou kopii vedle originálu. Porovnej nejdřív SHA-256.','Unfinished operations. Recovery creates a new copy beside the original. Compare SHA-256 first.')+(xo.diagnostic?'<p style="color:var(--amber);font-weight:600;">'+xe(dMsg)+'</p>':'')+xtable(['Status',lx('Cesta','Path'),''],v.journal.map(j=>[xe(j.stage)+'<br>'+xd(j.ts),xe(j.path)+'<br>'+xe(j.data.tmp)+'<br>'+xe(j.data.bak),(j.stage==='PENDING_VERIFY'?['compare','verify_v2','dismiss']:['compare','resume','tmp','bak','dismiss']).map((a,i)=>{const dis=xo.diagnostic&&['tmp','bak'].includes(a);return xbtn(a==='verify_v2'?lx('Dokončit ověření','Finish verification'):a==='dismiss'?lx('Uzavřít','Dismiss'):[lx('Porovnat','Compare'),'Scan','+ TMP','+ BAK',lx('Uzavřít','Dismiss')][i],"xrecover("+j.id+",'"+a+"')",'btn btn-sm',dis,dis?dMsg:'')}).join(' ')]));return}
  if(!v.run){b.textContent=lx('Nejprve spusť Scan se zapnutou historií.','Run Scan with history enabled first.');return}
  xr=v.run.id;const d=v.run.data;
  let s=xrunToolbar(v,d,'xrender(xt)','xnote');
@@ -12549,7 +13095,7 @@ async function xrecover(id,a){
  $('xfoot').innerHTML='';
  try{const r=await window.pywebview.api.lab_recover(id,restore?'restore':a,a);
  if(r.target){$('lab20').close();setMode(false);$('targetInput').value=r.target;return}
- if(a==='dismiss')await xrender(3);
+ if(a==='dismiss'||(a==='verify_v2'&&r.ok))await xrender(3);
  xnote(r.error||r.out||(r.copies?JSON.stringify(r.copies,null,2):'OK'))}catch(e){xnote(e)}
 }
 function xhelp(){
@@ -12602,7 +13148,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.19.6")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v9.19.9")
     except Exception:
         pass
 
@@ -12667,7 +13213,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v9.19.6",
+                    "SSD Gentle Refresh v9.19.9",
                     0x10,
                 )
             sys.exit(1)
@@ -12676,7 +13222,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v9.19.6",
+                "SSD Gentle Refresh v9.19.9",
                 0x10,
             )
         sys.exit(1)

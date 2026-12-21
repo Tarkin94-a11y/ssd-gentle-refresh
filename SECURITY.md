@@ -15,7 +15,7 @@ How to verify and run safely:
 3. Alternatively, build locally with `build.bat` or run directly from source using Python:
    ```powershell
    pip install pywebview
-   pythonw src\ssd_gentle_refresh_v9.19.6_webview.py
+   pythonw src\ssd_gentle_refresh_v9.19.9_webview.py
    ```
 
 ## Reporting a Vulnerability

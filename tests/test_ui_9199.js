@@ -8,7 +8,7 @@ for (const lang of ['cs','en']){
   const config=collectConfig(true);
   for(const [id,k] of Object.entries(methodSwitches)){
     ok(config[k]===methodDefaults[m][k],m+' '+k);
-    ok($(id).disabled===(m==='safe'||(id==='chkFallback'&&m!=='hybrid')),m+' disabled '+id)
+    ok($(id).disabled===(m==='safe'||(id==='chkFallback'&&m!=='hybrid')||(['chkRetryLocked','chkContiguous','chkMapping'].includes(id)&&m==='replace')),m+' disabled '+id)
   }
   if(m!=='safe'){$('chkJitter').click();ok(!collectConfig(true).anti_jitter,'edit')}
  }
