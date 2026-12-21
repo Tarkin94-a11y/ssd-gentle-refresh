@@ -8,7 +8,21 @@ All notable changes to **SSD Gentle Refresh**. For the full historical technical
 - **Locked files** – after the final sharing violation the file is counted once as locked. Close the application using it and retry the remaining queue. Repeat Scan if the file identity changed.
 - **Fragmentation** – when contiguous moves are preferred, NTFS Move looks for space for an entire extent in the current bitmap window while retaining the configured transfer chunk size. If space is insufficient or taken by another process, smaller runs remain available. The log warns if fragment count increases. Results depend on available space.
 
-On Windows, 260 program tests, 303 WebView2 checks and 12 isolated NTFS VHDX scenarios passed. Backend tests covered real relocation, SHA-256, hard links, permissions, selected ranges, resume, budget enforcement and queue reload after unlocking. Without required telemetry V4 stopped the Scan. Successful V4 moves used simulated SMART and temperature readings. The tests did not establish safety on a live system, behavior across a real reboot or NAND benefits.
+### V1–V4 audit results
+
+| Windows test suite | Passed |
+| --- | ---: |
+| Program tests across V1–V4 | 260/260 |
+| Czech and English WebView2 interface checks | 303/303 |
+| Integration scenarios on an isolated NTFS VHDX | 12/12 |
+
+- **File integrity.** V1 and V2 replacements preserved SHA-256, file size, modification time and permissions. NTFS moves also preserved file IDs. Both hard links remained usable after V2 moved their shared data once.
+- **Fragmentation.** Across six verified whole-file moves, the fragment count fell from three to two in two cases and stayed unchanged in four. These results depend on the layout of free space.
+- **Recovery and write limits.** A selective move relocated only the requested 512 of 2,048 clusters. An interrupted 8 MiB move resumed after 1 MiB and completed the remaining 7 MiB. A separate over-budget request left the file and its cluster map unchanged.
+- **Queue handling.** A locked file counted once and moved after the writer closed. After reloading the queue, V4 skipped a replacement file with a different ID even though its size and modification time matched the original.
+- **Release verification.** The main Python code embedded in the [v9.19.11 executable](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v9.19.11) matched the compiled test source. GitHub CLI verified the executable against the immutable release.
+
+**Test limits.** The backend performed real NTFS moves. V4 stopped when required telemetry was unavailable, without creating a persistent hold. Successful V4 moves used simulated SMART and temperature readings. The audit did not establish safety on a live Windows system volume, recovery across an actual reboot or a physical NAND refresh benefit.
 
 ## v9.19.10 WebView (local build, included in 9.19.11)
 
