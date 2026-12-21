@@ -83,16 +83,16 @@ xo.diagnostic=false;
 labOpen();await xrender(5);
 ok(!$('checkStartup').checked,'opt-in');
 await checkRelease();
-ok($('releaseResult').textContent.includes('v10.2'),'version');
+ok($('releaseResult').textContent.includes('v10.3'),'version');
 ok(!$('releaseResult').querySelector('b')&&$('releaseResult').textContent.includes('<b>Demo</b>'),'notes escaped');
 ok($('releaseResult').querySelectorAll('button').length===3,'update choices');
-await checkRelease('v10.2','a'.repeat(64));
+await checkRelease('v10.3','a'.repeat(64));
 ok($('releaseResult').textContent.includes('Test.exe'),'download result');
 $('lab20').close();
-await updatePrefs(true,'v10.2');await startupUpdate();
+await updatePrefs(true,'v10.3');await startupUpdate();
 ok(!$('lab20').open,'skip release');
 await updatePrefs(true,'');await startupUpdate();
-ok($('lab20').open&&$('releaseResult').textContent.includes('v10.2'),'automatic update');
+ok($('lab20').open&&$('releaseResult').textContent.includes('v10.3'),'automatic update');
 $('lab20').close();
 $('lab20').showModal();await xrender(6);
 await new Promise(r=>setTimeout(r,350));
@@ -103,5 +103,41 @@ ok(!$('dpaths').querySelector('img')&&$('dpaths').textContent.includes('<img'),'
 $('draw').click();await new Promise(r=>setTimeout(r,250));
 ok(!$('dopts').hidden&&$('dstop').disabled,'read only panel');
 $('lab20').close();
+
+$('lab20').showModal();state.lang='cs';
+state.uiMode='advanced';xo.auto_profile=true;state.running=false;
+state.lastDrives=[{drive:'D:\\',pcie_cur_gen:4,pcie_max_gen:5,bus_type:'NVMe'}];
+$('methodSelect').value='safe';selectDrive('D:\\');
+ok($('preG4').getAttribute('aria-pressed')==='true'&&$('thresholdInput').value==='2500','generation');
+ok($('methodSelect').value==='safe','method protected');
+ok(matchProfile({bus_type:'SATA'})[1]===250,'sata');
+ok(matchProfile({bus_type:'USB'})===null,'USB unknown');
+ok(matchProfile({bus_type:'NVMe',pcie_cur_gen:3})[1]===1500,'g3');
+ok(matchProfile({bus_type:'NVMe',pcie_cur_gen:5})[1]===3500,'g5');
+$('thresholdInput').value='812';$('thresholdInput').dispatchEvent(new Event('input'));autoProfile();
+ok($('thresholdInput').value==='812','manual threshold');
+await xrender(7);
+ok($('xbody').textContent.includes('test.bin'),'age table');
+await inspect12(12);
+ok($('detail12').textContent.includes('file.bin'),'explorer');
+await inspect12(12,0);
+ok($('reads12').textContent.includes('1 / 2 / 3'),'reread');
+await xrender(8);ok(document.querySelectorAll('[data-region]').length===512,'coverage');
+await xrender(9);$('preview12').click();await new Promise(r=>setTimeout(r,300));
+ok(!!$('commit12'),'budget');
+await xrender(10);ok($('xbody').textContent.includes('V3'),'methods');
+await xrender(11);ok($('xbody').textContent.includes('Steam'),'games');
+await xrender(12);ok($('xbody').textContent.includes('12.34'),'connection');
+await xrender(0);ok(!!$('xxauto_profile')&&!!$('xxmin_age'),'age setting');
+await xrender(2);ok(!!$('xxlong_term'),'long term');
+await xrender(6);ok($('depth12').options.length===4,'depth');
+$('lab20').close();
+
+quickOpen();await new Promise(r=>setTimeout(r,300));
+ok($('qresults').textContent.includes('demo.bin'),'quick files');
+await xrender(4);ok($('xbody').textContent.includes('Quick Scan'),'help cs');
+state.lang='en';await xrender(4);ok($('xbody').textContent.includes('Quick Scan'),'help en');
+$('lab20').close();
+
 return tests
 })()

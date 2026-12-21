@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-10.1_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-10.2_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -26,7 +26,7 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Download for Windows x64 · v10.1](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.1)**
+**[Download for Windows x64 · v10.2](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.2)** · [User guide](docs/GUIDE_10_2_EN.md) · [Test report (Czech)](docs/TESTS_10_2_CS.md)
 
 ---
 
@@ -52,21 +52,22 @@
 | **V3 · Pure NTFS Move** | Relocates clusters within the volume without creating a backup copy. | Requires administrator rights and local NTFS. SHA verification defaults to on. |
 | **V4 · System Safe** | Requires a completed protected Scan of the same volume and uses Move with fixed safeguards. | Some files remain unavailable on a running system. |
 
-## v10.1 · Latency and LBA map
+## 10.2 · Choosing what to refresh
 
-Open **Pro → SSD Lab → Latency and LBA**. Run a fresh Scan after upgrading. The latest snapshots of each kind are kept in memory until replaced or the app exits.
+Select a drive in Pro. A check mark identifies the speed profile matched to the current PCIe generation. Disable automatic profiles in SSD Lab if preferred. Use Quick Scan to sample files and a regular Scan to create a refresh queue.
 
-1. **Files.** A regular Scan plots block read times in 12 buckets from ≤0.25 to >256 ms. Background load can also increase latency. Compare runs with the same block size.
-2. **LBA map.** Each of 512 cells shows the maximum observed latency in that region. Grey means unmeasured. Logical block addresses do not identify physical NAND locations.
-3. **File lookup.** Enable History and map, run a file Scan, then click a cell or enter an LBA to see ranges, paths and offsets on ordinary single-partition NTFS volumes. Only measured files from the last Scan are indexed, up to 100,000 extents and 100 matches per lookup. Rescan after moves, refresh or partition changes.
-4. **Adaptive block size.** Enable it in Settings. Auto next to the file threshold now also chooses a 1–16 MiB block based on the suggested speed. Rescan after changing it. Whole-device Auto independently times three reads at the start of the device and fixes one block size for the pass.
-5. **Whole disk.** Run as administrator, select a drive root such as D:\ and check the disk number and size before confirming. The read-only test covers the entire device including other partitions and free space. It never writes sectors or adds items to the refresh queue. Requires a local volume with one disk extent. Stops on a read error. This may take hours, so monitor temperature. Back up first if the drive shows signs of failure.
-6. **Before and after.** The paired histogram includes only SHA-256 verified files with matching read counts from the last refresh. V1 compares source and copy verification reads. Move compares reads before and after relocation. Caching can affect immediate results.
-7. **Automatic retests.** Enable Retest slow blocks in Settings to read full blocks below the manual MB/s threshold twice more and use the median. Off by default. Selective mode keeps its own checks. Whole-device reads have a separate retry threshold, initially 20 ms.
+- **Age and files** groups files by age, explains possible slowdowns and offers per-file latency charts with block rereads.
+- **Latency and LBA** adds device sampling. **Coverage** tracks bytes read and can resume interrupted Full passes.
+- **Budget** proposes a selection based on estimated read time saved and write volume.
+- **Games** selects game folders with archive filters and common save and mod exclusions.
+- **Connection** shows reported link speed, width, firmware and volume information.
+- **Results V1–V4** compares verified refreshes and estimates one sequential read. **Schedule** adds 30, 90 and 180 day checks.
 
-### Verification for v10.1
+[Read the complete guide](docs/GUIDE_10_2_EN.md) or open SSD Lab → Help.
 
-325 Python tests and 314 WebView2 checks passed. An isolated NTFS VHDX passed 15 V1–V4 scenarios and an additional diagnostics scenario covering LBA lookup, rereads, a full 1.5 GiB scan and a test file integrity check. Successful V4 scenarios used simulated SMART. Live Windows system SSD refresh, actual restart and power loss were outside the test scope.
+### Verification for 10.2
+
+350 Python tests and 335 WebView2 checks passed on Windows. Isolated NTFS VHDX testing covered V1–V4, file mapping, 0.25%, 2% and 10% sampling, resuming after recreating the application backend, file integrity, block rereads, write planning and game filters. Successful V4 cases used simulated SMART. Game process detection and future schedules used fixtures and simulated time. Actual 180-day retention, live system SSD refresh and power failure were outside the test scope.
 
 ## Saved queue handling
 
@@ -79,7 +80,7 @@ Run a fresh Scan after upgrading from 10.0. Check the selection before applying 
 
 ## Account-free updates
 
-In Pro mode open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.1 executable manually from [Releases](../../releases).
+In Pro mode open **SSD Lab → Updates → Check version**. The app reads the latest public stable release and release notes from GitHub over HTTPS. No GitHub CLI, account or token is required. To upgrade from 9.19.11 or earlier, download the 10.2 executable manually from [Releases](../../releases).
 
 - **Check at startup** is off by default. The switch on the Updates tab saves immediately. When enabled the app checks metadata at launch. Executables are downloaded only on request.
 - **Not now** dismisses the notice. **Skip version** suppresses automatic notifications for that version. Manual checks still show it.
@@ -107,16 +108,16 @@ The budget tracks logical operations requested by the app. Cluster verification 
 
 ## Installation and build
 
-Windows 10/11 x64, WebView2 Runtime and Python 3.11+ for source builds. [Published releases](../../releases) may differ from main. For 10.1 use this source tree or a matching release.
+Windows 10/11 x64, WebView2 Runtime and Python 3.11+ for source builds. [Published releases](../../releases) may differ from main. For 10.2 use this source tree or a matching release.
 
 From the project root in PowerShell run
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v10.1_webview.py
+pythonw .\src\ssd_gentle_refresh_v10.2_webview.py
 ~~~
 
-**build.bat** produces **dist/SSDGentleRefresh_v10.1.exe**. See the [security policy](SECURITY.md).
+**build.bat** produces **dist/SSDGentleRefresh_v10.2.exe**. See the [security policy](SECURITY.md).
 
 ## Run the tests
 
@@ -132,6 +133,7 @@ python -X utf8 tests/test_fix11.py
 python -X utf8 tests/test_updates.py
 python -X utf8 tests/test_audit100.py
 python -X utf8 tests/test_diagnostics.py
+python -X utf8 tests/test_analytics.py
 python -X utf8 tests/test_ui_100.py
 ~~~
 

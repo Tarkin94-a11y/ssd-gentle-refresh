@@ -2,6 +2,23 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v10.2 · Choosing what to refresh
+
+Select a drive in Pro. A check mark identifies the speed profile matched to the current PCIe generation. Disable automatic profiles in SSD Lab if preferred. Use Quick Scan to sample files and a regular Scan to create a refresh queue.
+
+- **Age and files** groups files by age, explains possible slowdowns and offers per-file latency charts with block rereads.
+- **Latency and LBA** adds device sampling. **Coverage** tracks bytes read and can resume interrupted Full passes.
+- **Budget** proposes a selection based on estimated read time saved and write volume.
+- **Games** selects game folders with archive filters and common save and mod exclusions.
+- **Connection** shows reported link speed, width, firmware and volume information.
+- **Results V1–V4** compares verified refreshes and estimates one sequential read. **Schedule** adds 30, 90 and 180 day checks.
+
+[User guide](docs/GUIDE_10_2_EN.md) · [Český návod](docs/GUIDE_10_2_CS.md) · [Test report](docs/TESTS_10_2_CS.md)
+
+### Verification for 10.2
+
+350 Python tests and 335 WebView2 checks passed on Windows. Isolated NTFS VHDX testing covered V1–V4, file mapping, 0.25%, 2% and 10% sampling, resuming after recreating the application backend, file integrity, block rereads, write planning and game filters. Successful V4 cases used simulated SMART. Game process detection and future schedules used fixtures and simulated time. Actual 180-day retention, live system SSD refresh and power failure were outside the test scope.
+
 ## v10.1 · Latency and LBA map
 
 Open **Pro → SSD Lab → Latency and LBA**. Run a fresh Scan after upgrading. The latest snapshots of each kind are kept in memory until replaced or the app exits.
@@ -13,10 +30,6 @@ Open **Pro → SSD Lab → Latency and LBA**. Run a fresh Scan after upgrading. 
 5. **Whole disk.** Run as administrator, select a drive root such as D:\ and check the disk number and size before confirming. The read-only test covers the entire device including other partitions and free space. It never writes sectors or adds items to the refresh queue. Requires a local volume with one disk extent. Stops on a read error. This may take hours, so monitor temperature. Back up first if the drive shows signs of failure.
 6. **Before and after.** The paired histogram includes only SHA-256 verified files with matching read counts from the last refresh. V1 compares source and copy verification reads. Move compares reads before and after relocation. Caching can affect immediate results.
 7. **Automatic retests.** Enable Retest slow blocks in Settings to read full blocks below the manual MB/s threshold twice more and use the median. Off by default. Selective mode keeps its own checks. Whole-device reads have a separate retry threshold, initially 20 ms.
-
-### Verification for v10.1
-
-325 Python tests and 314 WebView2 checks passed. An isolated NTFS VHDX passed 15 V1–V4 scenarios and an additional diagnostics scenario covering LBA lookup, rereads, a full 1.5 GiB scan and a test file integrity check. Successful V4 scenarios used simulated SMART. Live Windows system SSD refresh, actual restart and power loss were outside the test scope.
 
 ## v10.0.1 WebView · Saved queue handling
 

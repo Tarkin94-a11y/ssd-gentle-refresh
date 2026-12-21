@@ -1,12 +1,12 @@
-"""Regresní testy v10.1, Windows, Python 3.13. Regrese 9.19 a nové kontroly SSD Lab. WindowsIO pracuje jen s vlastními dočasnými soubory."""
+"""Regresní testy v10.2, Windows, Python 3.13. Regrese 9.19 a nové kontroly SSD Lab. WindowsIO pracuje jen s vlastními dočasnými soubory."""
 from pathlib import Path
 from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v10.1_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v10.2_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != 'b6d8e0501d0d37a0d0d2d640c1767cfda297e67441e34075915282c78486d124':
+if hashlib.sha256(raw).hexdigest() != 'b8663fe7901219fc77fa9f0f05cd5dfe305098cd723a463b7c44cd10a65e0e53':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 m = ModuleType('review')
 m.__file__ = str(source)
@@ -1185,12 +1185,12 @@ class NewFeatures(unittest.TestCase):
         c['metrics']['busy']=True
         self.assertFalse(m.recommend_file(c))
     def test_versions(self):
-        self.assertGreater(m.release_version('v10.1'),m.release_version('v10.0'))
-        self.assertRaises(ValueError,m.release_version,'v10.1-alpha')
+        self.assertGreater(m.release_version('v10.2'),m.release_version('v10.0'))
+        self.assertRaises(ValueError,m.release_version,'v10.2-alpha')
     def test_block_download(self):
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(m,'latest_release',side_effect=RuntimeError('invalid')):
-                self.assertRaises(RuntimeError,m.verified_download,'v10.2',folder)
+                self.assertRaises(RuntimeError,m.verified_download,'v10.3',folder)
             self.assertFalse(list(Path(folder).iterdir()))
     def test_gain(self):
         row=dict(avg=50,after=100,size=4096,after_avg=100)
