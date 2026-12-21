@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v10.3 WebView
+# SSD Gentle Refresh v10.4 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "10.3 WebView"
+VERSION = "10.4 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -2909,6 +2909,7 @@ def iter_eligible_files(
     stop_event: threading.Event,
     pause_event: threading.Event,
     unreadable_dirs: Optional[List[str]] = None,
+    selected_roots=None,
 ) -> Iterator[Tuple[str, int, int, int, int, int]]:
     if _inside_refresh_backup(root_dir):
         if unreadable_dirs is not None:
@@ -2921,7 +2922,9 @@ def iter_eligible_files(
 
     seen_inodes: Set[Tuple[int, int]] = set()
     root_win = to_win32_path(root_dir)
-    stack = [root_win]
+    # Shared inode tracking spans all selected trees. Never walk their common parent.
+    stack = [to_win32_path(r) for r in reversed(selected_roots)] if selected_roots is not None else [root_win]
+    starts=set(stack)
 
     while stack:
         check_pause_and_stop(stop_event, pause_event)
@@ -2932,11 +2935,13 @@ def iter_eligible_files(
             dir_st = os.lstat(current_dir)
             dir_attrs = getattr(dir_st, "st_file_attributes", 0)
             dir_reparse = getattr(dir_st, "st_reparse_tag", 0)
+            if selected_roots is not None and dir_attrs & FILE_ATTRIBUTE_REPARSE_POINT:
+                raise OSError('Redirected game folder')
             if is_cloud_entry(dir_attrs, dir_reparse):
                 stats["cloud_skipped"] += 1
                 continue
         except OSError:
-            if current_dir == root_win:
+            if current_dir in starts:
                 raise
             if unreadable_dirs is not None:
                 unreadable_dirs.append(display_path(current_dir))
@@ -2957,7 +2962,7 @@ def iter_eligible_files(
                         continue
                     dir_items.append((entry.name, is_d))
         except OSError:
-            if current_dir == root_win:
+            if current_dir in starts:
                 raise
             if unreadable_dirs is not None:
                 unreadable_dirs.append(display_path(current_dir))
@@ -3910,7 +3915,9 @@ def x_excluded(path,opt):
     if name.startswith(('sgr20.', 'ssd_gentle_refresh_', 'sgr-report-')) or _inside_refresh_backup(p):
         return True
     if opt.get('game_root'):
-        if not p.startswith(os.path.normcase(opt['game_root']).rstrip('\\')+'\\') or game_private(p):return True
+        if game_private(p,opt):return True
+        if not any(p.startswith(os.path.normcase(root).rstrip('\\')+'\\')
+                   for root in opt.get('game_roots',[opt['game_root']])):return True
         if opt.get('game_archives') and not p.endswith(('.pak','.zip','.vpk','.ucas','.utoc','.ba2','.bsa','.rpf','.bundle','.arc','.big','.mpq','.forge','.dat','.bin','.assets')):return True
     patterns=[x.strip().lower().replace('/','\\') for x in opt['exclude'].replace(';','\n').splitlines() if x.strip()]
     for group in selected_exclusions(opt,opt['safe']):
@@ -4706,11 +4713,67 @@ def explain_run(d,ages):
         signs.append('age')
     return signs or ['unknown']
 
-def game_private(path):
+GAME_SCOPE_KEYS=('game_root','game_roots','game_archives','game_saves','game_mods','game_check')
+GAME_VETO='Herní výběr se změnil. Zopakuj Scan. / Game selection changed. Scan again.'
+
+def game_selection(paths):
+    """Return disjoint local roots and a common target for volume-bound operations."""
+    if not isinstance(paths,list) or not paths:
+        raise ValueError('Vyber složku / Select a folder')
+    roots={}
+    disk=None
+    for raw in paths:
+        if not isinstance(raw,str) or not re.match(r'^[A-Za-z]:[\\/]',raw) or ':' in raw[2:]:
+            raise ValueError('Pouze místní složky / Local folders only')
+        path=os.path.normpath(raw)
+        key=os.path.normcase(path)
+        if key in roots:continue
+        if not os.path.isdir(path) or _inside_refresh_backup(path) or os.path.normcase(os.path.realpath(path))!=key:
+            raise ValueError('Nedostupná nebo přesměrovaná složka / Missing or redirected folder: '+path)
+        v=resolve_volume_info(path)
+        guid=str(v.get('vol_guid') or '').upper()
+        if not guid or v.get('is_subst') or v.get('drive_type') not in (2,3) or len(v.get('phys_nums',[]))!=1:
+            raise ValueError('Pouze místní svazek / Local volume only')
+        identity=(key[:2],guid,v['phys_nums'][0])
+        if disk is not None and disk!=identity:
+            raise ValueError('Vyber složky na jednom svazku. / Select folders on one volume.')
+        disk=identity
+        roots[key]=path
+    kept=[]
+    for key in sorted(roots,key=lambda k:(len(k),k)):
+        if not any(key.startswith(parent.rstrip('\\')+'\\') for parent in kept):
+            kept.append(key)
+    paths=[roots[k] for k in kept]
+    return dict(game_root=os.path.commonpath(paths),game_roots=paths)
+
+def game_settings(cfg):
+    root=cfg.get('game_root')
+    return dict(game_root=root,game_roots=cfg.get('game_roots',[root] if root else []),
+                **{k:bool(cfg.get(k,k!='game_archives')) for k in GAME_SCOPE_KEYS[2:]})
+
+def game_options(cfg,target,apply=False):
+    settings=game_settings(cfg)
+    selection=game_selection(settings['game_roots'])
+    if any(os.path.normcase(os.path.normpath(p))!=os.path.normcase(selection['game_root'])
+           for p in (target,settings['game_root'] or '')):
+        raise ValueError(GAME_VETO)
+    settings.update(selection)
+    if any(not os.path.basename(p) for p in settings['game_roots']) and not settings['game_archives']:
+        raise ValueError('Celý disk vyžaduje filtr archivů. / Whole drive requires archive filter.')
+    if (apply or settings['game_check']) and not game_guard(settings['game_roots']):
+        raise ValueError('Zavři hry, klienty a aktualizace / Close games, launchers and updates')
+    return settings
+
+def game_private(path,opt=None):
+    opt=opt or {}
     parts=set(os.path.normcase(path).replace('/','\\').lower().split('\\'))
-    return bool(parts & {'saves','savegames','savegame','saved','config','configs','settings','userdata','user data',
-                         'mods','mod','workshop','screenshots','profiles','plugins','cloud','shadercache'}) or path.lower().endswith(
-                         ('.sav','.save','.ini','.cfg','.json','.xml','.yaml','.db','.sqlite','.log','.tmp','.part','.acf','.manifest'))
+    if parts & {'screenshots','cloud','shadercache'} or path.lower().endswith(('.log','.tmp','.part','.acf','.manifest')):
+        return True
+    if (opt.get('game_mods',True) or opt.get('safe')) and parts & {'mods','mod','workshop','plugins'}:
+        return True
+    return bool((opt.get('game_saves',True) or opt.get('safe')) and
+                (parts & {'saves','savegames','savegame','saved','config','configs','settings','userdata','user data','profiles'}
+                 or path.lower().endswith(('.sav','.save','.ini','.cfg','.json','.xml','.yaml','.db','.sqlite'))))
 
 def game_dirs(root):
     if not root or not os.path.isabs(root) or root.startswith('\\\\'):return []
@@ -4777,12 +4840,17 @@ def game_guard(root):
         cmd="[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Process -ErrorAction SilentlyContinue | ForEach-Object {$_.Path}"
         r=subprocess.run([exe,'-NoProfile','-NonInteractive','-Command',cmd],timeout=10,capture_output=True,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
         paths=r.stdout.decode('utf-8-sig',errors='replace').lower().splitlines()
-        if not paths or any(p.startswith(os.path.normcase(root).rstrip('\\')+'\\') for p in paths):return False
+        roots=[root] if isinstance(root,str) else root
+        if not paths or any(p.startswith(os.path.normcase(folder).rstrip('\\')+'\\')
+                            for folder in roots for p in paths):return False
         if any(os.path.basename(p) in ('steam.exe','epicgameslauncher.exe','eadesktop.exe','battle.net.exe','galaxyclient.exe','upc.exe','ubisoftconnect.exe') for p in paths):return False
-        steamapps=os.path.dirname(os.path.dirname(root))
-        if os.path.basename(steamapps).lower()=='steamapps':
-            for folder in ('downloading','temp'):
-                if game_dirs(os.path.join(steamapps,folder)):return False
+        for folder in roots:
+            steamapps=folder
+            while os.path.basename(steamapps) and os.path.basename(steamapps).lower()!='steamapps':
+                steamapps=os.path.dirname(steamapps)
+            if not os.path.basename(steamapps):steamapps=os.path.join(folder,'steamapps')
+            for name in ('downloading','temp'):
+                if game_dirs(os.path.join(steamapps,name)):return False
         return True
     except (OSError,subprocess.SubprocessError,KeyError):return False
 
@@ -5266,8 +5334,8 @@ def x_report_html(db,rid,lang):
     def table(labels,rows):
         return '<table><tr>'+''.join('<th>'+esc(x)+'</th>' for x in labels)+'</tr>'+''.join('<tr>'+''.join('<td>'+esc(y)+'</td>' for y in row)+'</tr>' for row in rows)+'</table>'
     d=r['data']
-    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 10.3</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
-    content+='<h1>SSD Gentle Refresh 10.3 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
+    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 10.4</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
+    content+='<h1>SSD Gentle Refresh 10.4 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
     content+=table(['SSD Lab',tr('Hodnota','Value')],[(k,d.get(k,0)) for k in ('seconds','excluded','interval_skips','busy_skips','no_gain','program_gib')])
     if d.get("stats",{}).get("move_mode"):
         content+=table([d["stats"]["move_mode"],tr("Počet","Count"),"GiB"],[(name,count,f"{amount:.3f}") for name,count,amount in hybrid_report(d["stats"],lang)])
@@ -5313,7 +5381,9 @@ def file_sampler(api,root,volume,depth,threshold,options):
     try:
         token,ok=acquire_physical_disk_mutex(volume['phys_nums'][0])
         if not ok or not token:raise ValueError('Disk busy')
-        for path,size,mtime,*_ in iter_eligible_files(root,4*2**20,True,False,False,stats,api._stop_event,api._pause_event):
+        scope={'selected_roots':options['game_roots']} if options.get('game_roots') else {}
+        for path,size,mtime,*_ in iter_eligible_files(root,4*2**20,True,False,False,stats,
+                                                      api._stop_event,api._pause_event,**scope):
             if x_excluded(path,options) or not age_allowed(start,mtime,options['min_age']):continue
             key=(age_group(data_age(start,mtime)),x_bucket(size))
             group=buckets.setdefault(key,[0,[]])
@@ -5475,7 +5545,7 @@ class RefreshBackendAPI:
 
 
 
-    def quick_files(self,root='',depth=25,threshold=1000,game='',archives=False):
+    def quick_files(self,root='',depth=25,threshold=1000,game='',archives=False,selection=None):
         with self._lock:
             if not root:return dict(info=getattr(self,'_sample',{}),running=self._running and self._job_kind=='sample')
             if self._running or self._starting or self._closing or self._probing:return dict(error='Busy')
@@ -5485,7 +5555,9 @@ class RefreshBackendAPI:
             if v.get('is_subst') or not v.get('vol_guid') or len(v.get('phys_nums',[]))!=1 or v.get('drive_type') not in (2,3):
                 return dict(error='Local volume / Místní svazek')
             opts=dict(self._opt20)
-            if game and game==root:opts.update(game_root=game,game_archives=bool(archives))
+            if game:
+                try:opts.update(game_options(dict(selection or {},game_root=game,game_archives=archives),root))
+                except (ValueError,OSError) as exc:return dict(error=str(exc))
             self._pause_event.clear()
             self._stop_event.clear()
             self._pause_started_at=None
@@ -5593,6 +5665,10 @@ class RefreshBackendAPI:
                 self._dry_queue_ver+=1
                 if not self._save_dry_queue_locked():return dict(error=self._queue_error)
             return dict(plan,version=self._dry_queue_ver,summary=self._dry_queue_summary_locked())
+
+    def game_selection(self,paths):
+        try:return game_selection(paths)
+        except (ValueError,OSError) as exc:return {'error':str(exc)}
 
     def library_view(self,extra=''):
         games=game_library(extra)
@@ -6148,6 +6224,7 @@ class RefreshBackendAPI:
             "selected_count": len(sel),
             "total_bytes": sum(int(c.get("size", 0)) for c in self._last_dry_candidates),
             "selected_bytes": sum(int(c.get("size", 0)) for c in sel),
+            **(game_settings(self._last_dry_meta) if self._last_dry_meta.get("game_root") else {}),
             "target": str(self._last_dry_meta.get("target", "")),
             "threshold": _safe_finite_float(self._last_dry_meta.get("threshold", 0.0), 0.0),
             "method": str(self._last_dry_meta.get("method", "")),
@@ -6469,7 +6546,7 @@ class RefreshBackendAPI:
         if not isinstance(raw_cfg, dict):
             return {"ok": False}
         allowed = (
-            "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
+            *GAME_SCOPE_KEYS, "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
             "include_system", "full_refresh", "avg_only", "verify_move_sha",
             "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
             "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
@@ -6487,7 +6564,7 @@ class RefreshBackendAPI:
         if not clean_name or clean_name in ("__proto__", "constructor", "prototype", "toString", "valueOf"):
             return {"ok": False, "error": _tr(self._lang, "Zadej platný název profilu.", "Enter a valid profile name.")}
         keys = (
-            "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
+            *GAME_SCOPE_KEYS, "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
             "include_system", "full_refresh", "avg_only", "verify_move_sha",
             "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
             "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
@@ -6954,8 +7031,10 @@ class RefreshBackendAPI:
                 dry_meta_snapshot = dict(self._last_dry_meta)
             if opts.get('min_age',0)!=dry_meta_snapshot.get('min_age',0):
                 return dict(ok=False,error='Změna stáří / Age filter changed. Scan again.')
+            if (raw_cfg.get('game_root') or dry_meta_snapshot.get('game_root')) and game_settings(raw_cfg)!=game_settings(dry_meta_snapshot):
+                return dict(ok=False,error=GAME_VETO)
             if dry_meta_snapshot.get('game_root'):
-                raw_cfg.update(game_root=dry_meta_snapshot['game_root'],game_archives=dry_meta_snapshot.get('game_archives',False))
+                raw_cfg.update(game_settings(dry_meta_snapshot))
             enabled_pairs = [
                 (i, c) for i, c in enumerate(dry_all_snapshot) if c.get("enabled", True)
             ]
@@ -7017,12 +7096,11 @@ class RefreshBackendAPI:
         if re.match(r"^[A-Za-z]:$", target):
             target = target + "\\"
         abs_target = os.path.abspath(target)
-        if raw_cfg.get('game_root') and xmode!='VERIFY':
-            game=os.path.normpath(raw_cfg['game_root'])
-            if os.path.normcase(game)!=os.path.normcase(abs_target) or not os.path.basename(game) or (apply_mode and not use_dry_queue):
-                return dict(ok=False,error='Hra vyžaduje vlastní Scan a frontu / Game requires its own Scan and queue')
-            if not game_guard(game):return dict(ok=False,error='Zavři hry, klienty a aktualizace / Close games, launchers and updates')
-            opts.update(game_root=game,game_archives=bool(raw_cfg.get('game_archives')))
+        if (raw_cfg.get('game_root') or raw_cfg.get('game_roots')) and xmode!='VERIFY':
+            if apply_mode and not use_dry_queue:
+                return dict(ok=False,error=GAME_VETO)
+            try:opts.update(game_options(raw_cfg,abs_target,apply_mode))
+            except (ValueError,OSError) as exc:return dict(ok=False,error=str(exc))
         if not os.path.isdir(abs_target):
             return {"ok": False, "error": _tr(self._lang, f"Cíl není složka nebo neexistuje: {abs_target}", f"Target is not a folder or does not exist: {abs_target}")}
         vol_info = resolve_volume_info(abs_target)
@@ -7187,7 +7265,7 @@ class RefreshBackendAPI:
             elif not raw_cfg.get("ez_defaults"):
                 _last_upd = {
                     k: raw_cfg.get(k) for k in (
-                        "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
+                        *GAME_SCOPE_KEYS, "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
                         "include_system", "full_refresh", "avg_only", "verify_move_sha",
                         "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
                         "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
@@ -7196,7 +7274,7 @@ class RefreshBackendAPI:
                 _last_upd["method"] = req_method
                 self._config_data.setdefault("last", {}).update(_last_upd)
             elif "target" in raw_cfg:
-                self._config_data.setdefault("last", {})["target"] = raw_cfg.get("target")
+                self._config_data.setdefault("last", {}).update({k:raw_cfg[k] for k in ("target",*GAME_SCOPE_KEYS) if k in raw_cfg})
             self._save_config_file_locked()
         graph_thresh = (
             float(dry_meta_snapshot.get("threshold", threshold))
@@ -8627,6 +8705,7 @@ class RefreshBackendAPI:
                             self._stop_event,
                             self._pause_event,
                             unreadable_dirs=unreadable_dirs,
+                            **({'selected_roots':session.opt['game_roots']} if session and session.opt.get('game_roots') else {}),
                         ))
 
                     update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
@@ -8634,6 +8713,12 @@ class RefreshBackendAPI:
                     for q_pos, (item_idx, item) in enumerate(second_pass(work_items), 1):
                         check_pause_and_stop(self._stop_event, self._pause_event)
 
+                        if session and session.opt.get('game_root') and apply_mode:
+                            if time.monotonic()>=getattr(session,'next_guard',0):
+                                if not game_guard(session.opt['game_roots']):raise MoveSafetyStop('Game / launcher')
+                                session.next_guard=time.monotonic()+10
+                            if x_excluded(display_path(item['win_path']),session.opt):
+                                raise MoveSafetyStop(GAME_VETO)
                         move_spans=None
                         if move_mode and pending:
                             if use_dry_queue:
@@ -8641,9 +8726,6 @@ class RefreshBackendAPI:
                             else:
                                 win_path, file_size, mtime_ns = item[:3]
                             clean_path = display_path(win_path)
-                            if session and session.opt.get('game_root') and apply_mode and time.monotonic()>=getattr(session,'next_guard',0):
-                                if not game_guard(session.opt['game_root']):raise MoveSafetyStop('Game / launcher')
-                                session.next_guard=time.monotonic()+10
                             if strict_move and (os.path.normcase(clean_path),file_size,mtime_ns) in pending:
                                 if (x_excluded(clean_path,session.opt) or is_path_under_onedrive(clean_path,root_clean,onedrive_env_roots) or
                                     (cfg.get('data_only4') and not v4_data(clean_path,1)) or
@@ -9874,8 +9956,7 @@ class RefreshBackendAPI:
                             self._last_dry_candidates = dry_candidates
                             self._last_dry_meta = {
                                 "min_age":cfg['x20'].get('min_age',0) if cfg.get('x20') else 0,
-                                "game_root":session.opt.get('game_root','') if session else '',
-                                "game_archives":session.opt.get('game_archives',False) if session else False,
+                                **(game_settings(session.opt) if session and session.opt.get('game_root') else {}),
                                  "v4_scan":1,"disk":cfg.get('disk20'),"protected":bool(session and session.strict),"safe":bool(session and session.opt['safe']),
                                 "selective":bool(session and session.opt['selective']),"block_mb":cfg['block_mb'],
                                 "target": target_path,
@@ -9976,7 +10057,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v10.3</title>
+<title>SSD Gentle Refresh v10.4</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -10612,7 +10693,7 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v10.3</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v10.4</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno GPT-6.3 Astra</div>
       </div>
     </div>
@@ -10651,6 +10732,14 @@ HTML_UI = r"""<!DOCTYPE html>
               data-i18n-hint="hintTarget" data-hint="">
             <button id="btnBrowse" class="btn btn-sm" onclick="browseFolder()" data-i18n="btnBrowse" data-i18n-hint="hintBrowse" data-hint="">Vybrat</button>
           </div>
+        <div id="gameBar" style="min-width:0;margin-top:5px">
+          <div class="row-inline">
+            <button type="button" class="btn btn-sm" id="gameEdit" onclick="openGames()">Herní režim…</button>
+            <label style="display:flex;align-items:center;gap:4px;cursor:pointer;font-size:12px"><input type="checkbox" id="gameOnly" onchange="toggleArchives(this.checked)"><span id="gameOnlyLabel">Jen archivy</span></label>
+            <button type="button" class="btn btn-sm" id="gameOff" onclick="clearGames()">×</button>
+          </div>
+          <div id="gameInfo" aria-live="polite" style="font-size:11px;color:var(--accent);overflow-wrap:anywhere"></div>
+        </div>
         </div>
 
         <div>
@@ -11450,7 +11539,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Novinky v9.6–v10.3 WebView</h3>
+        <h3>Novinky v9.6–v10.4 WebView</h3>
         <ul>
           <li><strong>10.3</strong> EZ používá aktuální generaci a šířku PCIe i pro systémový svazek s V4. Scan i Quick Scan rozpoznají disk podle složky. Gen1–5 ×4 mají základ 400, 800, 1500, 2500 a 3500 MB/s. Užší linky mohou práh snížit. SATA, ATA a USB mají 250 MB/s. Bez generace se použije 1500 MB/s, bez šířky základ generace. Náhradní práh ověř v Pro.</li>
           <li><strong>10.2</strong> SSD Lab → Latence a LBA. Test celého zařízení je pouze pro čtení.</li>
@@ -11481,7 +11570,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v10.3</h3>
+        <h3>Co na živém C:\\ nepřesune ani v10.4</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -11834,7 +11923,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>New in v9.6–v10.3 WebView</h3>
+        <h3>New in v9.6–v10.4 WebView</h3>
         <ul>
           <li><strong>10.3</strong> EZ uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1–5 ×4 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.</li>
           <li><strong>10.2</strong> SSD Lab → Latency and LBA. Whole-device testing is read only.</li>
@@ -11865,7 +11954,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v10.3 cannot move on live C:\\</h3>
+        <h3>What even v10.4 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -12220,9 +12309,9 @@ function toggleTheme() {
 }
 
 function updateStartButton() {
-  updateEzSummary();
+  showGames();updateEzSummary();
   if (!state.applyMode) {
-    $("btnStart").textContent = t("btnStartDry");
+    $("btnStart").textContent = gameRoot?lx('▶ Herní Scan','▶ Game Scan')+' ('+gameRoots.length+')':t("btnStartDry");
   } else if (state.uiMode==="ez" ? ezQueueMatches($("targetInput").value.trim()) : state.useDryQueue && (state.dryQueue?.count || 0) > 0) {
     $("btnStart").textContent = t("btnStartQueue");
   } else {
@@ -12248,7 +12337,7 @@ function renderDryQueue(q) {
   const diskTag = q.persisted ? t("queueDiskTag") : "";
   const cntTxt = selCount !== count ? `${selCount}/${count}` : count.toLocaleString(numLoc());
   $("queueTitle").textContent = t("queueCardTitle", { cnt: cntTxt, gib });
-  $("queueSub").textContent = `${shortenPath(q.target || "", 26)}${stopTag}${diskTag}`;
+  $("queueSub").textContent = (q.game_root?lx('Hry','Games')+' ('+(q.game_roots?.length||1)+') · ':'')+`${shortenPath(q.target || "", 26)}${stopTag}${diskTag}`;
   $("chkUseDryQueue").checked = !!state.useDryQueue;
   card.classList.add("visible");
   card.classList.toggle("armed", state.applyMode && state.useDryQueue);
@@ -12530,7 +12619,7 @@ function updateProgressUI(prog, running, paused) {
 
 function applyPreset(thresh, minMb, method, incSys, full, target, verifySha) {
   if (state.running) return;
-  if (target) $("targetInput").value = target;
+  if (target) {restoreGames();$("targetInput").value = target;}
   manualProfile=true;
   $("thresholdInput").value = String(thresh);
   $("minSizeInput").value = String(minMb);
@@ -12555,7 +12644,7 @@ function setControlsDisabled(disabled) {
     "chkSystem", "chkFull", "chkVerifySha", "chkAvgOnly", "chkAutoTrim", "chkJitter", "chkThermal", "thermalMaxInput", "chkOneDrive", "chkIgnoreLog",
     "chkUseDryQueue", "btnClearQueue", "btnProbeThresh", "btnSaveProfile", "customProfSelect", "btnDelProfile",
     "queueSortSelect", "btnQAll", "btnQNone", "btnQInv", "btnQRem", "btnDelHistory",
-    "btnStart", "btnTrim"
+    "btnStart", "btnTrim", "gameEdit", "gameOff", "gameOnly"
   ];
   ids.forEach(id => { const el = $(id); if (el) el.disabled = disabled; });
   document.querySelectorAll("#queueBody input[type=checkbox]").forEach(cb => { cb.disabled = disabled; });
@@ -12758,8 +12847,9 @@ function normDriveVal(v) {
 }
 
 function highlightActiveDrive() {
-  if(normDriveVal(gameRoot)!==normDriveVal($('targetInput').value))gameRoot='';
-  $('scope12').textContent=[gameRoot?(gameArchives?lx('Hra · jen archivy','Game · archives only'):lx('Hra · výluky','Game · exclusions')):'',xo.min_age?lx('Min. stáří ','Min. age ')+xo.min_age+' d':''].filter(Boolean).join(' · ');
+  if(normDriveVal(gameRoot)!==normDriveVal($('targetInput').value))restoreGames();
+  updateStartButton();
+  $('scope12').textContent=xo.min_age?lx('Min. stáří ','Min. age ')+xo.min_age+' d':'';
   scheduleEzVolume();
   const activeVal = normDriveVal($("targetInput").value);
   document.querySelectorAll(".drive-card").forEach(card => {
@@ -12770,7 +12860,7 @@ function highlightActiveDrive() {
 
 function selectDrive(drive) {
   if (state.running) return;
-  $("targetInput").value = drive;
+  restoreGames();$("targetInput").value = drive;
   manualProfile=false;autoProfile(true);
   highlightActiveDrive();
   scheduleSaveConfig();
@@ -12839,7 +12929,7 @@ async function refreshDrives() {
 async function browseFolder() {
   const chosen = await window.pywebview.api.browse_folder($("targetInput").value);
   if (chosen) {
-    $("targetInput").value = chosen;manualProfile=false;autoProfile(true);
+    restoreGames();$("targetInput").value = chosen;manualProfile=false;autoProfile(true);
     highlightActiveDrive();
     scheduleSaveConfig();
   }
@@ -12867,7 +12957,7 @@ function scheduleSaveConfig() {
 
 function applySavedConfig(cfg) {
   if (!cfg || typeof cfg !== "object") return;
-  if (cfg.target) $("targetInput").value = cfg.target;
+  if(cfg.target){restoreGames(cfg);$("targetInput").value=cfg.target}
   if (cfg.method && ["replace", "hybrid", "move", "safe"].includes(cfg.method)) $("methodSelect").value = cfg.method;
   const preset = methodDefaults[$("methodSelect").value];
   cfg = {...preset,...cfg};
@@ -12968,7 +13058,7 @@ function collectConfig(forSave = false) {
   const base = {
     target: $("targetInput").value.trim(),
     apply: state.applyMode,
-    game_root:gameRoot,game_archives:gameArchives,
+    ...gameState(),
     queue_version: state.dryQueueVer,
     use_dry_queue: !!(state.applyMode && state.useDryQueue && (state.dryQueue?.count || 0) > 0),
     queue_order: $("queueSortSelect")?.value || "avg_asc",
@@ -13036,6 +13126,9 @@ async function onStartClick() {
     }
   }
   const cfg = collectConfig();
+  if(cfg.apply&&cfg.game_root&&!cfg.use_dry_queue){
+    showToast(lx('Pro herní výběr nejprve spusť Scan a použij frontu.','Run Game Scan first and use its queue.'),'err');return
+  }
   if (cfg.apply && xo.diagnostic) {showToast(lx('Jen diagnostika','Diagnostics only'),'err');return;} labPolicy(cfg);
   if (cfg.apply) {
     let modalTitle = t("applyTitle");
@@ -13141,6 +13234,10 @@ async function onStartClick() {
         (cfg.data_only4?'\n'+lx('Jen data v Users mimo AppData','Only data under Users outside AppData'):'')+'\n\n'+modalBody;
       break;
     }
+  }
+  if(cfg.use_dry_queue&&state.dryQueue?.game_root){
+    const q=state.dryQueue;
+    modalBody+='\n\n'+lx('Herní fronta','Game queue')+(q.game_archives?lx(' · jen archivy',' · archives only'):'')+'\n'+(q.game_roots||[q.game_root]).join('\n')
   }
   modalBody += await labEstimate(cfg);
     const ok = await openModal(modalTitle, modalBody, btnText, true);
@@ -13627,7 +13724,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "10.3 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "10.4 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -14004,7 +14101,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "10.3 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "10.4 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
@@ -14195,7 +14292,7 @@ async function resetDefaults() {
     const result=await window.pywebview.api.reset_defaults();
     if (!result.ok) throw Error(result.error);
     xo=result.options;
-    applyUiMode("advanced");
+    restoreGames();applyUiMode("advanced");
     setMode(false);
     $('customProfSelect').value='';
     applySavedConfig(result.config);
@@ -14361,7 +14458,7 @@ async function chooseReview(choice,version){
  const r=await window.pywebview.api.review_result(choice,version);
  $('review6').close();
  if(!r.queue)return showToast(r.error||'Busy','err');
- $('targetInput').value=r.queue.target;
+ restoreGames(r.queue);$('targetInput').value=r.queue.target;
  syncDryQueue(r.queue,r.version);
  state.useDryQueue=true;
  highlightActiveDrive();
@@ -14479,6 +14576,54 @@ async function loadHeatmapTab(){
 
 
 let gameRoot='',gameArchives=false,autoKey='',applied12='',manualProfile=false;
+let gameRoots=[],gameSaves=true,gameMods=true,gameCheck=true;
+function gameState(){
+ return {game_root:gameRoot,game_archives:gameArchives,game_roots:gameRoots.slice(),
+         game_saves:gameSaves,game_mods:gameMods,game_check:gameCheck}
+}
+function restoreGames(c={}){
+ gameRoot=c.game_root||'';
+ gameRoots=gameRoot?(Array.isArray(c.game_roots)?c.game_roots.slice():[gameRoot]):[];
+ gameArchives=!!gameRoot&&!!c.game_archives;
+ gameSaves=c.game_saves!==false;gameMods=c.game_mods!==false;gameCheck=c.game_check!==false
+}
+function showGames(){
+ const on=!!gameRoot;
+ $('gameEdit').textContent=on?lx('Hry','Games')+' ('+gameRoots.length+')…':lx('Herní režim…','Game mode…');
+ $('gameOnlyLabel').textContent=lx('Jen archivy','Archives only');
+ $('gameOnly').checked=on&&gameArchives;
+ $('gameOff').style.display=on?'':'none';
+ $('gameOff').title=lx('Ukončit herní režim','Exit game mode');
+ $('gameInfo').textContent=on?lx('Herní výběr · ','Game selection · ')+gameRoots.slice(0,2).map(p=>p.split('\\').filter(Boolean).pop()).join(', ')+(gameRoots.length>2?' +'+(gameRoots.length-2):''):'';
+ $('gameInfo').title=gameRoots.join('\n');
+ $('targetInput').readOnly=gameRoots.length>1;
+ $('targetInput').title=gameRoots.length>1?lx('Společná cesta. Scan projde pouze vybrané složky.','Common path. Only selected folders are scanned.'):''
+}
+function openGames(){
+ if(state.running)return;
+ if(!$('lab20').open)$('lab20').showModal();
+ xrender(11)
+}
+function clearGames(){
+ if(state.running)return;
+ if(gameRoots.length>1)$('targetInput').value=gameRoots[0];
+ restoreGames();highlightActiveDrive();setMode(false);scheduleSaveConfig()
+}
+function toggleArchives(on){
+ if(state.running)return;
+ const target=$('targetInput').value.trim();
+ if(!gameRoot){
+  if(!on||!target){showGames();return}
+  gameRoot=normDriveVal(target).length===3?normDriveVal(target):target;
+  $('targetInput').value=gameRoot;gameRoots=[gameRoot]
+ }
+ if(!on&&gameRoots.some(p=>normDriveVal(p).length===3)){
+  showGames();showToast(lx('Pro celý disk ponech filtr, nebo ukonči herní režim pomocí ×.','Keep the drive filter or exit game mode with ×.'),'err');return
+ }
+ gameArchives=on;
+ highlightActiveDrive();setMode(false);scheduleSaveConfig()
+}
+
 function matchProfile(d){
  if(!d)return null;
  if(['SATA','ATA'].includes(d.bus_type))return ['preSata',250,4];
@@ -14596,19 +14741,72 @@ function budget12(b){
  $('preview12').onclick=()=>plan().catch(xnote);
  $('order12').onchange=$('limit12').oninput=()=>{$('proposal12').textContent=''}
 }
-async function games12(b,gen,extra=''){
- const games=await api12().library_view(extra);
+async function games12(b,gen){
+ const games=await api12().library_view();
  if(gen!==xgen)return;
- b.innerHTML='<div class="xline"><button class="btn" id="add12">'+lx('Přidat složku','Add folder')+'</button><label><input id="packs12" type="checkbox" checked> '+lx('Jen herní archivy','Game archives only')+'</label></div>'+
- '<p>'+lx('Kliknutím nastavíš cíl Scanu. Předem ukonči klienty, aktualizace a hry. Obnova používá frontu a výluky. Ověř cesty, zejména u modů.','Click to select a Scan target. Close games, updates and launchers first. Refresh requires the queue and exclusions. Check paths, especially for mods.')+'</p>'+
- xtable([lx('Hra','Game'),lx('Zdroj','Source'),lx('Změřeno GiB','Measured GiB'),'AVG',lx('Pomalé GiB','Slow GiB'),lx('Obnova','Refreshed')],games.map((g,i)=>['<button class="xlink" data-game="'+i+'">'+xe(g.name)+'</button><br>'+xe(g.path),xe(g.source),gib12(g.size),xn(g.avg),gib12(g.slow),xd(g.last)]));
- $('add12').onclick=async()=>{const p=await api12().browse_folder($('targetInput').value);if(p&&gen===xgen)games12(b,++xgen,p).catch(xnote)};
- b.querySelectorAll('[data-game]').forEach(el=>el.onclick=()=>{
-  if(state.running)return;
-  gameRoot=games[+el.dataset.game].path;gameArchives=$('packs12').checked;
-  $('lab20').close();setMode(false);$('targetInput').value=gameRoot;manualProfile=false;autoProfile(true);highlightActiveDrive();scheduleSaveConfig();
-  showToast(lx('Herní Scan · ','Game Scan · ')+gameRoot,'ok')
- })
+ const selected=new Map(gameRoots.map(p=>[normDriveVal(p),p]));
+ const options=[
+  ['packs12',!gameRoot||gameArchives,lx('Jen herní archivy','Game archives only')],
+  ['gameSaves',gameSaves,lx('Vynechat uložené pozice a konfigurace','Skip saves and settings')],
+  ['gameMods',gameMods,lx('Vynechat modifikace','Skip mods')],
+  ['gameCheck',gameCheck,lx('Kontrolovat hry a klienty i před Scanem','Check games and launchers before Scan too')]
+ ];
+ b.innerHTML='<h3>'+lx('Herní režim','Game mode')+'</h3><p>'+lx(
+ 'Vyber hry nebo přidej vlastní složky na jednom svazku. Vnořené složky se načtou jen jednou. Před obnovou je kontrola běžících her a klientů povinná. V4 vždy chrání uložené pozice, konfigurace a mody.',
+ 'Select games or add folders on one volume. Nested paths are scanned once. Running games and launchers are always checked before refresh. V4 always protects saves, settings and mods.')+'</p>'+
+ '<div class="xline">'+options.map(([id,on,name])=>'<label><input id="'+id+'" type="checkbox" '+(on?'checked':'')+'> '+name+'</label>').join('')+'</div>'+
+ '<p>'+lx('Filtr podle přípony zahrnuje i .dat a .bin. Před obnovou zkontroluj frontu. Pro celý disk musí být filtr aktivní.','The extension filter includes .dat and .bin. Review the queue before refreshing. Whole drives require the filter.')+'</p>'+
+ '<div class="xline"><button class="btn" id="add12">'+lx('Přidat složku','Add folder')+'</button><button class="btn" id="addTarget">'+lx('Přidat aktuální cíl','Add current target')+'</button><button class="btn" id="emptyGames">'+lx('Zrušit výběr','Clear selection')+'</button></div>'+
+ '<div id="pickedGames" style="margin:10px 0;max-height:150px;overflow:auto"></div>'+
+ '<h3>'+lx('Nalezené instalace','Detected installations')+'</h3>'+
+ xtable([lx('Hra','Game'),lx('Zdroj','Source'),lx('Změřeno GiB','Measured GiB'),'AVG',lx('Pomalé GiB','Slow GiB'),lx('Obnova','Refreshed')],games.map((g,i)=>['<label style="cursor:pointer"><input type="checkbox" data-game="'+i+'">'+xe(g.name)+'</label><br>'+xe(g.path),xe(g.source),gib12(g.size),xn(g.avg),gib12(g.slow),xd(g.last)]));
+
+ $('xstate').textContent=lx('Výběr potvrď a spusť z hlavního okna.','Apply the selection, then start from the main window.');
+ $('xfoot').innerHTML='<button class="btn primary" id="useGames"></button>';
+ const use=$('useGames');
+ function draw(){
+  const list=$('pickedGames');list.replaceChildren();
+  for(const [k,path] of selected){
+   const row=document.createElement('div'),remove=document.createElement('button');
+   row.style.overflowWrap='anywhere';remove.className='btn btn-sm';remove.textContent='×';remove.title=lx('Odebrat ','Remove ')+path;
+   remove.onclick=()=>{selected.delete(k);draw()};
+   row.append(remove,' '+path);list.append(row)
+  }
+  b.querySelectorAll('[data-game]').forEach(el=>{el.checked=selected.has(normDriveVal(games[+el.dataset.game].path))});
+  use.disabled=state.running||!selected.size;
+  use.textContent=lx('Použít výběr','Apply selection')+' ('+selected.size+')'
+ }
+ function add(path){
+  if(!path)return;
+  selected.set(normDriveVal(path),path);draw()
+ }
+ $('add12').onclick=async()=>{const p=await api12().browse_folder($('targetInput').value);if(p&&gen===xgen)add(p)};
+ $('addTarget').textContent+=' · '+$('targetInput').value.trim();
+ $('addTarget').style.cssText='max-width:100%;overflow:hidden;text-overflow:ellipsis';
+ $('addTarget').title=$('targetInput').value.trim();
+ $('addTarget').onclick=()=>add($('targetInput').value.trim());
+ $('emptyGames').onclick=()=>{selected.clear();draw()};
+ b.querySelectorAll('[data-game]').forEach(el=>el.onchange=()=>{
+  const path=games[+el.dataset.game].path;
+  if(el.checked)add(path);else{selected.delete(normDriveVal(path));draw()}
+ });
+ use.onclick=async()=>{
+  if(state.running||use.disabled)return;
+  const paths=[...selected.values()];
+  use.disabled=true;
+  try{
+   const r=await api12().game_selection(paths);
+   if(gen!==xgen||!$('lab20').open||state.running)return;
+   if(r.error)return xnote(r.error);
+   if(JSON.stringify(paths)!==JSON.stringify([...selected.values()]))return;
+   if(!$('packs12').checked&&r.game_roots.some(p=>normDriveVal(p).length===3))return xnote(lx('Pro celý disk zapni Jen herní archivy.','Enable the archive filter for an entire drive.'));
+   gameRoot=r.game_root;gameRoots=r.game_roots;gameArchives=$('packs12').checked;
+   gameSaves=$('gameSaves').checked;gameMods=$('gameMods').checked;gameCheck=$('gameCheck').checked;
+   $('lab20').close();$('targetInput').value=gameRoot;setMode(false);manualProfile=false;
+   autoProfile(true);highlightActiveDrive();scheduleSaveConfig()
+  }catch(e){xnote(String(e))}finally{draw()}
+ };
+ draw()
 }
 async function link12(b,gen){
  const d=await api12().link_view($('targetInput').value.trim());
@@ -14680,7 +14878,7 @@ async function sample12(b,gen){
    xtable([lx('Soubor','File'),lx('Dny','Days'),'Offset B',lx('První MB/s','First MB/s'),'MB/s'],d.rows.map(v=>[xe(v[0]),ages12[v[1]],v[2],v[3],v[4]]));
   if(r.running)setTimeout(()=>poll().catch(xnote),600)
  }
- $('qstart').onclick=async()=>{if(!target||!valid())return;if(target!==$('targetInput').value.trim())return xrender(13);const r=await api.quick_files(target,+$('qdepth').value,threshold,gameRoot,gameArchives);if(r.error)xnote(r.error);else poll().catch(xnote)};
+ $('qstart').onclick=async()=>{if(!target||!valid())return;if(target!==$('targetInput').value.trim())return xrender(13);const r=await api.quick_files(target,+$('qdepth').value,threshold,gameRoot,gameArchives,gameState());if(r.error)xnote(r.error);else poll().catch(xnote)};
  $('qpause').onclick=()=>api.toggle_pause('sample');$('qstop').onclick=()=>api.stop_job('sample');
  await poll()
 }
@@ -14789,11 +14987,11 @@ async function xrecover(id,a){
  $('xfoot').innerHTML=xbtn(lx('Potvrdit','Confirm')+' '+a+' #'+id,"xrecover("+id+",'"+a+"',true)")+xbtn(lx('Zrušit','Cancel'),'xrender(3)');return}
  $('xfoot').innerHTML='';
  try{const r=await window.pywebview.api.lab_recover(id,restore?'restore':a,a);
- if(r.target){$('lab20').close();setMode(false);$('targetInput').value=r.target;return}
+ if(r.target){$('lab20').close();setMode(false);restoreGames();$('targetInput').value=r.target;highlightActiveDrive();return}
  if(a==='dismiss'||(a==='verify_v2'&&r.ok))await xrender(3);
  xnote(r.error||r.out||(r.copies?JSON.stringify(r.copies,null,2):'OK'))}catch(e){xnote(e)}
 }
-function help12(){return '<div style="white-space:pre-wrap">'+xe(lx("SSD Gentle Refresh 10.3 \u2013 pr\u016fvodce\n\nEZ pou\u017e\u00edv\u00e1 aktu\u00e1ln\u00ed generaci a \u0161\u00ed\u0159ku PCIe i pro syst\u00e9mov\u00fd svazek s V4. Scan i Quick Scan rozpoznaj\u00ed disk podle slo\u017eky. Gen1\u20135 \u00d74 maj\u00ed z\u00e1klad 400, 800, 1500, 2500 a 3500 MB/s. U\u017e\u0161\u00ed linky mohou pr\u00e1h sn\u00ed\u017eit. SATA, ATA a USB maj\u00ed 250 MB/s. Bez generace se pou\u017eije 1500 MB/s, bez \u0161\u00ed\u0159ky z\u00e1klad generace. N\u00e1hradn\u00ed pr\u00e1h ov\u011b\u0159 v Pro.\n\nNejd\u0159\u00edv vyber za\u0159\u00edzen\u00ed. Na d\u016fle\u017eit\u00fdch datech m\u011bj aktu\u00e1ln\u00ed z\u00e1lohu. Pokud se objev\u00ed chyby \u010dten\u00ed nebo varov\u00e1n\u00ed SMART, ukon\u010di z\u00e1t\u011b\u017e a dej p\u0159ednost z\u00e1chran\u011b dat. Quick Scan ani \u017e\u00e1dn\u00e1 mapa nepotvrzuj\u00ed bezvadnost cel\u00e9ho SSD.\n\nAutomatick\u00fd profil\nV Pro re\u017eimu klikni na kartu disku. Zna\u010dka \u2713 ukazuje shodu prahu a minima s p\u0159edvolbou. Gen5 pou\u017e\u00edv\u00e1 3 500 MB/s, Gen4 2 500, Gen3 1 500, v\u017edy s minimem 8 MiB. SATA/ATA m\u00e1 250 MB/s a 4 MiB. P\u0159ednost m\u00e1 aktu\u00e1ln\u00ed generace NVMe. Pokud ji syst\u00e9m nehl\u00e1s\u00ed, pou\u017eije se maxim\u00e1ln\u00ed. U nezn\u00e1m\u00e9 generace nebo USB se p\u0159edvolba nenastav\u00ed. Zkontroluj hodnoty ru\u010dn\u011b. Velikost linky \u00d72 \u010di \u00d74 automatika nem\u011bn\u00ed.\nVolba disku nem\u011bn\u00ed metodu V1\u2013V4 ani jej\u00ed ochrany. Ru\u010dn\u00ed hodnoty plat\u00ed do nov\u00e9ho v\u00fdb\u011bru za\u0159\u00edzen\u00ed. Pokud je chce\u0161 zachovat i po restartu, vypni Profil podle generace v Nastaven\u00ed a ulo\u017e. Kliknut\u00ed na samotn\u00fd rychl\u00fd profil st\u00e1le nastavuje i metodu. EZ m\u00e1 samostatn\u00e1 pravidla v\u010detn\u011b V4 pro syst\u00e9m.\n\n1. St\u00e1\u0159\u00ed a soubory\nZapni Historii a mapu, ulo\u017e a spus\u0165 b\u011b\u017en\u00fd Scan. V SSD Lab vyber St\u00e1\u0159\u00ed a soubory a po\u017eadovan\u00fd b\u011bh. Klikni na v\u011bkovou skupinu nebo hledej \u010d\u00e1st cesty. Barva odpov\u00edd\u00e1 pod\u00edlu bajt\u016f v souborech pod prahem AVG. \u0160ed\u00e1 znamen\u00e1 bez m\u011b\u0159en\u00ed. Souhrn pou\u017e\u00edv\u00e1 \u0161est v\u011bkov\u00fdch t\u0159\u00edd a zvl\u00e1\u0161tn\u00ed skupinu pro nezn\u00e1m\u00e9 st\u00e1\u0159\u00ed. AVG vych\u00e1z\u00ed z celkov\u00e9ho objemu a doby \u010dten\u00ed, P5 je pr\u016fm\u011br souborov\u00fdch P5.\nSt\u00e1\u0159\u00ed po\u010d\u00edt\u00e1me od posledn\u00ed zm\u011bny souboru, skute\u010dn\u00fd okam\u017eik z\u00e1pisu do NAND nezn\u00e1me. Posledn\u00ed zn\u00e1m\u00e1 obnova vych\u00e1z\u00ed z historie stejn\u00e9 cesty, velikosti a \u010dasu zm\u011bny. V Nastaven\u00ed m\u016f\u017ee\u0161 zadat minim\u00e1ln\u00ed st\u00e1\u0159\u00ed ve dnech. Nula filtr vyp\u00edn\u00e1. Po zm\u011bn\u011b ulo\u017e a zopakuj Scan. Aktivn\u00ed filtr vy\u017eaduje obnovu z odpov\u00eddaj\u00edc\u00ed fronty. Pouh\u00e9 st\u00e1\u0159\u00ed nevyvol\u00e1 z\u00e1pis.\n\n2. Quick Scan\nV EZ nebo SSD Lab otev\u0159i Quick Scan a vyber 0,25 %, 2 % nebo 10 %. Aplikace projde seznam zp\u016fsobil\u00fdch soubor\u016f od 4 MiB a odebere vzorek z ka\u017ed\u00e9 skupiny st\u00e1\u0159\u00ed a velikosti. Zaokrouhluje nahoru, nejv\u00fd\u0161e 512 soubor\u016f na skupinu. V ka\u017ed\u00e9m p\u0159e\u010dte jeden 4MiB blok. Pokud je pomal\u00fd, zm\u011b\u0159\u00ed jej je\u0161t\u011b dvakr\u00e1t a pou\u017eije medi\u00e1n. Uvid\u00ed\u0161 a\u017e 100 nejpomalej\u0161\u00edch vzork\u016f. Procento zde ozna\u010duje pod\u00edl soubor\u016f ve skupin\u011b. Zobrazen\u00fd objem zahrnuje opakov\u00e1n\u00ed. Quick Scan nevytv\u00e1\u0159\u00ed ani nem\u011bn\u00ed frontu. Pro obnovu spus\u0165 b\u011b\u017en\u00fd Scan.\nPro kontrolu cel\u00e9ho za\u0159\u00edzen\u00ed vyber ko\u0159en jednotky a otev\u0159i Latence a LBA \u2192 Cel\u00fd disk. Vy\u017eaduje spr\u00e1vce. Zvol 0,25 %, 2 %, 10 % nebo Full. Tady jde o pod\u00edl adresn\u00edho prostoru cel\u00e9ho za\u0159\u00edzen\u00ed v\u010detn\u011b ostatn\u00edch odd\u00edl\u016f. Vzorky jsou rovnom\u011brn\u011b rozlo\u017een\u00e9 a zaokrouhlen\u00e9 na sektory. Zkontroluj \u010d\u00edslo disku a kapacitu. Kalibra\u010dn\u00ed a opakovan\u00e1 \u010dten\u00ed se do pokryt\u00ed nepo\u010d\u00edtaj\u00ed. Test neprov\u00e1d\u00ed p\u0159\u00edm\u00fd z\u00e1pis do sektor\u016f.\n\n3. Pokryt\u00ed a pokra\u010dov\u00e1n\u00ed\nV Pokryt\u00ed vyber pr\u016fchod a klikni na jednu z 512 oblast\u00ed. Procento vych\u00e1z\u00ed z po\u010dtu skute\u010dn\u011b zm\u011b\u0159en\u00fdch bajt\u016f. Modr\u00e1 ozna\u010duje \u010d\u00e1ste\u010dn\u00e9 pokryt\u00ed, zelen\u00e1 cel\u00e9, oran\u017eov\u00e1 p\u0159ekro\u010den\u00ed limitu, \u010derven\u00e1 opakovan\u00e9 p\u0159ekro\u010den\u00ed v historii. Barva zachycuje i velikost m\u011b\u0159ic\u00edho bloku a zvolen\u00fd \u010dasov\u00fd limit. Porovn\u00e1vej podobn\u00e9 podm\u00ednky. Kliknut\u00ed uk\u00e1\u017ee rozsah LBA, maximum, datum a po\u010det n\u00e1v\u0161t\u011bv. Mapa je logick\u00e1, polohu v NAND neur\u010duje.\nUkl\u00e1d\u00e1 se posledn\u00edch 30 pr\u016fchod\u016f pro shodn\u00e9 za\u0159\u00edzen\u00ed a rozlo\u017een\u00ed v m\u00edstn\u00ed datab\u00e1zi, i p\u0159i vypnut\u00e9 historii soubor\u016f. P\u0159i \u0159\u00e1dn\u00e9m zastaven\u00ed Full vyber p\u0159eru\u0161en\u00fd z\u00e1znam a Pokra\u010dovat. Po p\u00e1du m\u016f\u017ee b\u00fdt pot\u0159eba zopakovat posledn\u00edch p\u0159ibli\u017en\u011b 10 sekund. P\u0159i chyb\u011b \u010dten\u00ed, zm\u011bn\u011b identity nebo nedostupn\u00e9m identifik\u00e1toru rozlo\u017een\u00ed se pokra\u010dov\u00e1n\u00ed nenab\u00edz\u00ed. Po p\u0159esunu soubor\u016f obnov jejich mapu nov\u00fdm Scanem.\n\n4. P\u0159\u00ed\u010diny zpomalen\u00ed\nV \u010d\u00e1sti St\u00e1\u0159\u00ed a soubory sleduj upozorn\u011bn\u00ed na chyby, teplotu od 65 \u00b0C, soub\u011b\u017enou z\u00e1t\u011b\u017e a zm\u011bny p\u0159i opakov\u00e1n\u00ed. Srovn\u00e1n\u00ed mlad\u00fdch a star\u0161\u00edch t\u0159\u00edd vy\u017eaduje aspo\u0148 t\u0159i soubory v pou\u017eit\u00e9 t\u0159\u00edd\u011b. Zobraz\u00ed se, pokud star\u0161\u00ed t\u0159\u00eddy dosahuj\u00ed m\u00e9n\u011b ne\u017e 65 % rychlosti mlad\u00fdch. Jde o indicie. Pokud v\u0161e zpomalilo, zkontroluj P\u0159ipojen\u00ed. P\u0159i \u0161pi\u010dk\u00e1ch zopakuj Scan po vychladnut\u00ed a v klidu.\n\n5. Rozpo\u010det\nPo Scanu si ve front\u011b vyber kandid\u00e1ty a otev\u0159i Rozpo\u010det. Zadej GiB. \u0158adit lze podle sekund na GiB, nejv\u011bt\u0161\u00ed \u010dasov\u00e9 \u00faspory nebo nejmen\u0161\u00edho z\u00e1pisu. Odhad p\u0159edpokl\u00e1d\u00e1, \u017ee se rychlost dostane na pr\u00e1h dan\u00e9ho souboru. Vynech\u00e1 zanepr\u00e1zdn\u011bn\u00e9 polo\u017eky, mal\u00fd historick\u00fd p\u0159\u00ednos a polo\u017eky bez kladn\u00e9ho odhadu. U selektivn\u00edho re\u017eimu vych\u00e1z\u00ed cena z d\u00e9lek potvrzen\u00fdch rozsah\u016f. Zobrazuje se prvn\u00edch 200 n\u00e1vrh\u016f, celkov\u00fd po\u010det a sou\u010det zahrnuje v\u0161echny.\nPonechat za\u0161krtnut\u00fd jen tento v\u00fdb\u011br uprav\u00ed aktu\u00e1ln\u00ed frontu. Samotn\u00e9 pl\u00e1nov\u00e1n\u00ed obnovu nespust\u00ed. V\u00fdb\u011br je postupn\u00fd od nejlep\u0161\u00ed polo\u017eky, nemus\u00ed b\u00fdt matematicky optim\u00e1ln\u00ed. Samostatn\u00fd limit TBW p\u0159i z\u00e1pisu plat\u00ed d\u00e1l. Odhad z\u00e1pis\u016f programu se m\u016f\u017ee li\u0161it od intern\u00edch z\u00e1pis\u016f NAND.\n\n6. Dlouhodob\u00e9 v\u00fdsledky\nV Pl\u00e1nov\u00e1n\u00ed zapni kontroly po 30, 90 a 180 dnech. Nez\u00e1visle lze zapnout 24 hodin, 7 dn\u00ed a ov\u011b\u0159en\u00ed po restartu. Term\u00edny se p\u0159idaj\u00ed budouc\u00edm obnov\u00e1m s ov\u011b\u0159en\u00fdm SHA-256. Aplikace mus\u00ed b\u011b\u017eet a disk mus\u00ed b\u00fdt p\u0159ipojen. Zpo\u017ed\u011bn\u00fd v\u00fdsledek m\u00e1 skute\u010dn\u00e9 datum m\u011b\u0159en\u00ed. Zm\u011bn\u011bn\u00fd nebo nedostupn\u00fd soubor se nepo\u010d\u00edt\u00e1 jako \u00fasp\u011b\u0161n\u011b ov\u011b\u0159en\u00fd. V\u00fdsledky V1\u2013V4 zobraz\u00ed medi\u00e1ny i konkr\u00e9tn\u00ed z\u00e1znamy. T\u0159i te\u010dky znamenaj\u00ed \u010dek\u00e1n\u00ed a v\u00fdstraha ne\u00fasp\u011b\u0161nou kontrolu.\n\n7. Hry\nZav\u0159i hru, klienta a aktualizace. V Hr\u00e1ch vyber instalaci nebo p\u0159idej slo\u017eku pro tuto relaci. Hledaj\u00ed se obvykl\u00e9 cesty Steam, Epic, GOG, Ubisoft, EA a Battle.net, m\u00edstn\u00ed z\u00e1znamy registru a manifesty podle dostupnosti. Detekce nemus\u00ed naj\u00edt v\u0161echny instalace. Kliknut\u00edm na hru nastav\u00ed\u0161 c\u00edl Scanu. V\u00fdchoz\u00ed volba omezuje soubory na zn\u00e1m\u00e9 p\u0159\u00edpony hern\u00edch archiv\u016f. Zm\u011bnou c\u00edle hern\u00ed re\u017eim opust\u00ed\u0161.\nFiltry vynech\u00e1vaj\u00ed zn\u00e1m\u00e9 slo\u017eky sav\u016f, konfigurac\u00ed a mod\u016f. Nestandardn\u00ed um\u00edst\u011bn\u00ed ru\u010dn\u011b vy\u0159a\u010f z fronty. P\u0159i zji\u0161t\u011bn\u00ed b\u011b\u017e\u00edc\u00ed hry, zn\u00e1m\u00e9ho klienta nebo zn\u00e1mek aktualizace m\u016f\u017ee b\u00fdt operace zablokov\u00e1na. Kontrola proces\u016f pokr\u00fdv\u00e1 jen dostupn\u00e9 \u00fadaje. P\u0159ed obnovou zkontroluj cesty. P\u0159ehled objemu zahrnuje zm\u011b\u0159en\u00e9 soubory hry, nikoli odhad cel\u00e9 instalace.\n\n8. Detail souboru\nVe St\u00e1\u0159\u00ed a soubory klikni na soubor. Pruh ukazuje maxima latence podle pozice. Tabulka obsahuje a\u017e 32 nejpomalej\u0161\u00edch blok\u016f s offsetem, rychlost\u00ed, latenc\u00ed a p\u0159\u00edpadn\u011b LBA za\u010d\u00e1tku bloku. P99 se uk\u00e1\u017ee od 100 \u010dten\u00ed. P\u0159i zapnut\u00e9m opakov\u00e1n\u00ed mohou b\u00fdt dostupn\u00e9 hodnoty jednotliv\u00fdch pokus\u016f. Klikni na offset pro t\u0159i nov\u00e1 \u010dten\u00ed. Vy\u017eaduje nezm\u011bn\u011bnou identitu souboru a svazku. Opakov\u00e1n\u00ed neupravuje frontu.\n\n9. P\u0159ipojen\u00ed\nPorovnej sou\u010dasnou a maxim\u00e1ln\u00ed generaci PCIe a \u0161\u00ed\u0159ku linky. Hodnoty poch\u00e1zej\u00ed z \u00fadaj\u016f Windows. Uvid\u00ed\u0161 dostupn\u00fd model, revizi firmwaru, typ sb\u011brnice, sektor, cluster, podporu TRIM a v\u00fdstup BitLockeru. Most USB a ovlada\u010de mohou n\u011bkter\u00e9 \u00fadaje skr\u00fdt. Nezn\u00e1m\u00e1 hodnota neznamen\u00e1 chybu. Stav TRIM nepotvrzuje proveden\u00ed posledn\u00edho p\u0159\u00edkazu.\n\n10. V\u00fdsledky V1\u2013V4 a \u010das\nVyber svazek a otev\u0159i V\u00fdsledky V1\u2013V4. Porovn\u00e1n\u00ed vyu\u017e\u00edv\u00e1 \u00fasp\u011b\u0161n\u00e9 skute\u010dn\u00e9 obnovy od 10.2 s ov\u011b\u0159en\u00edm SHA a m\u011b\u0159en\u00edm p\u0159ed i po. Pro f\u00e9rov\u011bj\u0161\u00ed srovn\u00e1n\u00ed pou\u017eij r\u016fzn\u00e9 podobn\u00e9 soubory p\u0159i stejn\u00e9 z\u00e1t\u011b\u017ei. Experiment\u00e1ln\u00ed tabulka bere posledn\u00ed obnovu ka\u017ed\u00e9 cesty, stejn\u00fd blok, t\u0159\u00eddu velikosti a p\u00e1smo p\u016fvodn\u00ed rychlosti po 250 MB/s. V r\u00e1mci skupiny vezme shodn\u00fd po\u010det z\u00e1znam\u016f pro dostupn\u00e9 metody. Nep\u0159episuje soubory pro \u00fa\u010dely benchmarku. V4 m\u00e1 st\u00e1le vlastn\u00ed povinn\u00e9 kontroly.\n\u010cas v sekund\u00e1ch odhadujeme jako sou\u010det velikost\u00ed v desetinn\u00fdch MB d\u011blen\u00fdch p\u0159\u00edslu\u0161nou rychlost\u00ed MB/s. Rozd\u00edl p\u0159ed a po odpov\u00edd\u00e1 jednomu sekven\u010dn\u00edmu \u010dten\u00ed. Z\u00e1porn\u00e1 \u00faspora znamen\u00e1 zpomalen\u00ed. V\u00fdsledek mohou ovlivnit cache a rozd\u00edly v datech. Re\u00e1ln\u00fd \u010das na\u010d\u00edt\u00e1n\u00ed hry z\u00e1vis\u00ed tak\u00e9 na CPU a dekompresi.\n","SSD Gentle Refresh 10.3 \u2013 user guide\n\nEZ uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1\u20135 \u00d74 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.\n\nBack up important data first. Stop testing a drive with read errors or critical SMART warnings and prioritize data recovery. Neither a sample nor a completed scan proves that an SSD is healthy.\n\nAutomatic profile\nSelect a drive card in Pro. The check mark shows a matching speed threshold and minimum file size. Gen5 uses 3500 MB/s, Gen4 2500, Gen3 1500, each with 8 MiB minimum. SATA/ATA uses 250 MB/s and 4 MiB. Current NVMe generation takes precedence over the maximum. Unknown generations and USB leave settings unchanged. Check the threshold manually for a narrower link or USB bridge.\nDrive selection preserves the method and safeguards. Manual edits stay until another drive selection. Disable Profile by generation in Settings and save to keep manual settings across restarts. Clicking an actual preset still changes the method. EZ uses its own defaults, including V4 for Windows.\n\n1. Age and files\nEnable History and map, save and run a regular Scan. Open Age and files in SSD Lab, choose a run and click a bucket or search by path. Colour represents the share of bytes in files below their AVG threshold. Grey means unmeasured. AVG divides total bytes by estimated read time. P5 is the average file P5.\nAge uses modification time. It cannot date physical NAND writes. Last known refresh matches path, size and timestamp. Set a minimum age in days under Settings, save and rescan. Zero disables the filter. With filtering enabled, Refresh requires a matching queue. Age alone never triggers writes.\n\n2. Quick Scan\nOpen Quick Scan in EZ or SSD Lab. Choose 0.25%, 2% or 10%. The sampler enumerates eligible files of 4 MiB or more. It samples each age and size class, rounding up to at most 512 files per class. It reads a 4 MiB block per sampled file and repeats slow reads twice, using the median. Up to 100 slowest samples are displayed. Percentages refer to file counts. Byte totals include rereads. A regular Scan is required to build a refresh queue.\nFor device sampling, choose a drive root and open Latency and LBA \u2192 Whole disk as administrator. Select 0.25%, 2%, 10% or Full. Confirm the disk number and size. The percentage now applies to the whole device, including other partitions. Samples are evenly distributed and sector aligned. Calibration and retries do not increase coverage. This test never writes raw sectors.\n\n3. Coverage and resume\nChoose a pass under Coverage. Each of the 512 cells tracks measured bytes. Blue indicates partial coverage, green complete, orange a latency over the limit and red repeated exceedances in the retained history. Click a cell for LBAs, peak latency, last time and visit count. Compare like block sizes and time limits. LBAs do not show physical NAND placement.\nThe local database retains 30 passes per device and layout, independently of file history. After stopping a Full read, select that pass and Resume. A crash may require rereading about ten seconds of work. Resume requires matching device and layout information and is unavailable for read errors. Rescan files after moves to rebuild file mappings.\n\n4. Interpreting slowdowns\nAge and files flags I/O or health problems, temperatures of at least 65 \u00b0C, concurrent load, transient and persistent slow reads. For age comparisons we require three files per included bucket. The age hint appears when older buckets achieve less than 65% of the speed of younger ones. These are clues. Recheck under low load after cooling. If everything is slower, check Connection.\n\n5. Budget\nSelect files in the queue, open Budget and set GiB. Rank by seconds saved per GiB, largest time saving or smallest write. Savings assume reaching each file's AVG threshold. Busy files, repeated low gains and non-positive estimates are omitted. Selective mode uses confirmed ranges to estimate cost. Only the first 200 suggestions are displayed. Totals and selection include all proposals.\nKeep only these files selected changes the queue without starting Refresh. The greedy plan is approximate. The separate write cap still applies. Logical write volume differs from physical NAND activity.\n\n6. Long-term results\nEnable checks after 30, 90 and 180 days in Schedule. Checks after 24 hours, seven days and reboot remain separate. Only future SHA-verified refreshes are scheduled. The app must be running with the drive connected. Results use actual measurement dates. Changed or unavailable files do not count as successful checks. Results V1\u2013V4 lists medians and individual records. Dots indicate pending work and a warning indicates a failed check.\n\n7. Games\nExit games, clients and updates. In Games choose an installation or add a folder for the session. Detection checks common locations for Steam, Epic, GOG, Ubisoft, EA and Battle.net, local manifests and registry entries where available. Nonstandard locations may require manual selection.\nClick a game to set the Scan target. The default limits files to known game archive extensions. Changing the target leaves game mode. Known save, mod and configuration folders are excluded. Review custom paths manually. Detected processes, launchers or update activity can block refresh. These checks are best effort. Use a fresh game Scan and review paths before confirming. Totals cover measured files only.\n\n8. File explorer\nClick a file under Age and files. The strip shows peak latency by position. Up to 32 slowest blocks include offset, throughput, latency, starting LBA when available and captured retry speeds. P99 requires 100 reads. Click an offset for three new reads. File and volume identity must still match. This does not change the queue.\n\n9. Connection\nCompare active and maximum PCIe generation and width. Windows may expose model, firmware revision, bus, sector and cluster sizes, device TRIM support and BitLocker status. Drivers and USB bridges can hide information. Missing values are inconclusive. Device support does not prove a specific TRIM ran.\n\n10. Comparing methods and estimating time\nSelect a volume and open Results V1\u2013V4. The comparison uses successful SHA-verified refreshes from 10.2 onward with measured before and after speeds. Compare different similar files under similar load. Experimental groups take the latest refresh per path, using the same read block size, file size class and 250 MB/s starting speed band. Equal sample counts are used across represented methods in a group. No benchmark writes are performed. V4 still requires its protected workflow.\nThe estimated time is the sum of each file's decimal MB divided by its measured MB/s. Savings compare one sequential read before and after. Negative values mean slower reads. Caching, CPU and decompression can affect actual game loading times.\n"))+'</div>'}
+function help12(){return '<div style="white-space:pre-wrap">'+xe(lx("SSD Gentle Refresh 10.4 \u2013 pr\u016fvodce\n\nHern\u00ed re\u017eim: Hry \u2192 P\u0159idat slo\u017eku nebo za\u0161krtni instalace na stejn\u00e9m svazku \u2192 Pou\u017e\u00edt v\u00fdb\u011br. Hern\u00ed Scan spus\u0165 v hlavn\u00edm okn\u011b. Po zm\u011bn\u011b filtr\u016f zopakuj Scan. Obnova pou\u017e\u00edv\u00e1 pouze odpov\u00eddaj\u00edc\u00ed frontu. \u00d7 ukon\u010d\u00ed re\u017eim.\n\nEZ pou\u017e\u00edv\u00e1 aktu\u00e1ln\u00ed generaci a \u0161\u00ed\u0159ku PCIe i pro syst\u00e9mov\u00fd svazek s V4. Scan i Quick Scan rozpoznaj\u00ed disk podle slo\u017eky. Gen1\u20135 \u00d74 maj\u00ed z\u00e1klad 400, 800, 1500, 2500 a 3500 MB/s. U\u017e\u0161\u00ed linky mohou pr\u00e1h sn\u00ed\u017eit. SATA, ATA a USB maj\u00ed 250 MB/s. Bez generace se pou\u017eije 1500 MB/s, bez \u0161\u00ed\u0159ky z\u00e1klad generace. N\u00e1hradn\u00ed pr\u00e1h ov\u011b\u0159 v Pro.\n\nNejd\u0159\u00edv vyber za\u0159\u00edzen\u00ed. Na d\u016fle\u017eit\u00fdch datech m\u011bj aktu\u00e1ln\u00ed z\u00e1lohu. Pokud se objev\u00ed chyby \u010dten\u00ed nebo varov\u00e1n\u00ed SMART, ukon\u010di z\u00e1t\u011b\u017e a dej p\u0159ednost z\u00e1chran\u011b dat. Quick Scan ani \u017e\u00e1dn\u00e1 mapa nepotvrzuj\u00ed bezvadnost cel\u00e9ho SSD.\n\nAutomatick\u00fd profil\nV Pro re\u017eimu klikni na kartu disku. Zna\u010dka \u2713 ukazuje shodu prahu a minima s p\u0159edvolbou. Gen5 pou\u017e\u00edv\u00e1 3 500 MB/s, Gen4 2 500, Gen3 1 500, v\u017edy s minimem 8 MiB. SATA/ATA m\u00e1 250 MB/s a 4 MiB. P\u0159ednost m\u00e1 aktu\u00e1ln\u00ed generace NVMe. Pokud ji syst\u00e9m nehl\u00e1s\u00ed, pou\u017eije se maxim\u00e1ln\u00ed. U nezn\u00e1m\u00e9 generace nebo USB se p\u0159edvolba nenastav\u00ed. Zkontroluj hodnoty ru\u010dn\u011b. Velikost linky \u00d72 \u010di \u00d74 automatika nem\u011bn\u00ed.\nVolba disku nem\u011bn\u00ed metodu V1\u2013V4 ani jej\u00ed ochrany. Ru\u010dn\u00ed hodnoty plat\u00ed do nov\u00e9ho v\u00fdb\u011bru za\u0159\u00edzen\u00ed. Pokud je chce\u0161 zachovat i po restartu, vypni Profil podle generace v Nastaven\u00ed a ulo\u017e. Kliknut\u00ed na samotn\u00fd rychl\u00fd profil st\u00e1le nastavuje i metodu. EZ m\u00e1 samostatn\u00e1 pravidla v\u010detn\u011b V4 pro syst\u00e9m.\n\n1. St\u00e1\u0159\u00ed a soubory\nZapni Historii a mapu, ulo\u017e a spus\u0165 b\u011b\u017en\u00fd Scan. V SSD Lab vyber St\u00e1\u0159\u00ed a soubory a po\u017eadovan\u00fd b\u011bh. Klikni na v\u011bkovou skupinu nebo hledej \u010d\u00e1st cesty. Barva odpov\u00edd\u00e1 pod\u00edlu bajt\u016f v souborech pod prahem AVG. \u0160ed\u00e1 znamen\u00e1 bez m\u011b\u0159en\u00ed. Souhrn pou\u017e\u00edv\u00e1 \u0161est v\u011bkov\u00fdch t\u0159\u00edd a zvl\u00e1\u0161tn\u00ed skupinu pro nezn\u00e1m\u00e9 st\u00e1\u0159\u00ed. AVG vych\u00e1z\u00ed z celkov\u00e9ho objemu a doby \u010dten\u00ed, P5 je pr\u016fm\u011br souborov\u00fdch P5.\nSt\u00e1\u0159\u00ed po\u010d\u00edt\u00e1me od posledn\u00ed zm\u011bny souboru, skute\u010dn\u00fd okam\u017eik z\u00e1pisu do NAND nezn\u00e1me. Posledn\u00ed zn\u00e1m\u00e1 obnova vych\u00e1z\u00ed z historie stejn\u00e9 cesty, velikosti a \u010dasu zm\u011bny. V Nastaven\u00ed m\u016f\u017ee\u0161 zadat minim\u00e1ln\u00ed st\u00e1\u0159\u00ed ve dnech. Nula filtr vyp\u00edn\u00e1. Po zm\u011bn\u011b ulo\u017e a zopakuj Scan. Aktivn\u00ed filtr vy\u017eaduje obnovu z odpov\u00eddaj\u00edc\u00ed fronty. Pouh\u00e9 st\u00e1\u0159\u00ed nevyvol\u00e1 z\u00e1pis.\n\n2. Quick Scan\nV EZ nebo SSD Lab otev\u0159i Quick Scan a vyber 0,25 %, 2 % nebo 10 %. Aplikace projde seznam zp\u016fsobil\u00fdch soubor\u016f od 4 MiB a odebere vzorek z ka\u017ed\u00e9 skupiny st\u00e1\u0159\u00ed a velikosti. Zaokrouhluje nahoru, nejv\u00fd\u0161e 512 soubor\u016f na skupinu. V ka\u017ed\u00e9m p\u0159e\u010dte jeden 4MiB blok. Pokud je pomal\u00fd, zm\u011b\u0159\u00ed jej je\u0161t\u011b dvakr\u00e1t a pou\u017eije medi\u00e1n. Uvid\u00ed\u0161 a\u017e 100 nejpomalej\u0161\u00edch vzork\u016f. Procento zde ozna\u010duje pod\u00edl soubor\u016f ve skupin\u011b. Zobrazen\u00fd objem zahrnuje opakov\u00e1n\u00ed. Quick Scan nevytv\u00e1\u0159\u00ed ani nem\u011bn\u00ed frontu. Pro obnovu spus\u0165 b\u011b\u017en\u00fd Scan.\nPro kontrolu cel\u00e9ho za\u0159\u00edzen\u00ed vyber ko\u0159en jednotky a otev\u0159i Latence a LBA \u2192 Cel\u00fd disk. Vy\u017eaduje spr\u00e1vce. Zvol 0,25 %, 2 %, 10 % nebo Full. Tady jde o pod\u00edl adresn\u00edho prostoru cel\u00e9ho za\u0159\u00edzen\u00ed v\u010detn\u011b ostatn\u00edch odd\u00edl\u016f. Vzorky jsou rovnom\u011brn\u011b rozlo\u017een\u00e9 a zaokrouhlen\u00e9 na sektory. Zkontroluj \u010d\u00edslo disku a kapacitu. Kalibra\u010dn\u00ed a opakovan\u00e1 \u010dten\u00ed se do pokryt\u00ed nepo\u010d\u00edtaj\u00ed. Test neprov\u00e1d\u00ed p\u0159\u00edm\u00fd z\u00e1pis do sektor\u016f.\n\n3. Pokryt\u00ed a pokra\u010dov\u00e1n\u00ed\nV Pokryt\u00ed vyber pr\u016fchod a klikni na jednu z 512 oblast\u00ed. Procento vych\u00e1z\u00ed z po\u010dtu skute\u010dn\u011b zm\u011b\u0159en\u00fdch bajt\u016f. Modr\u00e1 ozna\u010duje \u010d\u00e1ste\u010dn\u00e9 pokryt\u00ed, zelen\u00e1 cel\u00e9, oran\u017eov\u00e1 p\u0159ekro\u010den\u00ed limitu, \u010derven\u00e1 opakovan\u00e9 p\u0159ekro\u010den\u00ed v historii. Barva zachycuje i velikost m\u011b\u0159ic\u00edho bloku a zvolen\u00fd \u010dasov\u00fd limit. Porovn\u00e1vej podobn\u00e9 podm\u00ednky. Kliknut\u00ed uk\u00e1\u017ee rozsah LBA, maximum, datum a po\u010det n\u00e1v\u0161t\u011bv. Mapa je logick\u00e1, polohu v NAND neur\u010duje.\nUkl\u00e1d\u00e1 se posledn\u00edch 30 pr\u016fchod\u016f pro shodn\u00e9 za\u0159\u00edzen\u00ed a rozlo\u017een\u00ed v m\u00edstn\u00ed datab\u00e1zi, i p\u0159i vypnut\u00e9 historii soubor\u016f. P\u0159i \u0159\u00e1dn\u00e9m zastaven\u00ed Full vyber p\u0159eru\u0161en\u00fd z\u00e1znam a Pokra\u010dovat. Po p\u00e1du m\u016f\u017ee b\u00fdt pot\u0159eba zopakovat posledn\u00edch p\u0159ibli\u017en\u011b 10 sekund. P\u0159i chyb\u011b \u010dten\u00ed, zm\u011bn\u011b identity nebo nedostupn\u00e9m identifik\u00e1toru rozlo\u017een\u00ed se pokra\u010dov\u00e1n\u00ed nenab\u00edz\u00ed. Po p\u0159esunu soubor\u016f obnov jejich mapu nov\u00fdm Scanem.\n\n4. P\u0159\u00ed\u010diny zpomalen\u00ed\nV \u010d\u00e1sti St\u00e1\u0159\u00ed a soubory sleduj upozorn\u011bn\u00ed na chyby, teplotu od 65 \u00b0C, soub\u011b\u017enou z\u00e1t\u011b\u017e a zm\u011bny p\u0159i opakov\u00e1n\u00ed. Srovn\u00e1n\u00ed mlad\u00fdch a star\u0161\u00edch t\u0159\u00edd vy\u017eaduje aspo\u0148 t\u0159i soubory v pou\u017eit\u00e9 t\u0159\u00edd\u011b. Zobraz\u00ed se, pokud star\u0161\u00ed t\u0159\u00eddy dosahuj\u00ed m\u00e9n\u011b ne\u017e 65 % rychlosti mlad\u00fdch. Jde o indicie. Pokud v\u0161e zpomalilo, zkontroluj P\u0159ipojen\u00ed. P\u0159i \u0161pi\u010dk\u00e1ch zopakuj Scan po vychladnut\u00ed a v klidu.\n\n5. Rozpo\u010det\nPo Scanu si ve front\u011b vyber kandid\u00e1ty a otev\u0159i Rozpo\u010det. Zadej GiB. \u0158adit lze podle sekund na GiB, nejv\u011bt\u0161\u00ed \u010dasov\u00e9 \u00faspory nebo nejmen\u0161\u00edho z\u00e1pisu. Odhad p\u0159edpokl\u00e1d\u00e1, \u017ee se rychlost dostane na pr\u00e1h dan\u00e9ho souboru. Vynech\u00e1 zanepr\u00e1zdn\u011bn\u00e9 polo\u017eky, mal\u00fd historick\u00fd p\u0159\u00ednos a polo\u017eky bez kladn\u00e9ho odhadu. U selektivn\u00edho re\u017eimu vych\u00e1z\u00ed cena z d\u00e9lek potvrzen\u00fdch rozsah\u016f. Zobrazuje se prvn\u00edch 200 n\u00e1vrh\u016f, celkov\u00fd po\u010det a sou\u010det zahrnuje v\u0161echny.\nPonechat za\u0161krtnut\u00fd jen tento v\u00fdb\u011br uprav\u00ed aktu\u00e1ln\u00ed frontu. Samotn\u00e9 pl\u00e1nov\u00e1n\u00ed obnovu nespust\u00ed. V\u00fdb\u011br je postupn\u00fd od nejlep\u0161\u00ed polo\u017eky, nemus\u00ed b\u00fdt matematicky optim\u00e1ln\u00ed. Samostatn\u00fd limit TBW p\u0159i z\u00e1pisu plat\u00ed d\u00e1l. Odhad z\u00e1pis\u016f programu se m\u016f\u017ee li\u0161it od intern\u00edch z\u00e1pis\u016f NAND.\n\n6. Dlouhodob\u00e9 v\u00fdsledky\nV Pl\u00e1nov\u00e1n\u00ed zapni kontroly po 30, 90 a 180 dnech. Nez\u00e1visle lze zapnout 24 hodin, 7 dn\u00ed a ov\u011b\u0159en\u00ed po restartu. Term\u00edny se p\u0159idaj\u00ed budouc\u00edm obnov\u00e1m s ov\u011b\u0159en\u00fdm SHA-256. Aplikace mus\u00ed b\u011b\u017eet a disk mus\u00ed b\u00fdt p\u0159ipojen. Zpo\u017ed\u011bn\u00fd v\u00fdsledek m\u00e1 skute\u010dn\u00e9 datum m\u011b\u0159en\u00ed. Zm\u011bn\u011bn\u00fd nebo nedostupn\u00fd soubor se nepo\u010d\u00edt\u00e1 jako \u00fasp\u011b\u0161n\u011b ov\u011b\u0159en\u00fd. V\u00fdsledky V1\u2013V4 zobraz\u00ed medi\u00e1ny i konkr\u00e9tn\u00ed z\u00e1znamy. T\u0159i te\u010dky znamenaj\u00ed \u010dek\u00e1n\u00ed a v\u00fdstraha ne\u00fasp\u011b\u0161nou kontrolu.\n\n7. Hry\nV hlavn\u00edm okn\u011b klikni na Hern\u00ed re\u017eim nebo otev\u0159i SSD Lab \u2192 Hry. Za\u0161krtni instalace, p\u0159idej dal\u0161\u00ed slo\u017eky nebo aktu\u00e1ln\u00ed c\u00edl a klikni na Pou\u017e\u00edt v\u00fdb\u011br. Hledaj\u00ed se obvykl\u00e9 cesty Steam, Epic, GOG, Ubisoft, EA a Battle.net. Seznam nemus\u00ed b\u00fdt \u00fapln\u00fd.\nJeden v\u00fdb\u011br mus\u00ed b\u00fdt na stejn\u00e9m svazku. U v\u00edce slo\u017eek se v c\u00edli zobrazuje spole\u010dn\u00e1 cesta. Hern\u00ed Scan i Quick Scan \u010dtou jen vybran\u00e9 v\u011btve. Nad\u0159azen\u00e1 slo\u017eka zahrnuje podslo\u017eky. V\u00fdb\u011br se ukl\u00e1d\u00e1 lok\u00e1ln\u011b. Zav\u0159en\u00edm dialogu bez potvrzen\u00ed zm\u011bny zahod\u00ed\u0161. Tla\u010d\u00edtko \u00d7 v hlavn\u00edm okn\u011b ukon\u010d\u00ed hern\u00ed re\u017eim.\nPro jednu slo\u017eku nebo disk m\u016f\u017ee\u0161 rovnou zapnout Jen archivy. Filtr pracuje podle p\u0159\u00edpony v\u010detn\u011b .bin a .dat. Pro cel\u00fd disk je povinn\u00fd. M\u00edsto syst\u00e9mov\u00e9ho disku vyber adres\u00e1\u0159 hry. Zn\u00e1m\u00e9 cesty ulo\u017een\u00fdch pozic, nastaven\u00ed a mod\u016f se ve v\u00fdchoz\u00edm stavu vynech\u00e1vaj\u00ed. V4 v\u00fdluky zachov\u00e1 v\u017edy. Nestandardn\u00ed cesty zkontroluj ru\u010dn\u011b.\nZav\u0159i hry, klienty a aktualizace. Spus\u0165 Hern\u00ed Scan v hlavn\u00edm okn\u011b. Kontrolu proces\u016f lze vypnout pro m\u011b\u0159en\u00ed. P\u0159ed obnovou je v\u017edy povinn\u00e1 a dostupn\u00e9 \u00fadaje nemus\u00ed b\u00fdt \u00fapln\u00e9. Po zm\u011bn\u011b v\u00fdb\u011bru zopakuj b\u011b\u017en\u00fd Scan. Pro Refresh zkontroluj frontu a zvol Obnovit ze Scanu. Quick Scan tuto frontu nevytvo\u0159\u00ed.\n\n8. Detail souboru\nVe St\u00e1\u0159\u00ed a soubory klikni na soubor. Pruh ukazuje maxima latence podle pozice. Tabulka obsahuje a\u017e 32 nejpomalej\u0161\u00edch blok\u016f s offsetem, rychlost\u00ed, latenc\u00ed a p\u0159\u00edpadn\u011b LBA za\u010d\u00e1tku bloku. P99 se uk\u00e1\u017ee od 100 \u010dten\u00ed. P\u0159i zapnut\u00e9m opakov\u00e1n\u00ed mohou b\u00fdt dostupn\u00e9 hodnoty jednotliv\u00fdch pokus\u016f. Klikni na offset pro t\u0159i nov\u00e1 \u010dten\u00ed. Vy\u017eaduje nezm\u011bn\u011bnou identitu souboru a svazku. Opakov\u00e1n\u00ed neupravuje frontu.\n\n9. P\u0159ipojen\u00ed\nPorovnej sou\u010dasnou a maxim\u00e1ln\u00ed generaci PCIe a \u0161\u00ed\u0159ku linky. Hodnoty poch\u00e1zej\u00ed z \u00fadaj\u016f Windows. Uvid\u00ed\u0161 dostupn\u00fd model, revizi firmwaru, typ sb\u011brnice, sektor, cluster, podporu TRIM a v\u00fdstup BitLockeru. Most USB a ovlada\u010de mohou n\u011bkter\u00e9 \u00fadaje skr\u00fdt. Nezn\u00e1m\u00e1 hodnota neznamen\u00e1 chybu. Stav TRIM nepotvrzuje proveden\u00ed posledn\u00edho p\u0159\u00edkazu.\n\n10. V\u00fdsledky V1\u2013V4 a \u010das\nVyber svazek a otev\u0159i V\u00fdsledky V1\u2013V4. Porovn\u00e1n\u00ed vyu\u017e\u00edv\u00e1 \u00fasp\u011b\u0161n\u00e9 skute\u010dn\u00e9 obnovy od 10.2 s ov\u011b\u0159en\u00edm SHA a m\u011b\u0159en\u00edm p\u0159ed i po. Pro f\u00e9rov\u011bj\u0161\u00ed srovn\u00e1n\u00ed pou\u017eij r\u016fzn\u00e9 podobn\u00e9 soubory p\u0159i stejn\u00e9 z\u00e1t\u011b\u017ei. Experiment\u00e1ln\u00ed tabulka bere posledn\u00ed obnovu ka\u017ed\u00e9 cesty, stejn\u00fd blok, t\u0159\u00eddu velikosti a p\u00e1smo p\u016fvodn\u00ed rychlosti po 250 MB/s. V r\u00e1mci skupiny vezme shodn\u00fd po\u010det z\u00e1znam\u016f pro dostupn\u00e9 metody. Nep\u0159episuje soubory pro \u00fa\u010dely benchmarku. V4 m\u00e1 st\u00e1le vlastn\u00ed povinn\u00e9 kontroly.\n\u010cas v sekund\u00e1ch odhadujeme jako sou\u010det velikost\u00ed v desetinn\u00fdch MB d\u011blen\u00fdch p\u0159\u00edslu\u0161nou rychlost\u00ed MB/s. Rozd\u00edl p\u0159ed a po odpov\u00edd\u00e1 jednomu sekven\u010dn\u00edmu \u010dten\u00ed. Z\u00e1porn\u00e1 \u00faspora znamen\u00e1 zpomalen\u00ed. V\u00fdsledek mohou ovlivnit cache a rozd\u00edly v datech. Re\u00e1ln\u00fd \u010das na\u010d\u00edt\u00e1n\u00ed hry z\u00e1vis\u00ed tak\u00e9 na CPU a dekompresi.\n","SSD Gentle Refresh 10.4 \u2013 user guide\n\nGame mode: Games \u2192 Add folder or check installations on one volume \u2192 Apply selection. Start Game Scan from the main window. Rescan after filter changes. Refresh requires the matching queue. \u00d7 exits game mode.\n\nEZ uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1\u20135 \u00d74 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.\n\nBack up important data first. Stop testing a drive with read errors or critical SMART warnings and prioritize data recovery. Neither a sample nor a completed scan proves that an SSD is healthy.\n\nAutomatic profile\nSelect a drive card in Pro. The check mark shows a matching speed threshold and minimum file size. Gen5 uses 3500 MB/s, Gen4 2500, Gen3 1500, each with 8 MiB minimum. SATA/ATA uses 250 MB/s and 4 MiB. Current NVMe generation takes precedence over the maximum. Unknown generations and USB leave settings unchanged. Check the threshold manually for a narrower link or USB bridge.\nDrive selection preserves the method and safeguards. Manual edits stay until another drive selection. Disable Profile by generation in Settings and save to keep manual settings across restarts. Clicking an actual preset still changes the method. EZ uses its own defaults, including V4 for Windows.\n\n1. Age and files\nEnable History and map, save and run a regular Scan. Open Age and files in SSD Lab, choose a run and click a bucket or search by path. Colour represents the share of bytes in files below their AVG threshold. Grey means unmeasured. AVG divides total bytes by estimated read time. P5 is the average file P5.\nAge uses modification time. It cannot date physical NAND writes. Last known refresh matches path, size and timestamp. Set a minimum age in days under Settings, save and rescan. Zero disables the filter. With filtering enabled, Refresh requires a matching queue. Age alone never triggers writes.\n\n2. Quick Scan\nOpen Quick Scan in EZ or SSD Lab. Choose 0.25%, 2% or 10%. The sampler enumerates eligible files of 4 MiB or more. It samples each age and size class, rounding up to at most 512 files per class. It reads a 4 MiB block per sampled file and repeats slow reads twice, using the median. Up to 100 slowest samples are displayed. Percentages refer to file counts. Byte totals include rereads. A regular Scan is required to build a refresh queue.\nFor device sampling, choose a drive root and open Latency and LBA \u2192 Whole disk as administrator. Select 0.25%, 2%, 10% or Full. Confirm the disk number and size. The percentage now applies to the whole device, including other partitions. Samples are evenly distributed and sector aligned. Calibration and retries do not increase coverage. This test never writes raw sectors.\n\n3. Coverage and resume\nChoose a pass under Coverage. Each of the 512 cells tracks measured bytes. Blue indicates partial coverage, green complete, orange a latency over the limit and red repeated exceedances in the retained history. Click a cell for LBAs, peak latency, last time and visit count. Compare like block sizes and time limits. LBAs do not show physical NAND placement.\nThe local database retains 30 passes per device and layout, independently of file history. After stopping a Full read, select that pass and Resume. A crash may require rereading about ten seconds of work. Resume requires matching device and layout information and is unavailable for read errors. Rescan files after moves to rebuild file mappings.\n\n4. Interpreting slowdowns\nAge and files flags I/O or health problems, temperatures of at least 65 \u00b0C, concurrent load, transient and persistent slow reads. For age comparisons we require three files per included bucket. The age hint appears when older buckets achieve less than 65% of the speed of younger ones. These are clues. Recheck under low load after cooling. If everything is slower, check Connection.\n\n5. Budget\nSelect files in the queue, open Budget and set GiB. Rank by seconds saved per GiB, largest time saving or smallest write. Savings assume reaching each file's AVG threshold. Busy files, repeated low gains and non-positive estimates are omitted. Selective mode uses confirmed ranges to estimate cost. Only the first 200 suggestions are displayed. Totals and selection include all proposals.\nKeep only these files selected changes the queue without starting Refresh. The greedy plan is approximate. The separate write cap still applies. Logical write volume differs from physical NAND activity.\n\n6. Long-term results\nEnable checks after 30, 90 and 180 days in Schedule. Checks after 24 hours, seven days and reboot remain separate. Only future SHA-verified refreshes are scheduled. The app must be running with the drive connected. Results use actual measurement dates. Changed or unavailable files do not count as successful checks. Results V1\u2013V4 lists medians and individual records. Dots indicate pending work and a warning indicates a failed check.\n\n7. Games\nOpen Game mode or SSD Lab \u2192 Games. Check detected installations, add folders or the current target, then Apply selection. Detection looks for Steam, Epic, GOG, Ubisoft, EA and Battle.net. Some locations may require manual selection.\nChoose folders on one volume. The target shows their common path. Game Scan and Quick Scan only visit selected trees. Parents include nested folders. Your selection is saved locally. Close the dialog without applying to discard changes. \u00d7 exits game mode.\nFor one folder or drive enable Archives only on the main screen. This extension filter includes .bin and .dat and is mandatory for whole drives. Choose a game folder instead of an entire system volume. Known saves, settings and mods are excluded by default and always in V4. Review custom locations manually.\nClose games, launchers and updates. Start Game Scan from the main window. Process checks are optional for scans and mandatory for refresh. Detection is best effort. Rescan after changes and review the queue before refreshing. Quick Scan does not create a queue.\n\n8. File explorer\nClick a file under Age and files. The strip shows peak latency by position. Up to 32 slowest blocks include offset, throughput, latency, starting LBA when available and captured retry speeds. P99 requires 100 reads. Click an offset for three new reads. File and volume identity must still match. This does not change the queue.\n\n9. Connection\nCompare active and maximum PCIe generation and width. Windows may expose model, firmware revision, bus, sector and cluster sizes, device TRIM support and BitLocker status. Drivers and USB bridges can hide information. Missing values are inconclusive. Device support does not prove a specific TRIM ran.\n\n10. Comparing methods and estimating time\nSelect a volume and open Results V1\u2013V4. The comparison uses successful SHA-verified refreshes from 10.2 onward with measured before and after speeds. Compare different similar files under similar load. Experimental groups take the latest refresh per path, using the same read block size, file size class and 250 MB/s starting speed band. Equal sample counts are used across represented methods in a group. No benchmark writes are performed. V4 still requires its protected workflow.\nThe estimated time is the sum of each file's decimal MB divided by its measured MB/s. Savings compare one sequential read before and after. Negative values mean slower reads. Caching, CPU and decompression can affect actual game loading times.\n"))+'</div>'}
 function xhelp(){
  return [['safe','v4 System Safe',lx('Nyní přímo v hlavním seznamu Metoda obnovy jako v4 System Safe. Pro systémový disk: jen Move, povinné SHA-256, SMART, teplota, Anti-jitter a systémové výluky.','Now directly in the main Refresh method dropdown as v4 System Safe. For OS drives: Move only, mandatory SHA-256, SMART, temperature, Anti-jitter and system exclusions.')],...xfields(),...xplans(),['','Scan → Refresh',lx('Zálohuj. Ulož volby, vypni Full Refresh a spusť Scan. Pro System Safe a Selective použij jeho dokončenou frontu na témže místním NTFS se stejnou velikostí bloku. Přepínače mají přednost před hlavním panelem. Při chybějícím SMART se chráněný zápis zablokuje.','Back up first. Save settings, turn off Full Refresh and run Scan. Protected modes require its complete queue on the same local NTFS with identical block size. Switches override main settings. Missing SMART blocks protected writes.')],
  ['','Score · 0–100',lx('Vyšší skóre značí větší zpomalení. Zohledňuje AVG, P5, nejhorší blok, podíl pomalých bloků, historii, teplotu, zátěž a opakování. O zápisu rozhodují prahy. Velikostní hranice jsou 16, 64, 256 a 1024 MiB.','Higher scores mean more slowdown. Uses AVG, P5, worst block, slow fraction, history, temperature, load and retest. Thresholds control writes. Size boundaries are 16, 64, 256 and 1024 MiB.')],
@@ -14844,7 +15042,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v10.3")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v10.4")
     except Exception:
         pass
 
@@ -14909,7 +15107,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v10.3",
+                    "SSD Gentle Refresh v10.4",
                     0x10,
                 )
             sys.exit(1)
@@ -14918,7 +15116,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v10.3",
+                "SSD Gentle Refresh v10.4",
                 0x10,
             )
         sys.exit(1)

@@ -2,6 +2,18 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v10.4 · Game mode and multi-folder selection
+
+Open **Game mode…** on the main screen or **SSD Lab → Games**. Select games or add folders on the same volume. Choose **Apply selection**, then **Game Scan**. When the target field shows a common parent, only the selected folders are scanned.
+
+- Enable **Archives only** on the main screen. The extension filter includes .dat and .bin files. Review the queue before refreshing.
+- Selections are saved locally. Known saves, settings and mods are excluded by default. V4 keeps these exclusions enabled.
+- Running game and launcher checks are optional for scans and mandatory for refresh. Run a new Game Scan after changing folders or filters. Quick Scan does not create a refresh queue.
+
+Back up important files and close games, clients and updates before refreshing. Use Diagnostics only for an initial scan.
+
+[Český návod](docs/GUIDE_10_4_CS.md) · [English guide](docs/GUIDE_10_4_EN.md) · [Test report](docs/TESTS_10_4_CS.md) · [Screenshot](assets/screenshots/v10.4/game-selection.png)
+
 ## v10.3 · EZ thresholds and SSD Lab updates
 
 - EZ shows the active PCIe link, threshold and method. Both scans resolve folder targets. Active generation and lane count determine system and data defaults. Missing telemetry is labeled. V4 protections remain enabled.

@@ -1,3 +1,13 @@
+## 10.4 · Herní režim pro více složek
+
+V hlavním okně klikni na **Herní režim…** nebo otevři **SSD Lab → Hry**. Zaškrtni hry, případně přidej vlastní složky na stejném svazku. Potvrď **Použít výběr** a spusť **Herní Scan**. Pokud vybereš dvě podsložky, Scan projde pouze je, i když pole cíle ukazuje jejich společnou cestu.
+
+- **Jen archivy** lze zapnout přímo v hlavním okně. Filtr zahrnuje i přípony .dat a .bin. Před obnovou zkontroluj frontu.
+- Výběr se ukládá místně. Známé složky uložených pozic, nastavení a modů jsou ve výchozím stavu vyloučené. V4 výluky zachová vždy.
+- Kontrolu běžících her a klientů lze vypnout pro měření. Před obnovou je povinná. Po změně složek nebo filtrů spusť nový Herní Scan. Quick Scan frontu pro obnovu nevytvoří.
+
+Před obnovou zálohuj důležité soubory a zavři hry, klienty i aktualizace. Pro první měření stačí režim Jen diagnostika.
+
 ## 10.3 · Jak EZ vybírá práh
 
 Po výběru disku nebo složky EZ ukáže připojení, práh a metodu. Běžný Scan i Quick Scan volí stejný základ podle skutečného svazku. Na systémovém svazku zůstávají ochrany V4 a minimum 4 MiB. Vyšší práh může označit víc souborů. Před obnovou zopakuj Scan a zkontroluj frontu.
@@ -14,7 +24,7 @@ Předvolby jsou v MB/s. SATA, ATA a USB používají 250 MB/s. Bez aktuální ge
 
 ### Aktualizace a chybějící ikona
 
-Při potížích s přechodem z 10.2 stáhni 10.3 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v10.3.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
+Při potížích s přechodem z 10.2 stáhni 10.4 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v10.4.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
 
 Od 10.3 ukládá SSD Lab nové verze do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Po uložení znovu ověří velikost a SHA-256. Soubor nespouští ani nepřepisuje. Přenosná historie a nastavení zůstávají u původního EXE. Chceš-li je zachovat, ukonči starou verzi a umísti ověřené EXE do stejné místní složky jako dosud. Před stěhováním z OneDrivu zálohuj celou složku s daty programu.
 
@@ -35,7 +45,7 @@ V Pro režimu vyber disk. ✓ označí rychlostní předvolbu podle aktuální g
 
 Na Windows prošlo 350 testů Pythonu a 335 kontrol WebView2. Na izolovaném NTFS VHDX jsme ověřili V1–V4, mapování souborů, vzorky 0,25 %, 2 % a 10 %, pokračování po znovuvytvoření aplikačního rozhraní, zachování dat, kontrolní čtení, plán zápisů a filtry herních souborů. Úspěšné scénáře V4 používaly simulovaný SMART. Testy herního zámku a budoucích termínů používaly simulované procesy a čas. Reálný běh 180 dní, obnova živého systémového SSD a výpadek napájení nebyly testovány.
 
-SSD Gentle Refresh 10.3 – průvodce
+SSD Gentle Refresh 10.4 – průvodce
 
 Nejdřív vyber zařízení. Na důležitých datech měj aktuální zálohu. Pokud se objeví chyby čtení nebo varování SMART, ukonči zátěž a dej přednost záchraně dat. Quick Scan ani žádná mapa nepotvrzují bezvadnost celého SSD.
 
@@ -66,8 +76,14 @@ Ponechat zaškrtnutý jen tento výběr upraví aktuální frontu. Samotné plá
 V Plánování zapni kontroly po 30, 90 a 180 dnech. Nezávisle lze zapnout 24 hodin, 7 dní a ověření po restartu. Termíny se přidají budoucím obnovám s ověřeným SHA-256. Aplikace musí běžet a disk musí být připojen. Zpožděný výsledek má skutečné datum měření. Změněný nebo nedostupný soubor se nepočítá jako úspěšně ověřený. Výsledky V1–V4 zobrazí mediány i konkrétní záznamy. Tři tečky znamenají čekání a výstraha neúspěšnou kontrolu.
 
 7. Hry
-Zavři hru, klienta a aktualizace. V Hrách vyber instalaci nebo přidej složku pro tuto relaci. Hledají se obvyklé cesty Steam, Epic, GOG, Ubisoft, EA a Battle.net, místní záznamy registru a manifesty podle dostupnosti. Detekce nemusí najít všechny instalace. Kliknutím na hru nastavíš cíl Scanu. Výchozí volba omezuje soubory na známé přípony herních archivů. Změnou cíle herní režim opustíš.
-Filtry vynechávají známé složky savů, konfigurací a modů. Nestandardní umístění ručně vyřaď z fronty. Při zjištění běžící hry, známého klienta nebo známek aktualizace může být operace zablokována. Kontrola procesů pokrývá jen dostupné údaje. Před obnovou zkontroluj cesty. Přehled objemu zahrnuje změřené soubory hry, nikoli odhad celé instalace.
+
+V hlavním okně klikni na Herní režim nebo otevři SSD Lab → Hry. Zaškrtni instalace, přidej další složky nebo aktuální cíl a klikni na Použít výběr. Hledají se obvyklé cesty Steam, Epic, GOG, Ubisoft, EA a Battle.net. Seznam nemusí být úplný.
+
+Jeden výběr musí být na stejném svazku. U více složek se v cíli zobrazuje společná cesta. Herní Scan i Quick Scan čtou jen vybrané větve. Nadřazená složka zahrnuje podsložky. Výběr se ukládá lokálně. Zavřením dialogu bez potvrzení změny zahodíš. Tlačítko × v hlavním okně ukončí herní režim.
+
+Pro jednu složku nebo disk můžeš rovnou zapnout Jen archivy. Filtr pracuje podle přípony včetně .bin a .dat. Pro celý disk je povinný. Místo systémového disku vyber adresář hry. Známé cesty uložených pozic, nastavení a modů se ve výchozím stavu vynechávají. V4 výluky zachová vždy. Nestandardní cesty zkontroluj ručně.
+
+Zavři hry, klienty a aktualizace. Spusť Herní Scan v hlavním okně. Kontrolu procesů lze vypnout pro měření. Před obnovou je vždy povinná a dostupné údaje nemusí být úplné. Po změně výběru zopakuj běžný Scan. Pro Refresh zkontroluj frontu a zvol Obnovit ze Scanu. Quick Scan tuto frontu nevytvoří.
 
 8. Detail souboru
 Ve Stáří a soubory klikni na soubor. Pruh ukazuje maxima latence podle pozice. Tabulka obsahuje až 32 nejpomalejších bloků s offsetem, rychlostí, latencí a případně LBA začátku bloku. P99 se ukáže od 100 čtení. Při zapnutém opakování mohou být dostupné hodnoty jednotlivých pokusů. Klikni na offset pro tři nová čtení. Vyžaduje nezměněnou identitu souboru a svazku. Opakování neupravuje frontu.

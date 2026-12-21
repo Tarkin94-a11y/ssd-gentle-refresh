@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-10.3_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-10.4_WebView-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -33,7 +33,7 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Stáhnout pro Windows x64 · v10.3](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.3)** · [Český návod](docs/GUIDE_10_3_CS.md) · [Protokol testů](docs/TESTS_10_3_CS.md)
+**[Stáhnout pro Windows x64 · v10.4](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v10.4)** · [Český návod](docs/GUIDE_10_4_CS.md) · [Protokol testů](docs/TESTS_10_4_CS.md)
 
 ---
 
@@ -59,13 +59,23 @@ V režimu **EZ** aplikace rozpozná svazek Windows a zvolí V4 pro systém, V1 p
 | **V3 · Čistý NTFS Move** | Přesouvá clustery na stejném svazku bez pomocné kopie. | Vyžaduje správce a místní NTFS. Ověření SHA je ve výchozím nastavení zapnuté. |
 | **V4 · System Safe** | Vyžaduje dokončený chráněný Scan stejného svazku a používá Move s pevnými ochranami. | Na živém systému zůstávají některé soubory nedostupné. |
 
+## 10.4 · Herní režim pro více složek
+
+V hlavním okně klikni na **Herní režim…** nebo otevři **SSD Lab → Hry**. Zaškrtni hry, případně přidej vlastní složky na stejném svazku. Potvrď **Použít výběr** a spusť **Herní Scan**. Pokud vybereš dvě podsložky, Scan projde pouze je, i když pole cíle ukazuje jejich společnou cestu.
+
+- **Jen archivy** lze zapnout přímo v hlavním okně. Filtr zahrnuje i přípony .dat a .bin. Před obnovou zkontroluj frontu.
+- Výběr se ukládá místně. Známé složky uložených pozic, nastavení a modů jsou ve výchozím stavu vyloučené. V4 výluky zachová vždy.
+- Kontrolu běžících her a klientů lze vypnout pro měření. Před obnovou je povinná. Po změně složek nebo filtrů spusť nový Herní Scan. Quick Scan frontu pro obnovu nevytvoří.
+
+Před obnovou zálohuj důležité soubory a zavři hry, klienty i aktualizace. Pro první měření stačí režim Jen diagnostika.
+
 ## 10.3 · Jak EZ vybírá práh
 
 Po výběru disku nebo složky EZ ukáže připojení, práh a metodu. Běžný Scan i Quick Scan volí stejný základ podle skutečného svazku. Na systémovém svazku zůstávají ochrany V4 a minimum 4 MiB. Vyšší práh může označit víc souborů. Před obnovou zopakuj Scan a zkontroluj frontu.
 
 ### Aktualizace a chybějící ikona
 
-Při potížích s přechodem z 10.2 stáhni 10.3 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v10.3.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
+Při potížích s přechodem z 10.2 stáhni 10.4 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v10.4.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
 
 Od 10.3 ukládá SSD Lab nové verze do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Po uložení znovu ověří velikost a SHA-256. Soubor nespouští ani nepřepisuje. Přenosná historie a nastavení zůstávají u původního EXE. Chceš-li je zachovat, ukonči starou verzi a umísti ověřené EXE do stejné místní složky jako dosud. Před stěhováním z OneDrivu zálohuj celou složku s daty programu.
 
@@ -82,11 +92,11 @@ V Pro režimu vyber disk. ✓ označí rychlostní předvolbu podle aktuální g
 - **Připojení** ukáže dostupnou generaci, šířku linky, firmware a vlastnosti svazku.
 - **Výsledky V1–V4** porovnávají ověřené obnovy a odhadují čas jednoho čtení. V **Plánování** lze přidat kontrolu po 30, 90 a 180 dnech.
 
-[Podrobný návod ke všem novinkám](docs/GUIDE_10_3_CS.md) je také v aplikaci pod SSD Lab → Nápověda.
+[Podrobný návod ke všem novinkám](docs/GUIDE_10_4_CS.md) je také v aplikaci pod SSD Lab → Nápověda.
 
-### Rozsah testů 10.3
+### Rozsah testů 10.4
 
-Prošlo 352 testů Pythonu a 363 kontrol WebView2. Viz [protokol](docs/TESTS_10_3_CS.md).
+Prošlo 360 testů Pythonu a 376 kontrol WebView2. Viz [protokol](docs/TESTS_10_4_CS.md).
 
 ## Obnova z uložené fronty
 
@@ -99,7 +109,7 @@ Po přechodu z verze 10.0 proveď nový Scan. Před obnovou zkontroluj výběr v
 
 ## Aktualizace bez přihlášení
 
-V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.3 ručním stažením EXE ze stránky [Releases](../../releases).
+V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.4 ručním stažením EXE ze stránky [Releases](../../releases).
 
 - **Kontrola při spuštění** je standardně vypnutá. Přepínač na záložce Aktualizace se uloží okamžitě. Při zapnutí se aplikace pokusí načíst informace při startu. Samotné EXE se stahuje jen na vyžádání.
 - **Nyní ne** zavře upozornění. **Přeskočit verzi** potlačí automatické upozornění pro danou verzi. Ruční kontrola ji stále zobrazí.
@@ -127,16 +137,16 @@ Limit zápisu sleduje logický objem operací aplikace. Ověření clusterů se 
 
 ## Instalace a sestavení
 
-Windows 10/11 x64, WebView2 Runtime a pro spuštění ze zdroje Python 3.11+. [Vydání ke stažení](../../releases) mohou mít jinou verzi než větev main. Pro verzi 10.3 použij zdroj z této větve nebo odpovídající vydání.
+Windows 10/11 x64, WebView2 Runtime a pro spuštění ze zdroje Python 3.11+. [Vydání ke stažení](../../releases) mohou mít jinou verzi než větev main. Pro verzi 10.4 použij zdroj z této větve nebo odpovídající vydání.
 
 V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v10.3_webview.py
+pythonw .\src\ssd_gentle_refresh_v10.4_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v10.3.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v10.4.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Spuštění testů
 
@@ -153,10 +163,15 @@ python -X utf8 tests/test_updates.py
 python -X utf8 tests/test_audit100.py
 python -X utf8 tests/test_diagnostics.py
 python -X utf8 tests/test_analytics.py
+python -X utf8 tests/test_games_104.py
 python -X utf8 tests/test_ui_100.py
 ~~~
 
 ## Screenshoty
+
+**Herní výběr v10.4 s ukázkovými daty**
+
+[![Herní výběr v10.4 s ukázkovými daty](assets/screenshots/v10.4/game-selection.png)](assets/screenshots/v10.4/game-selection.png)
 
 **Verze 10.2** · Ukázková data. Kliknutím zvětšíš obrázek.
 

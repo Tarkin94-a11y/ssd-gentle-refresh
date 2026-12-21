@@ -1,3 +1,13 @@
+## 10.4 · Scan multiple game folders
+
+Open **Game mode…** on the main screen or **SSD Lab → Games**. Select games or add folders on the same volume. Choose **Apply selection**, then **Game Scan**. When the target field shows a common parent, only the selected folders are scanned.
+
+- Enable **Archives only** on the main screen. The extension filter includes .dat and .bin files. Review the queue before refreshing.
+- Selections are saved locally. Known saves, settings and mods are excluded by default. V4 keeps these exclusions enabled.
+- Running game and launcher checks are optional for scans and mandatory for refresh. Run a new Game Scan after changing folders or filters. Quick Scan does not create a refresh queue.
+
+Back up important files and close games, clients and updates before refreshing. Use Diagnostics only for an initial scan.
+
 ## 10.3 · How EZ chooses a threshold
 
 Select a drive or folder and check the link, threshold and method in EZ. Scan and Quick Scan use the same starting threshold for the resolved volume. System volumes retain V4 safeguards and the 4 MiB minimum. Higher thresholds may flag more files. Rescan and review the queue before refreshing.
@@ -14,7 +24,7 @@ Presets are in MB/s. SATA, ATA and USB use 250 MB/s. Missing current generation 
 
 ### Updating and missing icons
 
-If updating from 10.2 fails, download 10.3 manually from GitHub Releases into a local folder outside OneDrive. Compare the output of Get-FileHash .\SSDGentleRefresh_v10.3.exe with the supplied SHA-256. For access errors or missing icons, check local availability, permissions and Windows Security protection history. Do not run a flagged or mismatched file or disable protection.
+If updating from 10.2 fails, download 10.4 manually from GitHub Releases into a local folder outside OneDrive. Compare the output of Get-FileHash .\SSDGentleRefresh_v10.4.exe with the supplied SHA-256. For access errors or missing icons, check local availability, permissions and Windows Security protection history. Do not run a flagged or mismatched file or disable protection.
 
 Starting in 10.3, SSD Lab saves future updates to %LOCALAPPDATA%\SSDGentleRefresh\Updates, checks size and SHA-256 again on disk and never runs or overwrites the EXE. Portable settings and history remain in the original folder. Close the old version and place the verified file in that same local folder to keep them. Back up the entire application data folder before moving from OneDrive.
 
@@ -35,7 +45,7 @@ Select a drive in Pro. A check mark identifies the speed profile matched to the 
 
 350 Python tests and 335 WebView2 checks passed on Windows. Isolated NTFS VHDX testing covered V1–V4, file mapping, 0.25%, 2% and 10% sampling, resuming after recreating the application backend, file integrity, block rereads, write planning and game filters. Successful V4 cases used simulated SMART. Game process detection and future schedules used fixtures and simulated time. Actual 180-day retention, live system SSD refresh and power failure were outside the test scope.
 
-SSD Gentle Refresh 10.3 – user guide
+SSD Gentle Refresh 10.4 – user guide
 
 Back up important data first. Stop testing a drive with read errors or critical SMART warnings and prioritize data recovery. Neither a sample nor a completed scan proves that an SSD is healthy.
 
@@ -66,8 +76,14 @@ Keep only these files selected changes the queue without starting Refresh. The g
 Enable checks after 30, 90 and 180 days in Schedule. Checks after 24 hours, seven days and reboot remain separate. Only future SHA-verified refreshes are scheduled. The app must be running with the drive connected. Results use actual measurement dates. Changed or unavailable files do not count as successful checks. Results V1–V4 lists medians and individual records. Dots indicate pending work and a warning indicates a failed check.
 
 7. Games
-Exit games, clients and updates. In Games choose an installation or add a folder for the session. Detection checks common locations for Steam, Epic, GOG, Ubisoft, EA and Battle.net, local manifests and registry entries where available. Nonstandard locations may require manual selection.
-Click a game to set the Scan target. The default limits files to known game archive extensions. Changing the target leaves game mode. Known save, mod and configuration folders are excluded. Review custom paths manually. Detected processes, launchers or update activity can block refresh. These checks are best effort. Use a fresh game Scan and review paths before confirming. Totals cover measured files only.
+
+Open Game mode or SSD Lab → Games. Check detected installations, add folders or the current target, then Apply selection. Detection looks for Steam, Epic, GOG, Ubisoft, EA and Battle.net. Some locations may require manual selection.
+
+Choose folders on one volume. The target shows their common path. Game Scan and Quick Scan only visit selected trees. Parents include nested folders. Your selection is saved locally. Close the dialog without applying to discard changes. × exits game mode.
+
+For one folder or drive enable Archives only on the main screen. This extension filter includes .bin and .dat and is mandatory for whole drives. Choose a game folder instead of an entire system volume. Known saves, settings and mods are excluded by default and always in V4. Review custom locations manually.
+
+Close games, launchers and updates. Start Game Scan from the main window. Process checks are optional for scans and mandatory for refresh. Detection is best effort. Rescan after changes and review the queue before refreshing. Quick Scan does not create a queue.
 
 8. File explorer
 Click a file under Age and files. The strip shows peak latency by position. Up to 32 slowest blocks include offset, throughput, latency, starting LBA when available and captured retry speeds. P99 requires 100 reads. Click an offset for three new reads. File and volume identity must still match. This does not change the queue.
