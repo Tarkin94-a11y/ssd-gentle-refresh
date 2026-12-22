@@ -12,7 +12,7 @@ class Final(unittest.TestCase):
         plan=self.plan()
         observed=[]
         def action():
-            observed.append(self.api.update_dry_queue_selection([self.rows[0]['path']])['ok'])
+            observed.append(self.api.update_dry_queue_selection([self.rows[0]['path']],expected_version=self.api._dry_queue_ver)['ok'])
             return []
         m.v4_maintenance.side_effect=action
         result=self.api.start_job(dict(self.raw,version4=plan['version']))
@@ -30,7 +30,7 @@ class Final(unittest.TestCase):
         self.plan()
         self.api._save_dry_queue_locked()
         with patch.object(m.os,'remove',side_effect=PermissionError()):
-            result=self.api.clear_dry_queue()
+            result=self.api.clear_dry_queue(expected_version=self.api._dry_queue_ver)
         self.api._load_dry_queue_from_disk()
         print('clear ok',result['ok'],'restored',len(self.api._last_dry_candidates))
         self.assertFalse(result['ok'] and self.api._last_dry_candidates)
@@ -38,13 +38,13 @@ class Final(unittest.TestCase):
         self.plan()
         self.api._save_dry_queue_locked()
         with patch.object(m,'_atomic_write_json',side_effect=OSError('disk full')):
-            r=self.api.update_dry_queue_selection([self.rows[0]['path']])
+            r=self.api.update_dry_queue_selection([self.rows[0]['path']],expected_version=self.api._dry_queue_ver)
         self.api._load_dry_queue_from_disk()
         print('selection saved',r['ok'],'reported persisted',r['dry_queue']['persisted'],'restored selected',self.api._dry_queue_summary_locked()['selected_count'])
         self.assertFalse(r['ok'] and self.api._dry_queue_summary_locked()['selected_count']==2)
     def test_remove_queue(self):
         self.plan()
-        r=self.api.remove_dry_queue_items([self.rows[0]['path']])
+        r=self.api.remove_dry_queue_items([self.rows[0]['path']],expected_version=self.api._dry_queue_ver)
         self.assertEqual(r['dry_queue']['count'],1)
         self.api._load_dry_queue_from_disk()
         self.assertEqual(self.api._last_dry_candidates[0]['path'],self.rows[1]['path'])
@@ -160,7 +160,7 @@ class Final(unittest.TestCase):
         self.plan()
         self.api._last_dry_meta.update(protected=False,safe=False)
         self.raw.update(method='replace',queue_version=self.api._dry_queue_ver)
-        self.assertTrue(self.api.update_dry_queue_selection([self.rows[0]['path']])['ok'])
+        self.assertTrue(self.api.update_dry_queue_selection([self.rows[0]['path']],expected_version=self.api._dry_queue_ver)['ok'])
         self.assertFalse(self.api.start_job(self.raw)['ok'])
     def test_legacy_queue(self):
         self.plan()
@@ -187,7 +187,7 @@ class Final(unittest.TestCase):
         self.plan()
         self.api._save_dry_queue_locked()
         with patch.object(m.os,'fsync',side_effect=OSError('disk full')):
-            r=self.api.remove_dry_queue_items([self.rows[0]['path']])
+            r=self.api.remove_dry_queue_items([self.rows[0]['path']],expected_version=self.api._dry_queue_ver)
         self.assertFalse(r['ok'])
         self.assertTrue(self.api._queue_error)
         self.assertFalse(self.api.v4_preview(self.raw)['ok'])

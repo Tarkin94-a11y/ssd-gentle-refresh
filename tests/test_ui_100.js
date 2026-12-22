@@ -267,5 +267,22 @@ ok($('winBody113').querySelector('[data-wkey=before]').checked,'precheck default
 ok(!winText113({points:0,WinRE:'UNKNOWN'}).includes('undefined'),'unknown status');
 state.winVolume113={system:false};render113();
 ok($('winPanel113').hidden,'data volume panel off');
+const calls=[];
+state.queueItems=[{path:'a',enabled:false,size:3},{path:'b',enabled:true,size:4}];
+itemVersion=state.dryQueueVer=30;
+window.pywebview.api.update_dry_queue_selection=async (disabled,sort,ver)=>{
+ calls.push([disabled.join(','),ver]);
+ await new Promise(done=>setTimeout(done,20));
+ return {ok:true,dry_queue_ver:ver+1,dry_queue:{count:2,target:'D:',selected_count:2-disabled.length}};
+};
+const firstSave=persistQueueSelection();
+state.queueItems[1].enabled=false;
+const secondSave=persistQueueSelection();
+ok(queueWrites===2,'serial queue busy');
+await Promise.all([firstSave,secondSave]);
+ok(JSON.stringify(calls)===JSON.stringify([['a',30],['a,b',31]]),'serial queue saves');
+ok(queueWrites===0&&itemVersion===32,'serial queue drained');
+syncDryQueue({count:0},31);
+ok(state.dryQueueVer===32&&state.dryQueue.count===2,'ignore late poll');
 return tests
 })()

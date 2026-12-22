@@ -2,6 +2,19 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v11.3.2 · Queue consistency and scan temperature protection
+
+**Before refreshing**, check the selected files. If you change **System folders** or **Minimum size** after a Scan, restore the original settings or run a new Scan. A queue created with a different value for either setting is blocked before writing. This also applies when switching methods changes a preset.
+
+- **Queue selection.** Rapid changes are saved in order. The backend rejects outdated edits, removals and clears. Refresh waits for a consistent selection. If you see the saving message, retry when saving finishes.
+- **File scope.** The System folders hint now lists the folders it controls. Program Files remains included even with this option off, so installed games remain discoverable.
+- **Thermal guard.** With the guard enabled and a temperature sensor available, regular file Scan checks temperature before and during reads. At the limit it pauses until the drive cools 10 °C below the limit. Stop remains available. A 15-minute timeout or loss of telemetry during cooling stops the run. The summary shows the highest sampled temperature when available. Separate SSD Lab tests and Scan all files keep their own rules.
+- **V4 and SMART.** A final SMART alarm or incomplete telemetry now flags the result and prevents publishing a clean V4 queue. Inspect the log, check the drive and repeat the Scan. A missing reading alone does not create a persistent hardware alarm.
+- **V1 and Auto-TRIM.** A run with recorded file errors no longer starts automatic TRIM. Check the log before proceeding.
+- **V4 Full.** A blank or zero value in the disabled speed field no longer blocks analysis. Minimum size, exclusions, history and the write budget still apply. Start Full analysis manually. For scheduled scans select the selective scope. An invalid Full schedule is rejected and a failed launch no longer advances the due date.
+
+**Testing on Windows** — 450 Python tests and 428 WebView checks passed. The packaged EXE passed its isolated startup probe. Queue, temperature, final SMART and error tests used simulated device operations. No live Windows volume was refreshed. Keep an independent backup before writing.
+
 ## v11.3.1 · Update GUI hotfix
 
 Earlier builds could find a new release while **Update now** and **Download and verify only** were below the visible area. Long release notes had their own scrollbar, making it easy to scroll the notes and miss the controls below.

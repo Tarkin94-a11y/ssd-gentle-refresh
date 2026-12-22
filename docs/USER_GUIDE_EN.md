@@ -2,6 +2,17 @@
 
 [Overview](../README.md) · [Czech documentation](../README_CS.md)
 
+## v11.3.2 · Queue consistency and scan temperature protection
+
+**Before refreshing**, check the selected files. If you change **System folders** or **Minimum size** after a Scan, restore the original settings or run a new Scan. A queue created with a different value for either setting is blocked before writing. This also applies when switching methods changes a preset.
+
+- **Queue selection.** Rapid changes are saved in order. The backend rejects outdated edits, removals and clears. Refresh waits for a consistent selection. If you see the saving message, retry when saving finishes.
+- **File scope.** The System folders hint now lists the folders it controls. Program Files remains included even with this option off, so installed games remain discoverable.
+- **Thermal guard.** With the guard enabled and a temperature sensor available, regular file Scan checks temperature before and during reads. At the limit it pauses until the drive cools 10 °C below the limit. Stop remains available. A 15-minute timeout or loss of telemetry during cooling stops the run. The summary shows the highest sampled temperature when available. Separate SSD Lab tests and Scan all files keep their own rules.
+- **V4 and SMART.** A final SMART alarm or incomplete telemetry now flags the result and prevents publishing a clean V4 queue. Inspect the log, check the drive and repeat the Scan. A missing reading alone does not create a persistent hardware alarm.
+- **V1 and Auto-TRIM.** A run with recorded file errors no longer starts automatic TRIM. Check the log before proceeding.
+- **V4 Full.** A blank or zero value in the disabled speed field no longer blocks analysis. Minimum size, exclusions, history and the write budget still apply. Start Full analysis manually. For scheduled scans select the selective scope. An invalid Full schedule is rejected and a failed launch no longer advances the due date.
+
 ## 11.3.1 · Updates
 
 Check for updates in SSD Lab. The buttons appear above the collapsed notes. In older versions, use the outer scrollbar on the right to reach them. [Screenshots and installation](../CHANGELOG.md)
@@ -64,7 +75,7 @@ Select a drive or folder and check the link, threshold and method in EZ. Scan an
 
 ### Updating and missing icons
 
-If updating from 10.2 fails, download 11.3.1 manually from GitHub Releases into a local folder outside OneDrive. Compare the output of Get-FileHash .\SSDGentleRefresh_v11.3.1.exe with the supplied SHA-256. For access errors or missing icons, check local availability, permissions and Windows Security protection history. Do not run a flagged or mismatched file or disable protection.
+If updating from 10.2 fails, download 11.3.2 manually from GitHub Releases into a local folder outside OneDrive. Compare the output of Get-FileHash .\SSDGentleRefresh_v11.3.2.exe with the supplied SHA-256. For access errors or missing icons, check local availability, permissions and Windows Security protection history. Do not run a flagged or mismatched file or disable protection.
 
 In versions 10.3 through 11.0, SSD Lab saves future updates to %LOCALAPPDATA%\SSDGentleRefresh\Updates, checks size and SHA-256 again on disk and never runs or overwrites the EXE. Portable settings and history remain in the original folder. Close the old version and place the verified file in that same local folder to keep them. Back up the entire application data folder before moving from OneDrive.
 
@@ -132,10 +143,10 @@ From the project root in PowerShell run
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v11.3.1_webview.py
+pythonw .\src\ssd_gentle_refresh_v11.3.2_webview.py
 ~~~
 
-**build.bat** produces **dist/SSDGentleRefresh_v11.3.1.exe**. See the [security policy](../SECURITY.md).
+**build.bat** produces **dist/SSDGentleRefresh_v11.3.2.exe**. See the [security policy](../SECURITY.md).
 
 ## Run the tests
 

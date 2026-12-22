@@ -2,6 +2,19 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v11.3.2 · Spolehlivější fronta a tepelná ochrana Scanu
+
+**Před obnovou zkontroluj výběr souborů.** Pokud po Scanu změníš volbu **Systémové složky** nebo **Min. velikost**, vrať původní hodnoty nebo spusť nový Scan. Aplikace při neshodě zastaví spuštění před zápisem. Platí to i při změně metody, která přenastaví tyto volby. Například po zvýšení minima ze 4 na 2 048 MiB se soubor o velikosti 1 GiB ze staré fronty neobnoví.
+
+- **Výběr souborů.** Změny se ukládají v pořadí kliknutí. Aplikace odmítne opožděné úpravy, odstranění položek i vymazání starší verze fronty. Pokud se zobrazí zpráva o ukládání, po dokončení znovu klikni na spuštění.
+- **Systémové složky.** Upřesnili jsme nápovědu. Program Files se prochází i při vypnuté volbě, aby zůstaly dostupné herní knihovny.
+- **Tepelná pojistka.** Při zapnuté pojistce a dostupném senzoru měří běžný Scan teplotu před čtením i v jeho průběhu. Při limitu 70 °C se pozastaví a pokračuje při 60 °C nebo méně. Tlačítko Stop funguje i při chlazení. Po 15 minutách bez ochlazení nebo při ztrátě senzoru během chlazení běh skončí. V souhrnu najdeš nejvyšší naměřenou teplotu, pokud ji disk poskytl. Samostatné testy SSD Lab a Scan všech souborů si ponechávají vlastní pravidla.
+- **V4 a SMART.** Závěrečný alarm nebo neúplná telemetrie se promítnou do výsledku a historie. Nová fronta se neoznačí jako připravená. Zkontroluj protokol a stav disku a zopakuj Scan. Samotný chybějící údaj nezpůsobí trvalou blokaci kvůli závadě hardwaru.
+- **V1 a Auto-TRIM.** Po obnově s evidovanými chybami souborů se automatický TRIM nespustí. Nejdříve projdi výstup operací.
+- **V4 Full.** Prázdný nebo nulový práh rychlosti v neaktivním poli již neblokuje analýzu. Minimum, výluky, historie a limit zápisů dále platí. Kompletní analýzu spusť ručně. Pro plánování zvol selektivní rozsah. Chybný plán Full nelze uložit a po neúspěšném startu se termín neposune.
+
+**Ověření ve Windows** — prošlo 450 testů Pythonu a 428 kontrol rozhraní WebView. Sestavené EXE prošlo testem spuštění v dočasné složce. Testy fronty, teploty, závěrečného SMART a chybových stavů využívaly simulované operace disku. Obnova živého systému neproběhla. Před zápisem měj nezávislou zálohu.
+
 ## v11.3.1 · Oprava rozhraní aktualizací
 
 Starší verze dokázala najít aktualizaci, ale dlouhé poznámky k vydání odsunuly tlačítka **Aktualizovat nyní** a **Pouze stáhnout a ověřit** mimo viditelnou část okna. Při posouvání textu se navíc pohybovaly jen poznámky.
