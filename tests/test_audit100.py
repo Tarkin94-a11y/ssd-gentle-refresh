@@ -118,7 +118,7 @@ class Final(unittest.TestCase):
             self.assertIn('error',self.api.release_info())
     def test_version_protection(self):
         with patch.object(m,'update_directory',return_value=self.api._data_dir), patch.object(m,'latest_release',side_effect=ValueError()):
-            self.assertIn('error',self.api.release_info('v11.2','x'))
+            self.assertIn('error',self.api.release_info('v11.3','x'))
         self.assertFalse(self.api._starting)
     def volume_check(self,method):
         self.plan()
@@ -137,8 +137,8 @@ class Final(unittest.TestCase):
     def test_reject_other_repo_asset(self):
         class Response(io.BytesIO):
             status=200
-        name='SSDGentleRefresh_v11.2.exe'
-        meta=dict(tag_name='v11.2',draft=False,prerelease=False,immutable=True,assets=[dict(name=name,browser_download_url='https://github.com/Tarkin94-a11y/SSD_Gentle_Refresh/releases/download/v11.2/'+name,digest='sha256:'+'1'*64,state='uploaded',size=1000)])
+        name='SSDGentleRefresh_v11.3.exe'
+        meta=dict(tag_name='v11.3',draft=False,prerelease=False,immutable=True,assets=[dict(name=name,browser_download_url='https://github.com/Tarkin94-a11y/SSD_Gentle_Refresh/releases/download/v11.3/'+name,digest='sha256:'+'1'*64,state='uploaded',size=1000)])
         with patch.object(m,'update_open',return_value=Response(json.dumps(meta).encode())):
             self.assertRaises(ValueError,m.latest_release)
     def test_unknown_method(self):

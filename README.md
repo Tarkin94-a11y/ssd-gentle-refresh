@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-11.1_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-11.2_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -33,15 +33,19 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Download v11.1 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.1)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
+**[Download v11.2 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.2)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
+
+**New in 11.2** · [V4 Full, file scans and partition diagnostics](docs/GUIDE_11_2_EN.md) · [Test results](docs/TESTS_11_2_EN.md)
 
 ## Find slow files before you write
 
 Scan a folder, a game library or a drive. Compare average speed with the fifth percentile (P5) to spot files with slow sections. Review the suggested queue, choose which files to refresh and set a write limit. A later scan shows whether the improvement lasted.
 
-**Back up important data first.** If the drive reports read errors or SMART warnings, prioritize data recovery. Full Refresh skips speed measurements and can substantially increase writes.
+**Back up important data first.** If the drive reports read errors or SMART warnings, prioritize data recovery. V4 Full includes fast files and may substantially increase writes. Speed reporting is optional in V4 Full.
 
 ## Screenshots
+
+[![V4 Full in Pro with simulated data](assets/screenshots/v11.2/en/full.png)](docs/GUIDE_11_2_EN.md)
 
 The v11.1 Pro workspace and SSD Lab use simulated data. Select an image for a larger view.
 
@@ -75,7 +79,7 @@ The v11.1 Pro workspace and SSD Lab use simulated data. Select an image for a la
 - [Scan, refresh, resume and build from source](docs/USER_GUIDE_EN.md)
 - [Stable shortcuts and updates](docs/GUIDE_11_1_EN.md) · [Pro controls](docs/GUIDE_11_0_EN.md)
 - [Game folders](docs/GUIDE_10_4_EN.md) · [EZ speed profiles](docs/GUIDE_10_3_EN.md) · [SSD Lab diagnostics](docs/GUIDE_10_2_EN.md)
-- [Czech README and feature guides](README_CS.md) · [Test report in Czech](docs/TESTS_11_1_CS.md)
+- [Czech README and feature guides](README_CS.md)
 
 ## Support the Project
 

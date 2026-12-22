@@ -2,6 +2,29 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v11.2 · V4 Full and read-only scans
+
+**Selective remains the default.** In Pro, choose **Scan → V4 → Full** to include fast files as well. Analyze the target, review the queue and switch to Refresh. Confirm the write budget and your backup before starting. Full can increase writes substantially.
+
+- Full checks file identity and SHA-256 against the analysis before moving clusters. It checks the resulting allocation and content after the move. Speed reporting is optional.
+- The preview checks SMART, temperature, signs of Windows maintenance and the cluster-rounded write estimate. Exceeding the budget blocks the start.
+- **Scan all files** reads accessible files without building a refresh queue. The log and CSV help explain exclusions. The separate partition test reads logical blocks, including free space.
+- Scan progress distinguishes measured bytes from occupied space. V1 replaces the old v6 label in the operation log.
+
+**Scope and testing.** Full uses Windows NTFS Move on eligible files. Exclusions, minimum size and history still apply. It does not rewrite the partition table, free space or every physical flash cell. Back up important data first. 409 automated tests and 416 WebView2 checks passed. V4 Full moves were simulated. No live system drive refresh was performed.
+
+[English guide](docs/GUIDE_11_2_EN.md) · [Czech guide](docs/GUIDE_11_2_CS.md) · [Test details](docs/TESTS_11_2_EN.md)
+
+### v11.2 · V4 Full in Pro
+
+Screenshots use simulated data. The example queues 94 GiB on a volume with 360 GiB in use.
+
+![Choosing Full under V4](assets/screenshots/v11.2/en/full.png)
+
+| Review files after analysis | Confirm the budget before writing |
+| --- | --- |
+| ![Analysis summary](assets/screenshots/v11.2/en/queue.png) | ![Final confirmation](assets/screenshots/v11.2/en/confirm.png) |
+
 ## v11.1 · Self Update
 
 Run v11.1 as a standard user from your existing application folder. Select **Create or update desktop shortcut**, then **Create and launch stable copy**. The shortcut points to SSDGentleRefresh.exe in the same folder. Install subsequent releases via **Updates → Update now**. Startup checks, automatic downloads and installation on exit are optional and off by default.

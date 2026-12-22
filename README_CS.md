@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-11.1_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-11.2_WebView-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -33,13 +33,21 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Stabilní verze pro Windows x64 · v11.1](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.1)** · [Český návod](docs/GUIDE_11_1_CS.md) · [Protokol testů](docs/TESTS_11_1_CS.md)
+**[Stabilní verze pro Windows x64 · v11.2](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.2)** · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Výsledky testů](docs/RELEASES_CS.md)
 
 ## České návody
 
 [Zástupci a aktualizace](docs/GUIDE_11_1_CS.md) · [Ovládání Pro](docs/GUIDE_11_0_CS.md) · [Herní režim](docs/GUIDE_10_4_CS.md) · [Prahy v EZ](docs/GUIDE_10_3_CS.md) · [Diagnostika SSD Lab](docs/GUIDE_10_2_CS.md)
 
 [Obrázkový průvodce](docs/ILLUSTRATED_10_2_CS.md) · [PDF](docs/SSD_Gentle_Refresh_10_2_CS.pdf) · [Poznámky k vydáním](docs/RELEASES_CS.md)
+
+## v11.2 · V4 Full
+
+V režimu Pro lze do chráněné fronty zařadit i rychlé soubory. Po analýze zkontroluj výběr, limit zápisů a zálohu. Výchozí zůstává selektivní obnova. Samostatný Scan všech souborů a čtení celého oddílu slouží k diagnostice. Nové zobrazení rozlišuje přečtená data a obsazené místo. Log používá označení V1.
+
+Prošlo 409 testů a 416 kontrol rozhraní. Přesuny V4 Full byly simulované. Reálná obnova běžícího systémového oddílu nebyla testována.
+
+[Obrázkový návod](docs/GUIDE_11_2_CS.md)
 
 ## 11.1 · Stálý zástupce a aktualizace na místě
 
@@ -58,7 +66,7 @@ Spusť v11.1 ze složky původní aplikace jako běžný uživatel. Zaškrtni **
 3. Vyber doporučené soubory nebo všechny pomalé položky. Před potvrzením **Refresh** zkontroluj metodu, seznam souborů a limit zápisu v GiB.
 4. Výsledek porovnej s pozdějším Scanem. Krátce po zápisu může rychlost ovlivnit mezipaměť SSD.
 
-**Před obnovou zálohuj důležitá data.** Při chybách čtení nebo varování SMART nejdřív zajisti data a prověř disk. Full Refresh vynechá měření rychlosti a může výrazně zvýšit zápisy.
+**Před obnovou zálohuj důležitá data.** Při chybách čtení nebo varování SMART nejdřív zajisti data a prověř disk. V4 Full může výrazně zvýšit objem zápisů. Měření rychlosti je v něm volitelné.
 
 ## Výběr metody
 
@@ -93,7 +101,7 @@ Po výběru disku nebo složky EZ ukáže připojení, práh a metodu. Běžný 
 
 ### Aktualizace a chybějící ikona
 
-Při potížích s přechodem z 10.2 stáhni 11.1 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v11.1.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
+Při potížích s přechodem z 10.2 stáhni 11.2 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v11.2.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
 
 Ve verzích 10.3 až 11.0 ukládá SSD Lab nové verze do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Po uložení znovu ověří velikost a SHA-256. Soubor nespouští ani nepřepisuje. Přenosná historie a nastavení zůstávají u původního EXE. Chceš-li je zachovat, ukonči starou verzi a umísti ověřené EXE do stejné místní složky jako dosud. Před stěhováním z OneDrivu zálohuj celou složku s daty programu.
 
@@ -161,10 +169,10 @@ V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v11.1_webview.py
+pythonw .\src\ssd_gentle_refresh_v11.2_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v11.1.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v11.2.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Spuštění testů
 

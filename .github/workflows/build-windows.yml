@@ -27,21 +27,21 @@ jobs:
           pip install -r requirements.txt
 
       - name: Syntax check
-        run: python -m py_compile src/ssd_gentle_refresh_v11.1_webview.py
+        run: python -m py_compile src/ssd_gentle_refresh_v11.2_webview.py
 
       - name: Build EXE with PyInstaller
         run: |
           pyinstaller --onefile --console --hide-console hide-early --clean `
             --icon="assets\ssd_felcar.ico" `
             --add-data "assets\ssd_felcar.ico;." `
-            --name SSDGentleRefresh_v11.1 `
-            "src\ssd_gentle_refresh_v11.1_webview.py"
+            --name SSDGentleRefresh_v11.2 `
+            "src\ssd_gentle_refresh_v11.2_webview.py"
 
       - name: Compute SHA-256 checksum
         shell: pwsh
         run: |
-          $hash = (Get-FileHash "dist\SSDGentleRefresh_v11.1.exe" -Algorithm SHA256).Hash
-          "$hash  SSDGentleRefresh_v11.1.exe" | Set-Content "dist\SSDGentleRefresh_v11.1.exe.sha256"
+          $hash = (Get-FileHash "dist\SSDGentleRefresh_v11.2.exe" -Algorithm SHA256).Hash
+          "$hash  SSDGentleRefresh_v11.2.exe" | Set-Content "dist\SSDGentleRefresh_v11.2.exe.sha256"
           Write-Output "SHA256: $hash"
 
       - name: Upload build artifact
@@ -49,8 +49,8 @@ jobs:
         with:
           name: SSDGentleRefresh-windows-x64
           path: |
-            dist/SSDGentleRefresh_v11.1.exe
-            dist/SSDGentleRefresh_v11.1.exe.sha256
+            dist/SSDGentleRefresh_v11.2.exe
+            dist/SSDGentleRefresh_v11.2.exe.sha256
 
       - name: Check for an existing release
         id: published
@@ -69,5 +69,5 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            dist/SSDGentleRefresh_v11.1.exe
-            dist/SSDGentleRefresh_v11.1.exe.sha256
+            dist/SSDGentleRefresh_v11.2.exe
+            dist/SSDGentleRefresh_v11.2.exe.sha256

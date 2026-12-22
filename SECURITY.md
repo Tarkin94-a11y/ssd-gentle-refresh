@@ -10,7 +10,7 @@ Selected game folder paths and filters are stored locally in settings and scan q
 
 ## Offline & Privacy Guarantee
 - **Offline by default** — the updater contacts GitHub only on request or if the user opts into startup checks. In Pro, clicking Updates next to Defaults immediately requests release metadata. Downloading requires a separate click. The updater sends a versioned User-Agent and does not send scan results, file names, disk telemetry or a GitHub access token.
-- **Update verification** — versions 10.0 through 11.0 require a public stable immutable release from Tarkin94-a11y/ssd-gentle-refresh. It checks the expected versioned filename, HTTPS source, size and SHA-256 from the GitHub API before saving. From 10.3 the download goes to %LOCALAPPDATA%\SSDGentleRefresh\Updates with Internet zone metadata and an on-disk verification step. Through v11.0 the app does not execute downloads. This integrity check trusts GitHub metadata and does not independently verify a publisher signature. Users with GitHub CLI can additionally run gh release verify-asset v11.0 SSDGentleRefresh_v11.0.exe.
+- **Update verification** — versions 10.0 through 11.0 require a public stable immutable release from Tarkin94-a11y/ssd-gentle-refresh. It checks the expected versioned filename, HTTPS source, size and SHA-256 from the GitHub API before saving. From 10.3 the download goes to %LOCALAPPDATA%\SSDGentleRefresh\Updates with Internet zone metadata and an on-disk verification step. Through v11.0 the app does not execute downloads. This integrity check trusts GitHub metadata and does not independently verify a publisher signature. Users with GitHub CLI can additionally run gh release verify-asset v11.2 SSDGentleRefresh_v11.2.exe.
 - **Diagnostics** — file scans can update local history. The whole-disk scanner opens the selected device for reading only, discards the raw bytes and keeps aggregate results in memory. Confirm the device number, as this includes all partitions.
 - **Data integrity** — `v1 Safe Replace` writes to a temporary copy, verifies SHA-256 before swapping via `ReplaceFileW`, and preserves NTFS timestamps and extended attributes.
 - **Concurrency protection** — a kernel `Global\SSDGentleRefresh_Disk_<N>` Win32 mutex prevents two instances from running simultaneously on the same physical SSD.
@@ -24,7 +24,7 @@ How to verify and run safely:
 3. Alternatively, build locally with `build.bat` or run directly from source using Python:
    ```powershell
    pip install pywebview
-   pythonw src\ssd_gentle_refresh_v11.1_webview.py
+   pythonw src\ssd_gentle_refresh_v11.2_webview.py
    ```
 
 ## Reporting a Vulnerability

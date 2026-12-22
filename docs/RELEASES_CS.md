@@ -2,6 +2,14 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v11.2 · V4 Full
+
+V režimu Pro lze do chráněné fronty zařadit i rychlé soubory. Po analýze zkontroluj výběr, limit zápisů a zálohu. Výchozí zůstává selektivní obnova. Samostatný Scan všech souborů a čtení celého oddílu slouží k diagnostice. Nové zobrazení rozlišuje přečtená data a obsazené místo. Log používá označení V1.
+
+Prošlo 409 testů a 416 kontrol rozhraní. Přesuny V4 Full byly simulované. Reálná obnova běžícího systémového oddílu nebyla testována.
+
+[Obrázkový návod](GUIDE_11_2_CS.md)
+
 ## v11.1
 
 ### Čeština · Stálý zástupce a aktualizace na místě
