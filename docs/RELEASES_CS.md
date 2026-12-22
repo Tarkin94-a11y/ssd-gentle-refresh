@@ -2,6 +2,22 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v11.3.1 · Oprava rozhraní aktualizací
+
+Starší verze dokázala najít aktualizaci, ale dlouhé poznámky k vydání odsunuly tlačítka **Aktualizovat nyní** a **Pouze stáhnout a ověřit** mimo viditelnou část okna. Při posouvání textu se navíc pohybovaly jen poznámky.
+
+- V **SSD Lab → Aktualizace** se výsledek zobrazí nahoře. Při nové kontrole se panel vrátí na začátek.
+- Dostupná tlačítka jsou nad poznámkami. Podrobnosti rozbalíš kliknutím na **Novinky ve verzi**.
+- Stálá kopie zachovává volby restartu a zálohy. Přenosná kopie umožňuje stažení a ověření souboru. V režimu Jen diagnostika je stahování dál vypnuté. Ověření SHA-256, instalace a metody obnovy SSD zůstaly beze změny.
+
+**Jak přejít ze starší verze** · Posuň dolů krajní pravý posuvník celého okna SSD Lab mimo text poznámek. Pro aktualizaci na místě spusť stálou kopii jako běžný uživatel ze složky s právem zápisu a zvol **Aktualizovat nyní**. Případně [stáhni v11.3.1 a kontrolní součet SHA-256 ručně](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.3.1).
+
+![Tlačítka nad sbalenými poznámkami](../assets/screenshots/v11.3.1/cs/updates.png)
+
+*Na snímku je rozhraní v11.3.1 se simulovanou nabídkou v11.4.*
+
+Prošlo 435 automatických testů a 424 kontrol WebView2. Viditelnost tlačítek jsme ověřili při velikostech 1140 × 820, 1020 × 640 a 800 × 600 v češtině i angličtině. Ověřili jsme také přenosnou kopii a režim Jen diagnostika.
+
 ## v11.3
 
 Windows 10 a 11 x64. Snímky ukazují modelový systémový svazek C: a simulované údaje.

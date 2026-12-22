@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-11.3_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-11.3.1_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -33,9 +33,11 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
+**[v11.3.1 update GUI hotfix](CHANGELOG.md)** · Update and download buttons now appear above collapsible release notes.
+
 **New in v11.3** · [Windows checks, optional restore point and SMART thresholds](docs/GUIDE_11_3_EN.md) · [Changelog](CHANGELOG.md)
 
-**[Download v11.3 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.3)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
+**[Download v11.3.1 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.3.1)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
 
 Scans can now continue at 60% estimated life if wear is the only issue. For the Windows volume, review integrity checks and an optional restore point before refresh. [Verification and limitations](docs/TESTS_11_3_EN.md)
 

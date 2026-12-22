@@ -225,6 +225,9 @@ ok($('autoDownload111').checked&&$('installExit111').checked,'automatic preferen
 await checkRelease();
 ok($('restart111').checked&&$('keep111').checked,'install choices');
 ok($('releaseResult').querySelectorAll('button').length===4,'manual install');
+ok($('xbody').firstElementChild===$('releaseResult'),'update first');
+ok(!$('releaseResult').querySelector('details').open,'collapsed notes');
+ok($('releaseResult').lastElementChild.tagName==='DETAILS','buttons precede notes');
 xo.diagnostic=true;await xrender(5);await checkRelease();
 ok(!$('restart111')&&$('makeStable').disabled&&$('autoDownload111').disabled,'diagnostic mode');
 $('lab20').close();xo.diagnostic=false;

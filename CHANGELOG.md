@@ -2,6 +2,22 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v11.3.1 · Update GUI hotfix
+
+Earlier builds could find a new release while **Update now** and **Download and verify only** were below the visible area. Long release notes had their own scrollbar, making it easy to scroll the notes and miss the controls below.
+
+- The result now appears at the top of **SSD Lab → Updates**. Checking again returns the panel to the top.
+- The available actions appear above the release notes. Expand **Release notes** to read the full text.
+- The restart and backup choices remain available for eligible installations. Portable copies can still download and verify the EXE. Diagnostics-only mode still disables downloads. SHA-256 verification, installation and SSD refresh methods are unchanged.
+
+**Installing from an older version** · Drag the far-right scrollbar of SSD Lab down, outside the notes. For in-place installation, start the stable copy as a standard user from a writable folder and select **Update now**. Alternatively, [download v11.3.1 and its SHA-256 file](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.3.1).
+
+![Update actions above collapsed release notes](assets/screenshots/v11.3.1/en/updates.png)
+
+*The screenshot uses a simulated v11.4 update to demonstrate the v11.3.1 interface.*
+
+435 automated tests and 424 WebView2 checks passed. The layout was checked at 1140 × 820, 1020 × 640 and 800 × 600 in Czech and English, including portable and diagnostics-only scenarios.
+
 ## v11.3
 
 **Windows 10 and 11 x64** · [Illustrated guide](docs/GUIDE_11_3_EN.md) · [Czech guide](docs/GUIDE_11_3_CS.md) · [Test report](docs/TESTS_11_3_EN.md)
