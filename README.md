@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-11.2_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-11.3_WebView-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -33,9 +33,11 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Download v11.2 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.2)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
+**New in v11.3** · [Windows checks, optional restore point and SMART thresholds](docs/GUIDE_11_3_EN.md) · [Changelog](CHANGELOG.md)
 
-**New in 11.2** · [V4 Full, file scans and partition diagnostics](docs/GUIDE_11_2_EN.md) · [Test results](docs/TESTS_11_2_EN.md)
+**[Download v11.3 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.3)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
+
+Scans can now continue at 60% estimated life if wear is the only issue. For the Windows volume, review integrity checks and an optional restore point before refresh. [Verification and limitations](docs/TESTS_11_3_EN.md)
 
 ## Find slow files before you write
 
@@ -44,6 +46,8 @@ Scan a folder, a game library or a drive. Compare average speed with the fifth p
 **Back up important data first.** If the drive reports read errors or SMART warnings, prioritize data recovery. V4 Full includes fast files and may substantially increase writes. Speed reporting is optional in V4 Full.
 
 ## Screenshots
+
+[![Windows protection with a simulated 60% SMART reading](assets/screenshots/v11.3/en/panel.png)](docs/GUIDE_11_3_EN.md)
 
 [![V4 Full in Pro with simulated data](assets/screenshots/v11.2/en/full.png)](docs/GUIDE_11_2_EN.md)
 
@@ -88,7 +92,7 @@ If **SSD Gentle Refresh** saved you time or revived your SSD, you can support fu
   <br />
   <a href="https://ko-fi.com/tarkin94"><img src="https://img.shields.io/badge/Support_on-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support on Ko-fi" /></a>
   <a href="https://paypal.me/Tarkin94"><img src="https://img.shields.io/badge/Donate_via-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="Donate via PayPal" /></a>
-- Star ⭐ this repository and share feedback in [Issues](../../issues).
+- Star ⭐ this repository and share feedback in [Issues](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/issues).
 
 ---
 

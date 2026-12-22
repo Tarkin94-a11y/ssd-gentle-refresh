@@ -1,3 +1,7 @@
+## 11.3
+
+Systémový svazek určuje GUID. SFC /verifyonly a kontroly DISM nepožadují opravu. Vytvoření bodu je volitelné. Samotné opotřebení neblokuje čtení. Obnova souborů pod 30 % zbývající životnosti vyžaduje potvrzení, pod 10 % se zablokuje. Podrobnosti jsou v docs/GUIDE_11_3_CS.md.
+
 ## 11.1 · Stálý zástupce a aktualizace na místě
 
 Spusť v11.1 ze složky původní aplikace jako běžný uživatel. Zaškrtni **Vytvořit nebo aktualizovat zástupce na ploše** a klikni na **Vytvořit a spustit stálou kopii**. Zástupce pak míří na SSDGentleRefresh.exe ve stejné složce. Další verze nainstaluješ přes **Aktualizace → Aktualizovat nyní**. Automatická kontrola, stažení a instalace při ukončení jsou volitelné a standardně vypnuté.

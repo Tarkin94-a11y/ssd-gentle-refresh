@@ -2,6 +2,8 @@
 
 [Overview](../README.md) · [Czech documentation](../README_CS.md)
 
+## 11.3 · [Windows checks and SMART policy](GUIDE_11_3_EN.md)
+
 ## 11.2 · [V4 Full and read-only scans](GUIDE_11_2_EN.md)
 
 [Testing and limitations](TESTS_11_2_EN.md)
@@ -58,7 +60,7 @@ Select a drive or folder and check the link, threshold and method in EZ. Scan an
 
 ### Updating and missing icons
 
-If updating from 10.2 fails, download 11.2 manually from GitHub Releases into a local folder outside OneDrive. Compare the output of Get-FileHash .\SSDGentleRefresh_v11.2.exe with the supplied SHA-256. For access errors or missing icons, check local availability, permissions and Windows Security protection history. Do not run a flagged or mismatched file or disable protection.
+If updating from 10.2 fails, download 11.3 manually from GitHub Releases into a local folder outside OneDrive. Compare the output of Get-FileHash .\SSDGentleRefresh_v11.3.exe with the supplied SHA-256. For access errors or missing icons, check local availability, permissions and Windows Security protection history. Do not run a flagged or mismatched file or disable protection.
 
 In versions 10.3 through 11.0, SSD Lab saves future updates to %LOCALAPPDATA%\SSDGentleRefresh\Updates, checks size and SHA-256 again on disk and never runs or overwrites the EXE. Portable settings and history remain in the original folder. Close the old version and place the verified file in that same local folder to keep them. Back up the entire application data folder before moving from OneDrive.
 
@@ -126,10 +128,10 @@ From the project root in PowerShell run
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v11.2_webview.py
+pythonw .\src\ssd_gentle_refresh_v11.3_webview.py
 ~~~
 
-**build.bat** produces **dist/SSDGentleRefresh_v11.2.exe**. See the [security policy](../SECURITY.md).
+**build.bat** produces **dist/SSDGentleRefresh_v11.3.exe**. See the [security policy](../SECURITY.md).
 
 ## Run the tests
 

@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-11.2_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-11.3_WebView-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -33,7 +33,13 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Stabilní verze pro Windows x64 · v11.2](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.2)** · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Výsledky testů](docs/RELEASES_CS.md)
+**Novinky ve v11.3** · [Návod s obrázky](docs/GUIDE_11_3_CS.md) · [Podrobný changelog](docs/RELEASES_CS.md)
+
+**[Stabilní verze pro Windows x64 · v11.3](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.3)** · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Výsledky testů](docs/RELEASES_CS.md)
+
+Při 60 % odhadované životnosti už samotné opotřebení nezastaví scan. U systémového svazku lze ověřit Windows před obnovou i po ní. Vytvoření bodu obnovení je dobrovolné.
+
+[![Volitelný bod obnovení](assets/screenshots/v11.3/cs/offer.png)](docs/GUIDE_11_3_CS.md)
 
 ## České návody
 
@@ -101,7 +107,7 @@ Po výběru disku nebo složky EZ ukáže připojení, práh a metodu. Běžný 
 
 ### Aktualizace a chybějící ikona
 
-Při potížích s přechodem z 10.2 stáhni 11.2 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v11.2.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
+Při potížích s přechodem z 10.2 stáhni 11.3 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v11.3.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
 
 Ve verzích 10.3 až 11.0 ukládá SSD Lab nové verze do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Po uložení znovu ověří velikost a SHA-256. Soubor nespouští ani nepřepisuje. Přenosná historie a nastavení zůstávají u původního EXE. Chceš-li je zachovat, ukonči starou verzi a umísti ověřené EXE do stejné místní složky jako dosud. Před stěhováním z OneDrivu zálohuj celou složku s daty programu.
 
@@ -169,10 +175,10 @@ V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v11.2_webview.py
+pythonw .\src\ssd_gentle_refresh_v11.3_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v11.2.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v11.3.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Spuštění testů
 

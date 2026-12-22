@@ -1,3 +1,7 @@
+## 11.3
+
+Windows volume detection uses the volume GUID. SFC /verifyonly and DISM health checks request no repairs. Restore point creation is opt-in. SMART wear alone permits reading. File refresh requires confirmation below 30% remaining life and stops below 10%. See docs/GUIDE_11_3_EN.md and docs/TESTS_11_3_EN.md.
+
 ## 11.1 · Stable shortcuts and in-place updates
 
 Run v11.1 as a standard user from your existing application folder. Select **Create or update desktop shortcut**, then **Create and launch stable copy**. The shortcut points to SSDGentleRefresh.exe in the same folder. Install subsequent releases via **Updates → Update now**. Startup checks, automatic downloads and installation on exit are optional and off by default.

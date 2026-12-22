@@ -4,9 +4,9 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v11.2_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v11.3_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != '7ed7755fdb2a911774a773cc20d4c507859a6af82d877ff30ff0164822c04f90':
+if hashlib.sha256(raw).hexdigest() != 'e42e98b4879024c2d8b42b3303ac1e039026c53817ae5dbfffb00872c7a1846d':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 m = ModuleType('review')
 m.__file__ = str(source)
@@ -924,8 +924,9 @@ class Lab(unittest.TestCase):
         self.assertFalse(m.x_busy(dict(queue=0,busy=20)))
         self.assertTrue(m.x_busy(dict(queue=3)))
     def test_health(self):
-        for d in [dict(media_errors=1),dict(crit_warning=1),dict(avail_spare=4,avail_spare_thresh=10),dict(health_pct=50)]:
+        for d in [dict(media_errors=1),dict(crit_warning=1),dict(avail_spare=4,avail_spare_thresh=10)]:
             self.assertTrue(m.x_health(d))
+        self.assertFalse(m.x_health(dict(health_pct=50)))
         self.assertFalse(m.x_health(dict(health_pct=99)))
     def test_power_stop(self):
         stop=threading.Event();stop.set()
@@ -1190,7 +1191,7 @@ class NewFeatures(unittest.TestCase):
     def test_block_download(self):
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(m,'latest_release',side_effect=RuntimeError('invalid')):
-                self.assertRaises(RuntimeError,m.verified_download,'v11.3',folder)
+                self.assertRaises(RuntimeError,m.verified_download,'v11.4',folder)
             self.assertFalse(list(Path(folder).iterdir()))
     def test_gain(self):
         row=dict(avg=50,after=100,size=4096,after_avg=100)
