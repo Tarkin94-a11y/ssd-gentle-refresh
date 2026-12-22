@@ -1,6 +1,6 @@
 ---
-name: Bug report / Hlášení chyby
-about: Report a bug or unexpected behavior / Nahlásit chybu nebo neočekávané chování
+name: Bug report
+about: Report a bug or unexpected behavior
 title: "[Bug] "
 labels: bug
 ---

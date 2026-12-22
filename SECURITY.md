@@ -1,4 +1,4 @@
-# Security Policy / Bezpečnostní zásady
+# Security Policy
 
 ## Self Update in v11.1
 

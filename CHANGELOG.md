@@ -7,7 +7,7 @@ All notable changes to **SSD Gentle Refresh**. For the full historical technical
 Run v11.1 as a standard user from your existing application folder. Select **Create or update desktop shortcut**, then **Create and launch stable copy**. The shortcut points to SSDGentleRefresh.exe in the same folder. Install subsequent releases via **Updates → Update now**. Startup checks, automatic downloads and installation on exit are optional and off by default.
 
 - Update now supports restart, a retained backup and automatic recovery on failed startup. Download-only and portable use remain available.
-- [Český návod](docs/GUIDE_11_1_CS.md) · [English guide](docs/GUIDE_11_1_EN.md) · [Tests](docs/TESTS_11_1_CS.md)
+- [Czech guide](docs/GUIDE_11_1_CS.md) · [English guide](docs/GUIDE_11_1_EN.md) · [Tests](docs/TESTS_11_1_CS.md)
 
 ## v11.0 · Pro sidebar and update shortcut
 
@@ -16,7 +16,7 @@ Run v11.1 as a standard user from your existing application folder. Select **Cre
 - Click **Updates** next to **Defaults** to open SSD Lab and check GitHub immediately. Download and startup checks remain separate choices.
 - The graph, heatmap, queue, log, history and help retain their v10.4 tabs. EZ mode and the V1–V4 refresh algorithms are unchanged.
 
-[English guide](docs/GUIDE_11_0_EN.md) · [Český návod](docs/GUIDE_11_0_CS.md) · [Test report (Czech)](docs/TESTS_11_0_CS.md)
+[English guide](docs/GUIDE_11_0_EN.md) · [Czech guide](docs/GUIDE_11_0_CS.md) · [Test report (Czech)](docs/TESTS_11_0_CS.md)
 
 ## v10.4 · Game mode and multi-folder selection
 
@@ -28,13 +28,13 @@ Open **Game mode…** on the main screen or **SSD Lab → Games**. Select games 
 
 Back up important files and close games, clients and updates before refreshing. Use Diagnostics only for an initial scan.
 
-[Český návod](docs/GUIDE_10_4_CS.md) · [English guide](docs/GUIDE_10_4_EN.md) · [Test report](docs/TESTS_10_4_CS.md) · [Screenshot](assets/screenshots/v10.4/game-selection.png)
+[Czech guide](docs/GUIDE_10_4_CS.md) · [English guide](docs/GUIDE_10_4_EN.md) · [Test report](docs/TESTS_10_4_CS.md) · [Screenshot](assets/screenshots/v10.4/game-selection.png)
 
 ## v10.3 · EZ thresholds and SSD Lab updates
 
 - EZ shows the active PCIe link, threshold and method. Both scans resolve folder targets. Active generation and lane count determine system and data defaults. Missing telemetry is labeled. V4 protections remain enabled.
 - SSD Lab uses a local update folder, records the Internet zone and verifies the saved EXE again. The existing app stays intact.
-- [Český návod](docs/GUIDE_10_3_CS.md) · [English guide](docs/GUIDE_10_3_EN.md) · [Test report](docs/TESTS_10_3_CS.md)
+- [Czech guide](docs/GUIDE_10_3_CS.md) · [English guide](docs/GUIDE_10_3_EN.md) · [Test report](docs/TESTS_10_3_CS.md)
 
 ## v10.2 · Choosing what to refresh
 
@@ -47,265 +47,9 @@ Select a drive in Pro. A check mark identifies the speed profile matched to the 
 - **Connection** shows reported link speed, width, firmware and volume information.
 - **Results V1–V4** compares verified refreshes and estimates one sequential read. **Schedule** adds 30, 90 and 180 day checks.
 
-[User guide](docs/GUIDE_10_2_EN.md) · [Český návod](docs/GUIDE_10_2_CS.md) · [Test report](docs/TESTS_10_2_CS.md)
+[User guide](docs/GUIDE_10_2_EN.md) · [Czech guide](docs/GUIDE_10_2_CS.md) · [Test report](docs/TESTS_10_2_CS.md)
 
-### Obrázkový průvodce verzí 10.2
-
-[Stáhnout PDF · 12 stran](docs/SSD_Gentle_Refresh_10_2_CS.pdf) · [Galerie snímků](README_CS.md#screenshoty) · [Screenshot gallery](README.md#screenshots)
-
-Rozklikni název funkce pro postup a snímek obrazovky. Snímky používají ukázková data. Změny prahů pro EZ z verze 10.3 jsou v úvodu tohoto changelogu.
-
-<details>
-<summary><strong>1. Novinky v SSD Gentle Refresh</strong></summary>
-
-**Pro → karta disku → SSD Lab**
-
-Začni výběrem disku. Vpravo nahoře otevři SSD Lab. Sedm nových záložek najdeš za položkou Latence a LBA. Na menší obrazovce se část nabídky přesune na další řádek.
-
-![Režim Pro](assets/screenshots/v10.2/pro.png)
-
-**Chci zjistit, co je pomalé**
-
-Pro rychlou orientaci otevři Quick Scan. Projdi pak soubory běžným Scanem a porovnej jejich stáří. U hry můžeš nejprve vybrat instalaci v záložce Hry.
-
-**Chci se rozhodnout, co obnovit**
-
-Rozpočet pomůže vybrat soubory. Výsledky V1–V4 a Plánování ukážou přínos a jeho trvání.
-
-> Před obnovou měj zálohu. Při chybách čtení nebo varování SMART dej přednost záchraně dat.
-
-</details>
-
-<details>
-<summary><strong>2. Automatický profil disku</strong></summary>
-
-**Pro → SSD Lab → Nastavení → Profil podle generace**
-
-Zapni Profil podle generace, klikni na Uložit nastavení a vyber nahoře kartu disku. Zatržítko u rychlého profilu ukazuje shodu prahu a minimální velikosti souboru.
-
-![Automatický profil](assets/screenshots/v10.2/profiles.png)
-
-**Co se nastaví v Pro**
-
-Gen5 vybere 3 500 MB/s, Gen4 2 500 a Gen3 1 500. U všech je minimum 8 MiB. SATA a ATA mají 250 MB/s a 4 MiB. U USB a neznámé generace zkontroluj hodnoty ručně.
-
-**Které volby zůstanou**
-
-Výběr disku zachová metodu a ochrany. Ruční kliknutí na rychlý profil mění i metodu. Dole můžeš zadat minimální stáří ve dnech. Nula filtr vypíná. Po změně ulož nastavení a spusť nový Scan.
-
-> V EZ 10.2 má systémový svazek pevně 1 000 MB/s a V4. Automatika podle šířky linky přišla až v 10.3.
-
-</details>
-
-<details>
-<summary><strong>3. Je disk připojený naplno?</strong></summary>
-
-**Pro → SSD Lab → Připojení**
-
-Porovnej řádky PCIe a PCIe max. První popisuje současné připojení, druhý hlášené maximum. Číslo za × udává počet linek.
-
-![Připojení](assets/screenshots/v10.2/connection.png)
-
-**Jak číst ukázku**
-
-Ukázkový disk hlásí Gen5 ×4, ale právě běží na Gen4 ×4. Profil Pro proto zvolí 2 500 MB/s. Pokud je pomalý celý disk, prověř podporu slotu a sdílení linek na základní desce.
-
-**Když údaje chybějí**
-
-Uvidíš také firmware, souborový systém, velikost clusteru a sektorů, TRIM, teplotu a dostupné údaje SMART. Rozhraní USB může část údajů skrýt. Pomlčka sama o sobě neznamená závadu.
-
-> V 10.2 má Pro přednostně aktuální generaci. Když ji Windows nehlásí, použije hlášené maximum.
-
-</details>
-
-<details>
-<summary><strong>4. Rychlá kontrola souborů</strong></summary>
-
-**EZ → Quick Scan   /   Pro → SSD Lab → Quick Scan**
-
-Vyber disk nebo složku, nastav hloubku a klikni na Quick Scan. Pro první orientaci stačí 0,25 %. Standard měří 2 % a Extended 10 % souborů v každé skupině podle stáří a velikosti.
-
-![Quick Scan](assets/screenshots/v10.2/quick-scan.png)
-
-**Co se přečte**
-
-Ze souborů od 4 MiB vybere program nejvýše 512 vzorků na skupinu. V každém změří jeden blok 4 MiB. Pomalý blok přečte ještě dvakrát a použije prostřední ze tří rychlostí.
-
-**Co dělat s výsledkem**
-
-V tabulce je až 100 nejpomalejších vzorků. Porovnej první čtení a výslednou rychlost. Quick Scan nemění frontu. Pro výběr k obnově spusť běžný Scan stejného cíle.
-
-> V EZ 10.2 mohl Quick Scan u podsložky použít 1 500 MB/s. Zkontroluj uvedený práh nebo jej nastav ručně v Pro.
-
-</details>
-
-<details>
-<summary><strong>5. Výběr hry bez hledání cesty</strong></summary>
-
-**Pro → SSD Lab → Hry**
-
-Zavři hru, klienta a aktualizace. V seznamu klikni na jméno hry. Tím nastavíš cíl Scanu. Chybějící instalaci přidej přes Přidat složku pro aktuální relaci.
-
-![Hry](assets/screenshots/v10.2/games.png)
-
-**Co aplikace hledá**
-
-Prochází známá umístění a dostupné registrace Steam, Epic, GOG, Ubisoft, EA a Battle.net. Změřeno GiB ukazuje objem už změřených souborů hry. Celá instalace může být větší.
-
-**Jak omezit rozsah**
-
-Ponech Jen herní archivy, pokud tě zajímají velké balíky dat. Program vynechává známé složky uložených pozic, nastavení a modů. Nestandardní cesty zkontroluj ve frontě ručně.
-
-> Kliknutí na hru nastaví Scan. Změnou cílové cesty herní režim opustíš.
-
-</details>
-
-<details>
-<summary><strong>6. Zpomalují hlavně stará data?</strong></summary>
-
-**Pro → SSD Lab → Stáří a soubory**
-
-V Nastavení zapni Historie a mapa, ulož změny a spusť běžný Scan. Po dokončení vyber běh a klikni na věkovou skupinu. Konkrétní soubor najdeš i podle části cesty.
-
-![Stáří a soubory](assets/screenshots/v10.2/data-age.png)
-
-**Jak číst barevný přehled**
-
-Barva vyjadřuje podíl objemu pod prahem AVG. Šedá znamená chybějící měření. V příkladu mají nejmladší soubory průměr 4 120 MB/s a nejstarší 1 320 MB/s. Porovnej podobně velké soubory.
-
-**Jak hledat příčinu**
-
-Sleduj upozornění nad tabulkou. Výsledek může ovlivnit teplota od 65 °C, souběžná zátěž nebo výkyvy při opakovaném čtení. Pokud je pomalé vše, zkontroluj i Připojení a měření zopakuj v klidu.
-
-> Stáří se počítá od poslední změny souboru. Skutečné datum zápisu do paměti NAND aplikace nezná.
-
-</details>
-
-<details>
-<summary><strong>7. Která část souboru zdržuje?</strong></summary>
-
-**Pro → SSD Lab → Stáří a soubory → klikni na cestu**
-
-Pod tabulkou věkových tříd vyber soubor. Pruh ukazuje, kde byly při čtení nejvyšší prodlevy. V tabulce najdeš až 32 nejpomalejších bloků.
-
-![Detail souboru](assets/screenshots/v10.2/file-detail.png)
-
-**Jak číst jeden řádek**
-
-Offset B je poloha od začátku souboru v bajtech. Vedle vidíš velikost bloku, rychlost, dobu čtení a případně počáteční logickou adresu LBA. P99 se ukáže od 100 čtení.
-
-**Jak ověřit podezřelou část**
-
-Klikni na číslo ve sloupci Offset B. Aplikace zkusí blok třikrát přečíst. Výsledky porovnej s původním měřením. Pokud je pomalý jen první pokus, může se projevovat zátěž nebo mezipaměť.
-
-> Kontrolní čtení vyžaduje stejnou identitu souboru a svazku. Výběr ve frontě zachová.
-
-</details>
-
-<details>
-<summary><strong>8. Vzorkování celého zařízení</strong></summary>
-
-**Pro → SSD Lab → Latence a LBA → Celý disk**
-
-Mapa LBA už existovala ve verzi 10.1. Verze 10.2 přidala volbu rozsahu čtení. Vyber kořen jednotky, spusť aplikaci jako správce a před potvrzením zkontroluj číslo a kapacitu fyzického disku.
-
-![Celý disk](assets/screenshots/v10.2/whole-drive.png)
-
-**Co znamenají procenta**
-
-Quick 0,25 %, Standard 2 % a Extended 10 % rozkládají měření po adresním prostoru zařízení. Full čte celé zařízení. Test může zahrnout i jiné oddíly a volné místo na stejném SSD.
-
-**Kdy to použít**
-
-Pro kontrolu složky zvol Quick Scan. Pro hledání pomalé oblasti bez ohledu na soubory použij Celý disk. Podíl skutečně přečtených bajtů najdeš v Pokrytí.
-
-> Test pouze čte. Full může trvat hodiny. Při chybě čtení se test zastaví.
-
-</details>
-
-<details>
-<summary><strong>9. Mapa skutečného pokrytí</strong></summary>
-
-**Pro → SSD Lab → Pokrytí**
-
-Vyber uložený průchod. Mapa dělí zařízení na 512 oblastí. Kliknutím na políčko zobrazíš rozsah LBA, skutečně změřené bajty, nejvyšší latenci, datum a četnost překročení limitu.
-
-![Pokrytí](assets/screenshots/v10.2/coverage.png)
-
-**Co znamenají barvy**
-
-Šedá značí bez měření, modrá částečné a zelená celé pokrytí. Oranžová označuje překročený limit latence a červená opakované překročení. Srovnávej průchody s podobným blokem a limitem.
-
-**Jak navázat po přerušení**
-
-Po zastavení Full vyber přerušený záznam a klikni na Pokračovat. Tlačítko se objeví jen u vhodného nedokončeného běhu. Program ověřuje identitu a rozložení disku. Uchovává posledních 30 průchodů.
-
-> Na obrázku je hotový průchod. I při 100% pokrytí mohou být některé oblasti pomalé.
-
-</details>
-
-<details>
-<summary><strong>10. Co obnovit při omezeném zápisu</strong></summary>
-
-**Pro → běžný Scan → výběr ve frontě → SSD Lab → Rozpočet**
-
-Zadej limit v GiB, vyber způsob řazení a klikni na Spočítat návrh. Aplikace vybírá z označených souborů ve frontě. V ukázce navrhuje tři soubory o celkové velikosti 6 GiB.
-
-![Rozpočet](assets/screenshots/v10.2/budget.png)
-
-**Jak vybrat pořadí**
-
-Sekundy / GiB upřednostní větší přínos na jednotku zápisu. Největší úspora času zvýhodní celkový čas. Nejmenší zápis začne nejlevnějšími položkami. Odhad předpokládá dosažení rychlostního prahu.
-
-**Jak návrh použít**
-
-Ponechat zaškrtnutý jen tento výběr upraví aktuální frontu. Před potvrzením obnovy ji zkontroluj. Samostatný limit TBW platí dál. Návrh nemusí být optimální pro každou kombinaci souborů.
-
-> Výpočet ani úprava výběru nespustí Refresh. Odhad zápisů programu se může lišit od interních zápisů NAND.
-
-</details>
-
-<details>
-<summary><strong>11. Kolik času obnova ušetřila?</strong></summary>
-
-**Pro → SSD Lab → Výsledky V1–V4**
-
-Vyber svazek. Tabulka zahrnuje úspěšné obnovy od verze 10.2 s ověřením SHA a měřením před i po. Zobrazuje objem, zápisy, časový rozdíl a úsporu na GiB.
-
-![Výsledky V1–V4](assets/screenshots/v10.2/results.png)
-
-**Příklad z tabulky**
-
-U V1 klesl odhad jednoho sekvenčního přečtení z 8 na 3,2 sekundy. Rozdíl je 4,8 sekundy. Při zápisu 8 GiB to vychází na 0,6 sekundy na GiB. Záporná úspora znamená zpomalení.
-
-**Jak porovnat metody**
-
-Experimentální srovnání vybírá podobné velikosti souborů, stejné bloky a blízké výchozí rychlosti. Pokud chybí srovnatelné záznamy, tabulka zůstane prázdná. Aplikace kvůli porovnání znovu nezapisuje.
-
-> Čas načítání hry závisí také na procesoru a dekompresi. Jedna tabulka neurčuje nejlepší metodu pro všechny disky.
-
-</details>
-
-<details>
-<summary><strong>12. Jak dlouho zrychlení vydrží?</strong></summary>
-
-**Pro → SSD Lab → Plánování → Ověřit po 30, 90 a 180 dnech**
-
-Zaškrtni dlouhodobé ověření a klikni na Uložit nastavení. Termíny se přidají k budoucím obnovám s ověřeným SHA‑256. Zvlášť lze zapnout kontrolu po 24 hodinách, 7 dnech a restartu.
-
-![Plánování](assets/screenshots/v10.2/schedule.png)
-
-**Kdy se kontrola provede**
-
-Aplikace musí běžet a disk musí být připojený. Pokud se měření opozdí, uloží se skutečný čas. V Plánování můžeš také spustit čekající kontroly hned.
-
-**Kde najdeš výsledky**
-
-Ve Výsledcích V1–V4 sleduj dlouhodobé mediány a jednotlivé soubory. Porovnej rychlost těsně po obnově s následnou kontrolou. Tři tečky znamenají čekání a výstraha neúspěšnou kontrolu.
-
-> Změněný nebo nedostupný soubor se nepočítá jako úspěšně ověřený. Kontroly nespouštějí automatický Refresh.
-
-</details>
+[Illustrated guide in Czech](docs/ILLUSTRATED_10_2_CS.md)
 
 ### Verification for 10.2
 
@@ -392,12 +136,12 @@ Includes editable v1–v3 presets, locked v4 safeguards, reset, seven exclusion 
 UX cleanup release on top of `v9.19.1 WebView`:
 
 - **Intuitive `v1–v4` Refresh Method numbering** (ordered from simplest/safest data method to strictest OS protection):
-  | Value | Czech label | English label |
-  | --- | --- | --- |
-  | `replace` | **`v1 Bezpečný přepis (kopie + SHA-256 — hry/data)`** | **`v1 Safe Replace (.tmp copy + SHA-256 — games/data)`** |
-  | `hybrid` | **`v2 Systémový hybrid (Windows/WinSxS + v1 pro data)`** | **`v2 System Hybrid (Windows/WinSxS + v1 for data)`** |
-  | `move` | **`v3 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše)`** | **`v3 Pure NTFS Move (FSCTL_MOVE_FILE for all)`** |
-  | `safe` | **`v4 System Safe (pro C:\ — jen Move + přísné ochrany)`** | **`v4 System Safe (for C:\ — Move only + strict guards)`** |
+  | Value | English label |
+  | --- | --- |
+  | `replace` | **`v1 Safe Replace (.tmp copy + SHA-256 — games/data)`** |
+  | `hybrid` | **`v2 System Hybrid (Windows/WinSxS + v1 for data)`** |
+  | `move` | **`v3 Pure NTFS Move (FSCTL_MOVE_FILE for all)`** |
+  | `safe` | **`v4 System Safe (for C:\ — Move only + strict guards)`** |
 - **Moved `System Safe` out of `SSD Lab → Settings` into the Method dropdown (`v4 System Safe`):**
   - Removed the duplicate `System Safe` checkbox from `SSD Lab → Settings` (8 switches remain).
   - Selecting `v4 System Safe` immediately displays `SSD Lab · v4 Safe` in the header, preserves `method: "safe"` in `last_config` (`config.json`) and `labPolicy()`, activates `opts["safe"] = True` with strict `NTFS Move` + mandatory `SHA-256` + `Anti-jitter` + thermal/SMART guards + `X_SYSTEM` exclusions on the backend, and normalizes `qWarnMethod` against `safe` queues.
@@ -410,7 +154,7 @@ UX cleanup release on top of `v9.19.1 WebView`:
 UX hardening patch release on top of `v9.19 WebView`:
 
 - **Diagnostics-only visual & functional lock (`SSD Lab → Settings → Diagnostics only`):**
-  - Enabling and saving **`Diagnostics only`** now immediately highlights `SSD Lab · Read only` / `SSD Lab · Jen čtení` in amber, switches back to **`Scan`**, and visibly **disables and greys out** **`Refresh (write)` / `Refresh (obnova)`**, **`TRIM (defrag /L)`**, **`Auto-TRIM`**, and **`+ TMP` / `+ BAK`** inside `SSD Lab → Recovery` with localized tooltips explaining why.
+  - Enabling and saving **`Diagnostics only`** now immediately highlights `SSD Lab · Read only` in amber, switches back to **`Scan`**, and visibly **disables and greys out** **`Refresh (write)`**, **`TRIM (defrag /L)`**, **`Auto-TRIM`**, and **`+ TMP` / `+ BAK`** inside `SSD Lab → Recovery` with localized tooltips explaining why.
   - Blocks programmatic `setMode(true)` and `xrecover(..., "tmp"|"bak")`, and preserves the lock when `setControlsDisabled(false)` re-enables controls after a `Scan` finishes.
 - **Clearer button & UI terminology (`DRY-RUN` → `Scan`, `APPLY` → `Refresh`):**
   - Updated 91 UI-facing strings across HTML, `I18N.cs`, `I18N.en`, Help, tooltips, confirmation modals, toasts, and `SSD Lab` (`Scan (read)` / `Refresh (write)`, `▶ Start Scan`, `▶ Refresh from Scan`, `▶ Start Refresh`, `Periodic Scan`, `Scan → Refresh`, etc.).
@@ -474,7 +218,7 @@ For huge files (e.g. a `100 GiB` VM disk or game archive) where only a few zones
 *Note: Requires a completed `DRY-RUN` with identical mode and block size. Unconfirmed ranges skip the file; never silently falls back to full-file rewrite.*
 
 ### 3. Dedicated NTFS Heatmap Tab (moved next to Measurement Graph)
-The **512-region NTFS logical cluster heatmap** (`Mapa a soubory`) has been moved out of the `SSD Lab` dialog into a first-class tab right next to **Measurement Graph** (`Graf měření | Heatmapa | Fronta | Výstup operací | Historie (.jsonl) | ? Nápověda`).
+The **512-region NTFS logical cluster heatmap** has been moved out of the `SSD Lab` dialog into a first-class tab right next to **Measurement Graph**.
 
 - **Legend:** red (`< 60 %` of threshold), amber (`< threshold`), green (`≥ threshold`), grey (no data / unmeasured).
 - Click any region to filter files, search by path (with `Enter` key support), click a file path to inspect historical trend, and export standalone **HTML reports**.

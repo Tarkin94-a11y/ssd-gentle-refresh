@@ -1,8 +1,8 @@
 # SSD Gentle Refresh v11.0 · Pro mode
 
-[Download v11.0 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.0). The screenshots below use simulated data and the Czech interface.
+[Download v11.0 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.0). The linked screenshots use simulated data and the Czech interface.
 
-![Pro sidebar and original workspace](../assets/screenshots/v11.0/pro.png)
+[Pro sidebar and original workspace (Czech screenshot)](../assets/screenshots/v11.0/pro.png)
 
 ## From Scan to Refresh
 
@@ -15,6 +15,6 @@
 
 Click **Updates** next to **Defaults**. SSD Lab opens and requests release metadata from GitHub immediately. An internet connection is required. Checking does not enable startup checks or download an EXE. Choose **Download and verify** separately if a newer version is available. Diagnostics-only mode disables downloads.
 
-![Compact window with the Updates button](../assets/screenshots/v11.0/compact.png)
+[Compact window with the Updates button (Czech screenshot)](../assets/screenshots/v11.0/compact.png)
 
 EZ retains its simplified interface. Switch to Pro to access the shortcut. Running from a different folder does not automatically migrate portable settings or history.

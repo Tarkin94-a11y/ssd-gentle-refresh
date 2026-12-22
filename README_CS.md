@@ -35,6 +35,12 @@
 
 **[Stabilní verze pro Windows x64 · v11.1](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.1)** · [Český návod](docs/GUIDE_11_1_CS.md) · [Protokol testů](docs/TESTS_11_1_CS.md)
 
+## České návody
+
+[Zástupci a aktualizace](docs/GUIDE_11_1_CS.md) · [Ovládání Pro](docs/GUIDE_11_0_CS.md) · [Herní režim](docs/GUIDE_10_4_CS.md) · [Prahy v EZ](docs/GUIDE_10_3_CS.md) · [Diagnostika SSD Lab](docs/GUIDE_10_2_CS.md)
+
+[Obrázkový průvodce](docs/ILLUSTRATED_10_2_CS.md) · [PDF](docs/SSD_Gentle_Refresh_10_2_CS.pdf) · [Poznámky k vydáním](docs/RELEASES_CS.md)
+
 ## 11.1 · Stálý zástupce a aktualizace na místě
 
 Spusť v11.1 ze složky původní aplikace jako běžný uživatel. Zaškrtni **Vytvořit nebo aktualizovat zástupce na ploše** a klikni na **Vytvořit a spustit stálou kopii**. Zástupce pak míří na SSDGentleRefresh.exe ve stejné složce. Další verze nainstaluješ přes **Aktualizace → Aktualizovat nyní**. Automatická kontrola, stažení a instalace při ukončení jsou volitelné a standardně vypnuté.
@@ -199,7 +205,7 @@ python -X utf8 tests/test_ui_100.py
 
 **Verze 10.2** · Ukázková data. Kliknutím zvětšíš obrázek.
 
-[Obrázkový průvodce v PDF](docs/SSD_Gentle_Refresh_10_2_CS.pdf) · [Novinky krok za krokem](CHANGELOG.md#v102--choosing-what-to-refresh)
+[Obrázkový průvodce v PDF](docs/SSD_Gentle_Refresh_10_2_CS.pdf) · [Novinky krok za krokem](docs/ILLUSTRATED_10_2_CS.md)
 
 | Režim Pro | Automatický profil | Připojení |
 | :---: | :---: | :---: |

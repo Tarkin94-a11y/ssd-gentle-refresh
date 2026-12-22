@@ -1,0 +1,400 @@
+# Poznámky k vydáním
+
+[Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
+
+## v11.1
+
+### Čeština · Stálý zástupce a aktualizace na místě
+
+**Přechod z v11.0 a starších verzí vyžaduje jedno ruční spuštění.** Dokonči úlohy, ukonči starou aplikaci a spusť SSDGentleRefresh_v11.1.exe z její původní zapisovatelné složky jako běžný uživatel. Nastavení a historie tak zůstanou ve stejné složce.
+
+1. Zaškrtni vytvoření nebo aktualizaci zástupce na ploše, případně v nabídce Start.
+2. Vyber **Vytvořit a spustit stálou kopii**. Zástupce bude mířit na SSDGentleRefresh.exe.
+3. Další vydání nainstaluješ přes **Aktualizace → Aktualizovat nyní**. Můžeš zvolit restart a ponechání zálohy. Přenosný režim zůstává dostupný.
+
+Automatická kontrola, stažení a instalace při ukončení jsou volitelné. Instalace vyžaduje připojení k internetu i při ukončení. Při chybě startu se pomocník pokusí obnovit původní EXE.
+
+[Český návod](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v11.1/docs/GUIDE_11_1_CS.md) · [Testy](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v11.1/docs/TESTS_11_1_CS.md)
+
+## v11.0
+
+V režimu Pro vybereš metodu V1–V4 v jedné řadě. Tlačítko **Jak funguje?** vysvětlí postup i potřebná oprávnění. Levý panel si pamatuje rozbalené skupiny a ukazuje aktivní volby i povinné ochrany. Pro V4 zvol metodu už před Scanem.
+
+- **Aktualizace** vedle **Výchozí** rovnou zkontroluje GitHub. Stažení potvrdíš zvlášť.
+- Graf, heatmapa, fronta a SSD Lab zůstaly na původním místě. EZ a algoritmy obnovy V1–V4 se nemění.
+- Z v10.4 otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Po stažení a ověření ukonči starou verzi a spusť nové EXE ručně. Pro zachování přenosného nastavení a historie použij původní složku.
+
+[Český návod](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v11.0/docs/GUIDE_11_0_CS.md) · [Výsledky testů](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v11.0/docs/TESTS_11_0_CS.md)
+
+## v10.4
+
+### 10.4 · Herní režim pro více složek
+
+V hlavním okně klikni na **Herní režim…** nebo otevři **SSD Lab → Hry**. Zaškrtni hry, případně přidej vlastní složky na stejném svazku. Potvrď **Použít výběr** a spusť **Herní Scan**. Pokud vybereš dvě podsložky, Scan projde pouze je, i když pole cíle ukazuje jejich společnou cestu.
+
+- **Jen archivy** lze zapnout přímo v hlavním okně. Filtr zahrnuje i přípony .dat a .bin. Před obnovou zkontroluj frontu.
+- Výběr se ukládá místně. Známé složky uložených pozic, nastavení a modů jsou ve výchozím stavu vyloučené. V4 výluky zachová vždy.
+- Kontrolu běžících her a klientů lze vypnout pro měření. Před obnovou je povinná. Po změně složek nebo filtrů spusť nový Herní Scan. Quick Scan frontu pro obnovu nevytvoří.
+
+Před obnovou zálohuj důležité soubory a zavři hry, klienty i aktualizace. Pro první měření stačí režim Jen diagnostika.
+
+[Český návod](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v10.4/docs/GUIDE_10_4_CS.md) · [Protokol testů](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v10.4/docs/TESTS_10_4_CS.md) · [Ukázka výběru her](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v10.4/assets/screenshots/v10.4/game-selection.png)
+
+## v10.3
+
+### 10.3 · Jak EZ vybírá práh
+
+Po výběru disku nebo složky EZ ukáže připojení, práh a metodu. Běžný Scan i Quick Scan volí stejný základ podle skutečného svazku. Na systémovém svazku zůstávají ochrany V4 a minimum 4 MiB. Vyšší práh může označit víc souborů. Před obnovou zopakuj Scan a zkontroluj frontu.
+
+| PCIe | ×1 | ×2 | ≥ ×4 |
+|---|---:|---:|---:|
+| Gen1 | 100 | 200 | 400 |
+| Gen2 | 200 | 400 | 800 |
+| Gen3 | 400 | 800 | 1500 |
+| Gen4 | 800 | 1600 | 2500 |
+| Gen5+ | 1600 | 3200 | 3500 |
+
+Předvolby jsou v MB/s. SATA, ATA a USB používají 250 MB/s. Bez aktuální generace PCIe použije EZ 1500 MB/s, bez šířky sloupec ×4. V obou případech upozorní na náhradní práh. V Pro můžeš zadat vlastní hodnotu. Běžný Scan odvozuje P5 jako 60 % prahu AVG. Volitelný adaptivní práh může při běžném Scanu měnit základ podle historie a velikosti souboru. Quick Scan měří vzorek s pevným prahem.
+
+### Aktualizace a chybějící ikona
+
+Při potížích s přechodem z 10.2 stáhni 10.3 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v10.3.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
+
+Od 10.3 ukládá SSD Lab nové verze do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Po uložení znovu ověří velikost a SHA-256. Soubor nespouští ani nepřepisuje. Přenosná historie a nastavení zůstávají u původního EXE. Chceš-li je zachovat, ukonči starou verzi a umísti ověřené EXE do stejné místní složky jako dosud. Před stěhováním z OneDrivu zálohuj celou složku s daty programu.
+
+Prošlo 352 testů Pythonu a 363 kontrol WebView2. EXE nemá podpis Authenticode.
+
+## v10.2
+
+[Obrázkový průvodce v PDF](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/docs/SSD_Gentle_Refresh_10_2_CS.pdf) · [Galerie 12 snímků](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/README_CS.md#screenshoty)
+
+V Pro režimu vyber disk. ✓ označí rychlostní předvolbu podle aktuální generace PCIe. V SSD Lab můžeš automatiku vypnout. Pro první orientační měření otevři Quick Scan. Před obnovou spusť běžný Scan a zkontroluj frontu.
+
+- **Stáří a soubory** nabízí věkové skupiny, vysvětlení možných příčin zpomalení, přehled latencí a opakované čtení konkrétního bloku.
+- **Latence a LBA** přidává vzorkování celého zařízení. V **Pokrytí** najdeš přesné počty přečtených bajtů a pokračování přerušeného Full čtení.
+- **Rozpočet** navrhne výběr podle odhadované časové úspory a objemu zápisů. Před potvrzením výběr zkontroluj.
+- **Hry** pomáhají vybrat složku hry, omezit Scan na archivy a vynechat známá umístění osobních souborů.
+- **Připojení** ukáže dostupnou generaci, šířku linky, firmware a vlastnosti svazku.
+- **Výsledky V1–V4** porovnávají ověřené obnovy a odhadují čas jednoho čtení. V **Plánování** lze přidat kontrolu po 30, 90 a 180 dnech.
+
+Po aktualizaci spusť nový **Scan**. Quick Scan slouží jen k orientaci a nemění frontu. Před obnovou zálohuj důležitá data.
+
+[Český návod](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v10.2/docs/GUIDE_10_2_CS.md) · [Protokol testů](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v10.2/docs/TESTS_10_2_CS.md)
+
+### Novinky krok za krokem
+
+Rozklikni název funkce pro návod a snímek rozhraní 10.2. Všechny hodnoty jsou ukázkové.
+
+<details>
+<summary><strong>1. Novinky v SSD Gentle Refresh</strong></summary>
+
+**Pro → karta disku → SSD Lab**
+
+Začni výběrem disku. Vpravo nahoře otevři SSD Lab. Sedm nových záložek najdeš za položkou Latence a LBA. Na menší obrazovce se část nabídky přesune na další řádek.
+
+![Režim Pro](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/assets/screenshots/v10.2/pro.png)
+
+**Chci zjistit, co je pomalé**
+
+Pro rychlou orientaci otevři Quick Scan. Projdi pak soubory běžným Scanem a porovnej jejich stáří. U hry můžeš nejprve vybrat instalaci v záložce Hry.
+
+**Chci se rozhodnout, co obnovit**
+
+Rozpočet pomůže vybrat soubory. Výsledky V1–V4 a Plánování ukážou přínos a jeho trvání.
+
+> Před obnovou měj zálohu. Při chybách čtení nebo varování SMART dej přednost záchraně dat.
+
+</details>
+
+<details>
+<summary><strong>2. Automatický profil disku</strong></summary>
+
+**Pro → SSD Lab → Nastavení → Profil podle generace**
+
+Zapni Profil podle generace, klikni na Uložit nastavení a vyber nahoře kartu disku. Zatržítko u rychlého profilu ukazuje shodu prahu a minimální velikosti souboru.
+
+![Automatický profil](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/assets/screenshots/v10.2/profiles.png)
+
+**Co se nastaví v Pro**
+
+Gen5 vybere 3 500 MB/s, Gen4 2 500 a Gen3 1 500. U všech je minimum 8 MiB. SATA a ATA mají 250 MB/s a 4 MiB. U USB a neznámé generace zkontroluj hodnoty ručně.
+
+**Které volby zůstanou**
+
+Výběr disku zachová metodu a ochrany. Ruční kliknutí na rychlý profil mění i metodu. Dole můžeš zadat minimální stáří ve dnech. Nula filtr vypíná. Po změně ulož nastavení a spusť nový Scan.
+
+> V EZ 10.2 má systémový svazek pevně 1 000 MB/s a V4. Automatika podle šířky linky přišla až v 10.3.
+
+</details>
+
+<details>
+<summary><strong>3. Je disk připojený naplno?</strong></summary>
+
+**Pro → SSD Lab → Připojení**
+
+Porovnej řádky PCIe a PCIe max. První popisuje současné připojení, druhý hlášené maximum. Číslo za × udává počet linek.
+
+![Připojení](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/assets/screenshots/v10.2/connection.png)
+
+**Jak číst ukázku**
+
+Ukázkový disk hlásí Gen5 ×4, ale právě běží na Gen4 ×4. Profil Pro proto zvolí 2 500 MB/s. Pokud je pomalý celý disk, prověř podporu slotu a sdílení linek na základní desce.
+
+**Když údaje chybějí**
+
+Uvidíš také firmware, souborový systém, velikost clusteru a sektorů, TRIM, teplotu a dostupné údaje SMART. Rozhraní USB může část údajů skrýt. Pomlčka sama o sobě neznamená závadu.
+
+> V 10.2 má Pro přednostně aktuální generaci. Když ji Windows nehlásí, použije hlášené maximum.
+
+</details>
+
+<details>
+<summary><strong>4. Rychlá kontrola souborů</strong></summary>
+
+**EZ → Quick Scan   /   Pro → SSD Lab → Quick Scan**
+
+Vyber disk nebo složku, nastav hloubku a klikni na Quick Scan. Pro první orientaci stačí 0,25 %. Standard měří 2 % a Extended 10 % souborů v každé skupině podle stáří a velikosti.
+
+![Quick Scan](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/assets/screenshots/v10.2/quick-scan.png)
+
+**Co se přečte**
+
+Ze souborů od 4 MiB vybere program nejvýše 512 vzorků na skupinu. V každém změří jeden blok 4 MiB. Pomalý blok přečte ještě dvakrát a použije prostřední ze tří rychlostí.
+
+**Co dělat s výsledkem**
+
+V tabulce je až 100 nejpomalejších vzorků. Porovnej první čtení a výslednou rychlost. Quick Scan nemění frontu. Pro výběr k obnově spusť běžný Scan stejného cíle.
+
+> V EZ 10.2 mohl Quick Scan u podsložky použít 1 500 MB/s. Zkontroluj uvedený práh nebo jej nastav ručně v Pro.
+
+</details>
+
+<details>
+<summary><strong>5. Výběr hry bez hledání cesty</strong></summary>
+
+**Pro → SSD Lab → Hry**
+
+Zavři hru, klienta a aktualizace. V seznamu klikni na jméno hry. Tím nastavíš cíl Scanu. Chybějící instalaci přidej přes Přidat složku pro aktuální relaci.
+
+![Hry](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/assets/screenshots/v10.2/games.png)
+
+**Co aplikace hledá**
+
+Prochází známá umístění a dostupné registrace Steam, Epic, GOG, Ubisoft, EA a Battle.net. Změřeno GiB ukazuje objem už změřených souborů hry. Celá instalace může být větší.
+
+**Jak omezit rozsah**
+
+Ponech Jen herní archivy, pokud tě zajímají velké balíky dat. Program vynechává známé složky uložených pozic, nastavení a modů. Nestandardní cesty zkontroluj ve frontě ručně.
+
+> Kliknutí na hru nastaví Scan. Změnou cílové cesty herní režim opustíš.
+
+</details>
+
+<details>
+<summary><strong>6. Zpomalují hlavně stará data?</strong></summary>
+
+**Pro → SSD Lab → Stáří a soubory**
+
+V Nastavení zapni Historie a mapa, ulož změny a spusť běžný Scan. Po dokončení vyber běh a klikni na věkovou skupinu. Konkrétní soubor najdeš i podle části cesty.
+
+![Stáří a soubory](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/assets/screenshots/v10.2/data-age.png)
+
+**Jak číst barevný přehled**
+
+Barva vyjadřuje podíl objemu pod prahem AVG. Šedá znamená chybějící měření. V příkladu mají nejmladší soubory průměr 4 120 MB/s a nejstarší 1 320 MB/s. Porovnej podobně velké soubory.
+
+**Jak hledat příčinu**
+
+Sleduj upozornění nad tabulkou. Výsledek může ovlivnit teplota od 65 °C, souběžná zátěž nebo výkyvy při opakovaném čtení. Pokud je pomalé vše, zkontroluj i Připojení a měření zopakuj v klidu.
+
+> Stáří se počítá od poslední změny souboru. Skutečné datum zápisu do paměti NAND aplikace nezná.
+
+</details>
+
+<details>
+<summary><strong>7. Která část souboru zdržuje?</strong></summary>
+
+**Pro → SSD Lab → Stáří a soubory → klikni na cestu**
+
+Pod tabulkou věkových tříd vyber soubor. Pruh ukazuje, kde byly při čtení nejvyšší prodlevy. V tabulce najdeš až 32 nejpomalejších bloků.
+
+![Detail souboru](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/assets/screenshots/v10.2/file-detail.png)
+
+**Jak číst jeden řádek**
+
+Offset B je poloha od začátku souboru v bajtech. Vedle vidíš velikost bloku, rychlost, dobu čtení a případně počáteční logickou adresu LBA. P99 se ukáže od 100 čtení.
+
+**Jak ověřit podezřelou část**
+
+Klikni na číslo ve sloupci Offset B. Aplikace zkusí blok třikrát přečíst. Výsledky porovnej s původním měřením. Pokud je pomalý jen první pokus, může se projevovat zátěž nebo mezipaměť.
+
+> Kontrolní čtení vyžaduje stejnou identitu souboru a svazku. Výběr ve frontě zachová.
+
+</details>
+
+<details>
+<summary><strong>8. Vzorkování celého zařízení</strong></summary>
+
+**Pro → SSD Lab → Latence a LBA → Celý disk**
+
+Mapa LBA už existovala ve verzi 10.1. Verze 10.2 přidala volbu rozsahu čtení. Vyber kořen jednotky, spusť aplikaci jako správce a před potvrzením zkontroluj číslo a kapacitu fyzického disku.
+
+![Celý disk](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/assets/screenshots/v10.2/whole-drive.png)
+
+**Co znamenají procenta**
+
+Quick 0,25 %, Standard 2 % a Extended 10 % rozkládají měření po adresním prostoru zařízení. Full čte celé zařízení. Test může zahrnout i jiné oddíly a volné místo na stejném SSD.
+
+**Kdy to použít**
+
+Pro kontrolu složky zvol Quick Scan. Pro hledání pomalé oblasti bez ohledu na soubory použij Celý disk. Podíl skutečně přečtených bajtů najdeš v Pokrytí.
+
+> Test pouze čte. Full může trvat hodiny. Při chybě čtení se test zastaví.
+
+</details>
+
+<details>
+<summary><strong>9. Mapa skutečného pokrytí</strong></summary>
+
+**Pro → SSD Lab → Pokrytí**
+
+Vyber uložený průchod. Mapa dělí zařízení na 512 oblastí. Kliknutím na políčko zobrazíš rozsah LBA, skutečně změřené bajty, nejvyšší latenci, datum a četnost překročení limitu.
+
+![Pokrytí](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/assets/screenshots/v10.2/coverage.png)
+
+**Co znamenají barvy**
+
+Šedá značí bez měření, modrá částečné a zelená celé pokrytí. Oranžová označuje překročený limit latence a červená opakované překročení. Srovnávej průchody s podobným blokem a limitem.
+
+**Jak navázat po přerušení**
+
+Po zastavení Full vyber přerušený záznam a klikni na Pokračovat. Tlačítko se objeví jen u vhodného nedokončeného běhu. Program ověřuje identitu a rozložení disku. Uchovává posledních 30 průchodů.
+
+> Na obrázku je hotový průchod. I při 100% pokrytí mohou být některé oblasti pomalé.
+
+</details>
+
+<details>
+<summary><strong>10. Co obnovit při omezeném zápisu</strong></summary>
+
+**Pro → běžný Scan → výběr ve frontě → SSD Lab → Rozpočet**
+
+Zadej limit v GiB, vyber způsob řazení a klikni na Spočítat návrh. Aplikace vybírá z označených souborů ve frontě. V ukázce navrhuje tři soubory o celkové velikosti 6 GiB.
+
+![Rozpočet](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/assets/screenshots/v10.2/budget.png)
+
+**Jak vybrat pořadí**
+
+Sekundy / GiB upřednostní větší přínos na jednotku zápisu. Největší úspora času zvýhodní celkový čas. Nejmenší zápis začne nejlevnějšími položkami. Odhad předpokládá dosažení rychlostního prahu.
+
+**Jak návrh použít**
+
+Ponechat zaškrtnutý jen tento výběr upraví aktuální frontu. Před potvrzením obnovy ji zkontroluj. Samostatný limit TBW platí dál. Návrh nemusí být optimální pro každou kombinaci souborů.
+
+> Výpočet ani úprava výběru nespustí Refresh. Odhad zápisů programu se může lišit od interních zápisů NAND.
+
+</details>
+
+<details>
+<summary><strong>11. Kolik času obnova ušetřila?</strong></summary>
+
+**Pro → SSD Lab → Výsledky V1–V4**
+
+Vyber svazek. Tabulka zahrnuje úspěšné obnovy od verze 10.2 s ověřením SHA a měřením před i po. Zobrazuje objem, zápisy, časový rozdíl a úsporu na GiB.
+
+![Výsledky V1–V4](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/assets/screenshots/v10.2/results.png)
+
+**Příklad z tabulky**
+
+U V1 klesl odhad jednoho sekvenčního přečtení z 8 na 3,2 sekundy. Rozdíl je 4,8 sekundy. Při zápisu 8 GiB to vychází na 0,6 sekundy na GiB. Záporná úspora znamená zpomalení.
+
+**Jak porovnat metody**
+
+Experimentální srovnání vybírá podobné velikosti souborů, stejné bloky a blízké výchozí rychlosti. Pokud chybí srovnatelné záznamy, tabulka zůstane prázdná. Aplikace kvůli porovnání znovu nezapisuje.
+
+> Čas načítání hry závisí také na procesoru a dekompresi. Jedna tabulka neurčuje nejlepší metodu pro všechny disky.
+
+</details>
+
+<details>
+<summary><strong>12. Jak dlouho zrychlení vydrží?</strong></summary>
+
+**Pro → SSD Lab → Plánování → Ověřit po 30, 90 a 180 dnech**
+
+Zaškrtni dlouhodobé ověření a klikni na Uložit nastavení. Termíny se přidají k budoucím obnovám s ověřeným SHA‑256. Zvlášť lze zapnout kontrolu po 24 hodinách, 7 dnech a restartu.
+
+![Plánování](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/f18b7dbdd9fe2b4e7ac5bae2cb66a4c921b5894c/assets/screenshots/v10.2/schedule.png)
+
+**Kdy se kontrola provede**
+
+Aplikace musí běžet a disk musí být připojený. Pokud se měření opozdí, uloží se skutečný čas. V Plánování můžeš také spustit čekající kontroly hned.
+
+**Kde najdeš výsledky**
+
+Ve Výsledcích V1–V4 sleduj dlouhodobé mediány a jednotlivé soubory. Porovnej rychlost těsně po obnově s následnou kontrolou. Tři tečky znamenají čekání a výstraha neúspěšnou kontrolu.
+
+> Změněný nebo nedostupný soubor se nepočítá jako úspěšně ověřený. Kontroly nespouštějí automatický Refresh.
+
+</details>
+
+## v10.1
+
+V režimu Pro otevři **SSD Lab → Latence a LBA**. Po novém Scanu můžeš kliknout na mapu, vyhledat soubor podle LBA a porovnat latence před obnovou a po ní. V Nastavení lze zapnout adaptivní velikost bloku a opakování pomalých čtení. Samostatný test celého zařízení vyžaduje správce a čte všechny oddíly. Před potvrzením zkontroluj číslo disku.
+
+[Český návod a výsledky testů](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v10.1/README_CS.md)
+
+## v10.0.1
+
+**Česky**
+
+Po aktualizaci zopakuj Scan a ověř výběr. Opravy chrání frontu před záměnou souboru nebo svazku, změnou výběru při startu a chybami ukládání. Aplikace zachová čas měření a odmítne neplatnou metodu.
+
+[Český přehled a výsledky auditu](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v10.0.1/README_CS.md)
+
+## v10.0
+
+### v10.0 WebView · Aktualizace bez přihlášení
+
+V režimu Pro otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 10.0 ručním stažením EXE ze stránky [Releases](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases).
+
+- **Kontrola při spuštění** je standardně vypnutá. Přepínač na záložce Aktualizace se uloží okamžitě. Při zapnutí se aplikace pokusí načíst informace při startu. Samotné EXE se stahuje jen na vyžádání.
+- **Nyní ne** zavře upozornění. **Přeskočit verzi** potlačí automatické upozornění pro danou verzi. Ruční kontrola ji stále zobrazí.
+- **Stáhnout a ověřit** zkontroluje neměnnost vydání, název, adresu, velikost a SHA-256 podle údajů GitHub API. Uloží nové EXE vedle původního. Před spuštěním nové verze ukonči starou. Aplikace žádné EXE sama nespouští ani nepřepisuje.
+- Během úlohy a v režimu Jen diagnostika je stahování zablokované. Soukromá vydání anonymní kontrola neuvidí ani při přihlášení v prohlížeči. Pokud máš oprávnění, stáhni v takovém případě EXE přímo ze stránky Releases.
+
+Verze 10.0 prošla 277 testy programu včetně 17 testů aktualizací a 310 kontrolami WebView2. Ověřili jsme odpověď soukromého repozitáře a lokálně přehráli stažení s metadaty GitHubu a skutečným EXE 9.19.11. Veřejné stažení z tohoto repozitáře zatím nebylo ověřeno. Výsledky reálných přesunů na NTFS VHDX se vztahují k verzi 9.19.11.
+
+## v9.19.11
+
+Toto vydání zahrnuje také změny z lokální verze 9.19.10. Při přechodu z 9.19.9 spusť nový Scan V4. Před obnovou zálohuj důležitá data.
+
+### v9.19.11 WebView
+
+- **SMART** – když V4 nezíská údaje o zdraví nebo teplotě, zastaví chráněnou operaci a vysvětlí proč. Samotné chybějící údaje nevytvoří trvalou blokaci V1–V3. Program rozpozná i starší záznamy 9.19.10, které obsahují jen neúplné údaje bez známek závady. Skutečné alarmy a závažné chyby média nadále blokují Refresh na daném svazku. Nejprve zálohuj data a prověř disk. Blokaci odstraní úspěšný Scan V4 s vyhovující telemetrií.
+- **Zamčené soubory** – po posledním neúspěšném pokusu o otevření při konfliktu sdílení se soubor vykáže jednou mezi zamčenými. Zavři aplikaci, která soubor používá, a spusť zbytek fronty. Při změně identity souboru zopakuj Scan.
+- **Fragmentace** – při zapnuté preferenci souvislého prostoru hledá NTFS Move v aktuální části mapy volné místo pro celý přesouvaný úsek. Přenos probíhá po původně nastavených blocích. Když místo nestačí nebo ho mezitím obsadí jiný proces, program zkusí menší úseky. Nárůst počtu fragmentů ohlásí v protokolu. Výsledek závisí na volném prostoru.
+
+Ve Windows prošlo 260 testů programu, 303 kontrol rozhraní WebView2 a 12 scénářů na izolovaném NTFS VHDX. Testy backendu ověřily skutečné přesuny, SHA-256, hardlinky, oprávnění, vybraný rozsah, pokračování, limit a obnovení fronty po uvolnění zámku. Bez potřebné telemetrie V4 správně zastavila Scan. Pro úspěšné přesuny V4 byly údaje SMART a teplota simulované. Živý systém, skutečný restart ani přínos pro NAND jsme tímto testem neověřili.
+
+[České README](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v9.19.11/README_CS.md) · [English README](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v9.19.11/README.md)
+
+## v9.19.9
+
+Stáhni **SSDGentleRefresh_v9.19.9.exe**. V1 kontroluje metadata, V2 chrání systémové soubory při nedostupném Move a V3 umí navázat na ověřený částečný přesun. Podrobnosti najdeš v [českém návodu](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v9.19.9/README_CS.md).
+
+
+Přesuny clusterů byly simulované. Samostatný audit V4 ještě neproběhl. Před obnovou zálohuj důležitá data.
+
+## v9.19.6
+
+### v9.19.6 WebView
+
+- **Po Scanu** můžeš vybrat doporučené soubory, všechny pomalé nebo výsledek zavřít. Refresh vždy vyžádá potvrzení. Do doporučení vstupuje opakované měření s AVG pod 60 % prahu nebo P5 pod 36 % prahu AVG. Vytížená měření se vynechají.
+- **Heatmapa** nabízí 512, 2 048 a 8 192 oblastí NTFS. Kolečkem měníš přiblížení. Volič přepíná minimum rychlosti, maximální dobu čtení bloku, stáří podle času změny, podíl pomalých bloků, obnovené soubory, chyby čtení a změnu AVG souboru. Poloha odpovídá měření před obnovou. U starších skenů je k dispozici původní mapa 512 oblastí.
+- **Výsledky obnovy** uvádějí průměry AVG a P5 pro dostupné dvojice, počty pomalých bloků, objem souborů podle změny rychlosti (tolerance ±5 %), zápis a teplotu. U Replace vychází hodnota po obnově z ověřovacího čtení kopie. Následné kontroly po 24 h, 7 dnech a restartu najdeš u příslušného běhu v historii, pokud byly zapnuté.
+- **SSD Lab → Nastavení** nabízí dvě volitelné pojistky. Přeskočení souboru po dvou měřeních s přínosem pod 10 % porovnává svazek, cestu, velikost a čas změny. Druhá volba zastaví běh při mediánu zlepšení pod 10 % za posledních 10 ověřených obnov.
+- **SSD Lab → Aktualizace** zkontroluje vydání na vyžádání. Vyžaduje aktuální GitHub CLI (gh.exe) v Program Files\GitHub CLI nebo LocalAppData\Programs\GitHub CLI a přihlášení s přístupem k projektu. Po úspěšném ověření přes gh release verify-asset se nové EXE uloží vedle původního. Aplikaci zavři a spusť novou verzi. Pro návrat spusť původní EXE. Obě verze používají stejnou datovou složku. Výchozí provoz je offline.
+
+Vydání zahrnuje také upravitelné předvolby v1–v3, uzamčené ochrany v4, obnovu výchozího nastavení, sedm skupin výluk a zjednodušený EZ. EZ ověří svazek Windows a zvolí v4 pro systém, v1 pro data nebo odpovídající metodu datové fronty.
+
+Tested on Windows with 131 Python tests and 249 WebView2 checks. NTFS moves were simulated. Screenshots use illustrative data.

@@ -6,7 +6,7 @@ Close any running jobs and applications first. Versions up to v11.0 only downloa
 
 Select the Start menu option if desired. Setup manages SSD Gentle Refresh.lnk only. Renamed shortcuts and older binaries stay in place. Setup refuses to overwrite an unrelated link or different stable binary. Choose portable mode to keep versioned files and manual updates. Reopen setup under Pro → Updates.
 
-![Setup in Czech](../assets/screenshots/v11.1/Setup.png)
+![Setup](../assets/screenshots/v11.1/en/setup.png)
 
 ### Installing later releases
 
@@ -16,6 +16,6 @@ Select the Start menu option if desired. Setup manages SSD Gentle Refresh.lnk on
 - **Download and verify only** uses %LOCALAPPDATA%\SSDGentleRefresh\Updates. Manual checks do not enable automation.
 - Enable startup checks, automatic download and install on exit in sequence. From the next launch, an available upgrade can be queued for normal exit in that session. Exit installation retains the backup and uses a hidden startup test. Disabling automation cancels the queued installation. Closing during a job skips the installation.
 
-![Simulated v11.2 in Czech](../assets/screenshots/v11.1/Updates.png)
+![Simulated v11.2](../assets/screenshots/v11.1/en/updates.png)
 
 If startup fails, the helper attempts to restore the previous executable. A locked or changed file can require manual recovery. Close all instances and check the reported backup location. Verify the previous executable before restoring it under the stable name. Keep Windows protections enabled. Rollback does not restore user data or guarantee recovery after power loss.

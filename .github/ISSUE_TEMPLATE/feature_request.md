@@ -1,6 +1,6 @@
 ---
-name: Feature request / Návrh vylepšení
-about: Suggest an idea or improvement / Navrhni nápad nebo vylepšení
+name: Feature request
+about: Suggest an idea or improvement
 title: "[Feature] "
 labels: enhancement
 ---
@@ -12,4 +12,3 @@ labels: enhancement
 
 
 ## Alternatives considered / Další možnosti (volitelné)
-
