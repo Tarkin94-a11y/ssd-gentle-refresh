@@ -1,3 +1,9 @@
+## 11.1 · Stable shortcuts and in-place updates
+
+Run v11.1 as a standard user from your existing application folder. Select **Create or update desktop shortcut**, then **Create and launch stable copy**. The shortcut points to SSDGentleRefresh.exe in the same folder. Install subsequent releases via **Updates → Update now**. Startup checks, automatic downloads and installation on exit are optional and off by default.
+
+docs/GUIDE_11_1_EN.md
+
 ## 11.0 · A simpler Pro sidebar
 
 Pick V1–V4 from one row and select How it works for method details. Sections remember their expanded state and show active option counts. Locks mark fixed settings. Choose V4 before scanning.

@@ -1,6 +1,6 @@
 import ast,sys,tempfile,pathlib,webview,time,traceback
 from pathlib import Path
-src=next((Path(__file__).resolve().parents[1]/'src').glob('ssd*11.0*py'))
+src=next((Path(__file__).resolve().parents[1]/'src').glob('ssd*11.1*py'))
 html=next(ast.literal_eval(x.value) for x in ast.parse(src.read_bytes()).body if isinstance(x,ast.Assign) and getattr(x.targets[0],'id',None)=='HTML_UI')
 class MockUI:
  def insight_view(self,*args):return dict(ages=[dict(count=3,size=1000000000,avg=700,p5=500,slow=25)],runs=[dict(id='scan',target='<folder>',ts=1)],chosen=dict(id='scan'),signs=['hot','busy','jitter','age','persistent','health'],files=[dict(id=12,path='test.bin',days=35,size=10000,avg=700,p5=600,last=2)],methods=[dict(method='V3',block=8,count=1,size=80000000,cost=80000000,before=2,after=1)],delays=[dict(path='test',origin='id',days=90,due=2,ts=2,before=1,after=2,measured=3,done=1)])
@@ -17,15 +17,15 @@ class MockUI:
     return dict(data=dict(bins=[1]*12,total=524288,sector=512,disk=0,cells=[1]*512,block=1048576,done=524288),pair=dict(paired=1,target='test',block=1048576,pre=[2]*12,post=[1]*12),paths=[[0,1,'<img src=x>',0]],edges=[.25,.5,1,2,4,8,16,32,64,128,256],active=False,first=0,last=1)
  def release_info(self,download='',expected=''):
     if download:return dict(path='Test.exe')
-    return dict(newer=True,tag='v11.1',sha256='a'*64,notes='<b>Demo</b>')
- def update_preferences(self,enabled,skip):return dict(ok=True)
+    return dict(newer=True,tag='v11.2',sha256='a'*64,notes='<b>Demo</b>')
+ def update_preferences(self,enabled,skip,download=False,install=False):return dict(ok=True)
  def lab_estimate(self):return dict(bytes=1024,seconds=1)
  def v4_preview(self,cfg):return dict(ok=True,version=31,disk=2,guid='VOLTEST',temp=42,age=32,retest=True,tasks=['TiWorker.exe'],gib=3,limit=120,count=1)
  def ez_volume(self,path):return dict(system=path.startswith('C:'),guid='TEST',root=path[:3])
  def reset_defaults(self):return dict(ok=True,config=dict(method='safe'),options=dict(diagnostic=True))
  def set_theme(self,theme):return True
  def set_lang(self,lang):return True
- def get_init_info(self):return dict(version='11.0',drives=[],dry_queue={},dry_queue_ver=0,last_config={},custom_profiles={})
+ def get_init_info(self):return dict(version='11.1',drives=[],dry_queue={},dry_queue_ver=0,last_config={},custom_profiles={})
  def lab_options(self):return dict(safe=False,selective=False,adaptive=False,exclude='',hours=168,rate=0,interval=0,auto=False)
  def lab_save(self,values,base):return dict(ok=True,options=values)
  def lab_tick(self,force):return {}
@@ -53,7 +53,7 @@ def test():
         if result:break
     if not result:print(w.evaluate_js("window.whereTest"))
     print(len(result) if isinstance(result,list) else result)
-    done=isinstance(result,list) and len(result)==394
+    done=isinstance(result,list) and len(result)==400
  except Exception:traceback.print_exc()
  finally:w.destroy()
 with tempfile.TemporaryDirectory() as d:webview.start(test,gui='edgechromium',storage_path=d)

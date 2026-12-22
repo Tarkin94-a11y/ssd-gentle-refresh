@@ -2,6 +2,13 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v11.1 · Self Update
+
+Run v11.1 as a standard user from your existing application folder. Select **Create or update desktop shortcut**, then **Create and launch stable copy**. The shortcut points to SSDGentleRefresh.exe in the same folder. Install subsequent releases via **Updates → Update now**. Startup checks, automatic downloads and installation on exit are optional and off by default.
+
+- Update now supports restart, a retained backup and automatic recovery on failed startup. Download-only and portable use remain available.
+- [Český návod](docs/GUIDE_11_1_CS.md) · [English guide](docs/GUIDE_11_1_EN.md) · [Tests](docs/TESTS_11_1_CS.md)
+
 ## v11.0 · Pro sidebar and update shortcut
 
 - Choose V1–V4 from one row. The method card explains how the selected method works and which permissions it needs. Pick V4 before the protected Scan.

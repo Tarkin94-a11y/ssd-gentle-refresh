@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-11.0_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-11.1_WebView-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -33,7 +33,13 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Stabilní verze pro Windows x64 · v11.0](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.0)** · [Český návod](docs/GUIDE_11_0_CS.md) · [Protokol testů](docs/TESTS_11_0_CS.md)
+**[Stabilní verze pro Windows x64 · v11.1](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.1)** · [Český návod](docs/GUIDE_11_1_CS.md) · [Protokol testů](docs/TESTS_11_1_CS.md)
+
+## 11.1 · Stálý zástupce a aktualizace na místě
+
+Spusť v11.1 ze složky původní aplikace jako běžný uživatel. Zaškrtni **Vytvořit nebo aktualizovat zástupce na ploše** a klikni na **Vytvořit a spustit stálou kopii**. Zástupce pak míří na SSDGentleRefresh.exe ve stejné složce. Další verze nainstaluješ přes **Aktualizace → Aktualizovat nyní**. Automatická kontrola, stažení a instalace při ukončení jsou volitelné a standardně vypnuté.
+
+**Přechod z v11.0 a starších verzí** vyžaduje poslední ruční spuštění stažené v11.1. Původní zástupce se změní až po výběru příslušné volby.
 
 ---
 
@@ -81,9 +87,9 @@ Po výběru disku nebo složky EZ ukáže připojení, práh a metodu. Běžný 
 
 ### Aktualizace a chybějící ikona
 
-Při potížích s přechodem z 10.2 stáhni 11.0 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v11.0.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
+Při potížích s přechodem z 10.2 stáhni 11.1 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v11.1.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
 
-Od 10.3 ukládá SSD Lab nové verze do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Po uložení znovu ověří velikost a SHA-256. Soubor nespouští ani nepřepisuje. Přenosná historie a nastavení zůstávají u původního EXE. Chceš-li je zachovat, ukonči starou verzi a umísti ověřené EXE do stejné místní složky jako dosud. Před stěhováním z OneDrivu zálohuj celou složku s daty programu.
+Ve verzích 10.3 až 11.0 ukládá SSD Lab nové verze do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Po uložení znovu ověří velikost a SHA-256. Soubor nespouští ani nepřepisuje. Přenosná historie a nastavení zůstávají u původního EXE. Chceš-li je zachovat, ukonči starou verzi a umísti ověřené EXE do stejné místní složky jako dosud. Před stěhováním z OneDrivu zálohuj celou složku s daty programu.
 
 ## 10.2 · Výběr dat k obnově
 
@@ -100,9 +106,9 @@ V Pro režimu vyber disk. ✓ označí rychlostní předvolbu podle aktuální g
 
 [Podrobný návod ke všem novinkám](docs/GUIDE_10_4_CS.md) je také v aplikaci pod SSD Lab → Nápověda.
 
-### Rozsah testů 11.0
+### Rozsah testů 11.1
 
-Prošlo 363 testů Pythonu a 394 kontrol WebView2. Viz [protokol](docs/TESTS_11_0_CS.md).
+Prošlo 380 testů Pythonu a 400 kontrol WebView2. Viz [protokol](docs/TESTS_11_1_CS.md).
 
 ## Obnova z uložené fronty
 
@@ -115,12 +121,12 @@ Po přechodu z verze 10.0 proveď nový Scan. Před obnovou zkontroluj výběr v
 
 ## Aktualizace bez přihlášení
 
-Ve v11.0 klikni v režimu Pro na **Aktualizace** vedle **Výchozí**. Ve v10.4 otevři **SSD Lab → Aktualizace → Zkontrolovat verzi**. Aplikace načte poslední veřejné stabilní vydání a jeho poznámky přímo z GitHubu přes HTTPS. Nepotřebuje GitHub CLI, účet ani token. Z verze 9.19.11 nebo starší přejdi na 11.0 ručním stažením EXE ze stránky [Releases](../../releases).
+V režimu Pro otevři **Aktualizace**. Kontrola probíhá přes GitHub bez účtu nebo GitHub CLI. Ve v10.4 ji najdeš pod **SSD Lab → Aktualizace → Zkontrolovat verzi**.
 
-- **Kontrola při spuštění** je standardně vypnutá. Přepínač na záložce Aktualizace se uloží okamžitě. Při zapnutí se aplikace pokusí načíst informace při startu. Samotné EXE se stahuje jen na vyžádání.
-- **Nyní ne** zavře upozornění. **Přeskočit verzi** potlačí automatické upozornění pro danou verzi. Ruční kontrola ji stále zobrazí.
-- **Stáhnout a ověřit** zkontroluje neměnnost vydání, název, adresu, velikost a SHA-256 podle údajů GitHub API. Uloží nové EXE do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Před spuštěním nové verze ukonči starou. Aplikace žádné EXE sama nespouští ani nepřepisuje.
-- Během úlohy a v režimu Jen diagnostika je stahování zablokované. Soukromá vydání anonymní kontrola neuvidí ani při přihlášení v prohlížeči. Pokud máš oprávnění, stáhni v takovém případě EXE přímo ze stránky Releases.
+- **Pouze stáhnout a ověřit** uloží verzované EXE do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Přenosnou kopii spouštíš ručně.
+- **Aktualizovat nyní** vymění stálé EXE po zavření aplikace. Můžeš ponechat zálohu a nechat aplikaci restartovat. Instalace vyžaduje připojení k internetu, zapisovatelnou složku a běžný uživatelský účet.
+- Kontrolu při spuštění, automatické stažení a instalaci při ukončení zapínej postupně. Režim Jen diagnostika a běžící úlohy instalaci blokují. [Podrobný postup a návrat k předchozí verzi](docs/GUIDE_11_1_CS.md).
+
 
 ## Pravidla V4
 
@@ -143,16 +149,16 @@ Limit zápisu sleduje logický objem operací aplikace. Ověření clusterů se 
 
 ## Instalace a sestavení
 
-Windows 10/11 x64, WebView2 Runtime a pro spuštění ze zdroje Python 3.11+. Pro v11.0 použij zdroje z větve main.
+Windows 10/11 x64, WebView2 Runtime a pro spuštění ze zdroje Python 3.11+.
 
 V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v11.0_webview.py
+pythonw .\src\ssd_gentle_refresh_v11.1_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v11.0.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v11.1.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Spuštění testů
 
@@ -166,6 +172,7 @@ python -X utf8 tests/test_v4.py
 python -X utf8 tests/test_compat.py
 python -X utf8 tests/test_fix11.py
 python -X utf8 tests/test_updates.py
+python -X utf8 tests/test_self_update.py
 python -X utf8 tests/test_audit100.py
 python -X utf8 tests/test_diagnostics.py
 python -X utf8 tests/test_analytics.py
@@ -175,6 +182,12 @@ python -X utf8 tests/test_ui_100.py
 ~~~
 
 ## Screenshoty
+
+**První spuštění a aktualizace ve v11.1** · ukázková data
+
+[![Setup](assets/screenshots/v11.1/Setup.png)](assets/screenshots/v11.1/Setup.png)
+
+[![Updates](assets/screenshots/v11.1/Updates.png)](assets/screenshots/v11.1/Updates.png)
 
 **Režim Pro ve v11.0 s ukázkovými daty**
 
