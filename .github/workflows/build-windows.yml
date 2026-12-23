@@ -23,6 +23,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Use a canonical temporary path for file identity checks
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'sgr-tests'
+          New-Item -ItemType Directory -Force -Path $folder | Out-Null
+          "TEMP=$folder" >> $env:GITHUB_ENV
+          "TMP=$folder" >> $env:GITHUB_ENV
+          "PYTHONUTF8=1" >> $env:GITHUB_ENV
       - run: python -m pip install -r requirements.txt coverage
       - run: python tools/assemble.py --check
       - run: python -m coverage run --source=src tools/regression.py
