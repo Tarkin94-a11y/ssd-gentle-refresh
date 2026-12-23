@@ -1,5 +1,5 @@
 """Integration smoke: create seven test files, then use read-only Scan."""
-import os, tempfile, shutil, types, json
+import sys, os, tempfile, shutil, types, json
 from pathlib import Path
 from contextlib import closing
 repo=Path(__file__).resolve().parents[1]
@@ -9,11 +9,45 @@ with tempfile.TemporaryDirectory() as d:
     m=types.ModuleType('scan')
     m.__file__=str(p/'sample.py')
     exec(compile(src.read_bytes(),str(src),'exec'),m.__dict__)
+    thermal_test=sys.argv[1:]==['--thermal-test']
+    if thermal_test or os.getenv('GITHUB_ACTIONS')=='true':
+        actual=m.query_drive_telemetry
+        samples=iter([70,61,60] if thermal_test else [])
+        observed=[]
+        def telemetry(*args, **kwargs):
+            temp=next(samples,37)
+            observed.append(temp)
+            return dict(actual(*args, **kwargs),temp_c=temp)
+        m.query_drive_telemetry=telemetry
+        print('Simulated temperature:', '70 -> 61 -> 60 C' if thermal_test else '37 C')
     api=m.RefreshBackendAPI()
     assert Path(api._data_dir).resolve()==p.resolve()
     target=p/'samples'
     target.mkdir()
     assert shutil.disk_usage(p).free>2*2**30
+    if thermal_test:
+        # Exercise the real read-only worker and hysteresis without a hot drive.
+        (target/'test.bin').write_bytes(os.urandom(8*2**20))
+        api._lang='en'
+        read=m.scan_file_blocks
+        at_read=[]
+        def record_read(*args, **kwargs):
+            at_read.append(observed.copy())
+            return read(*args, **kwargs)
+        m.scan_file_blocks=record_read
+        job=api.start_job(dict(target=str(target),method='replace',apply=False,block_mb=1,
+            min_size_mb=1,threshold=1500,auto_trim=False,thermal_guard=True,thermal_max_c=70))
+        assert job['ok'],job
+        api._worker_thread.join(45)
+        if api._worker_thread.is_alive():
+            api._stop_event.set()
+            raise TimeoutError('Cooling did not finish')
+        logs=' '.join(e['t'] for e in api._pending_logs)
+        assert 'reached 70' in logs and 'cooled to 60' in logs,(observed,logs)
+        assert at_read and at_read[0][:3]==[70,61,60],at_read
+        assert api._stats['scanned_files']==1 and not api._stats['refreshed_files']
+        print('PASS: paused at 70 C, held at 61 C, resumed at 60 C before reading')
+        sys.exit(0)
     for i in range(7):
         with (target/f'test{i}.bin').open('xb') as f:
             for j in range(3): f.write(os.urandom(16*2**20))

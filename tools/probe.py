@@ -43,6 +43,12 @@ if not local and hasattr(sys,'monitoring'):
     atexit.register(report)
 exec(compile(raw,str(next((repo/'src').glob('ssd*12.0*.py'))),'exec'),m.__dict__)
 actual_telemetry=m.query_drive_telemetry
+if local and os.getenv('GITHUB_ACTIONS')=='true':
+    # Only for the disposable CI folder. Keep all other SMART fields intact.
+    def ci_telemetry(*args, **kwargs):
+        return dict(actual_telemetry(*args, **kwargs), temp_c=37)
+    m.query_drive_telemetry=ci_telemetry
+    out('Temporary-folder integration test: simulated temperature 37 C')
 def guard(p):
     assert p.resolve().is_relative_to(root.resolve()) and not p.is_symlink()
     if local:return

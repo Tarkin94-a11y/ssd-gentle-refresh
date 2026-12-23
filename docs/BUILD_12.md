@@ -26,3 +26,9 @@ The two probes use temporary data. For the extended storage suite run tools/ntfs
 Install Playwright in the development environment with Edge available to run tools/screens12.py. It uses synthetic browser data and saves guide images under docs/v12. For the offline upgrade probe, run python tools/upgrade12.py followed by the directory containing the pinned original v11.3.2 source and EXE. The candidate must already be built.
 
 The GitHub workflow builds a candidate artifact under read-only permissions. The VHD job is optional on manual runs. Publishing requires a separate release step. See [signing policy](../CODE_SIGNING.md) and [dependency review](THIRD_PARTY.md).
+
+## Hosted Windows temperature checks
+
+GitHub Actions uses a simulated 37 °C reading for the temporary-folder integration and calibration runs. Other SMART fields come from the original telemetry provider. The disposable VHD tests use their own fixtures. Ordinary local runs and the released executable do not use this CI override.
+
+Run `python -X utf8 tools/calibration_scan.py --thermal-test` to exercise the read-only worker with a temporary file and simulated readings. The test checks that the worker pauses at 70 °C, stays paused at 61 °C and resumes at 60 °C before scanning the file. It does not validate physical sensor accuracy.
