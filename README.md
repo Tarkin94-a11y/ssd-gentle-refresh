@@ -43,7 +43,7 @@ Measure file speeds, prioritize likely time savings under a write budget and rec
 
 [![Before, recheck and change maps with synthetic readings](docs/v12/maps-en.png)](docs/GUIDE_12_EN.md)
 
-The portable EXE is unsigned. Keep Windows protections enabled. [Test report](docs/TESTS_12.md) · [Build](docs/BUILD_12.md) · [Privacy](PRIVACY.md) · [Code signing](CODE_SIGNING.md) · [Removal](docs/UNINSTALL.md)
+The portable EXE is unsigned. Keep Windows protections enabled. [Test report](docs/TESTS_12.md) · [Build](docs/BUILD_12.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING.md) · [Removal](docs/UNINSTALL.md)
 
 **Windows safeguards** · [Windows checks, optional restore point and SMART thresholds](docs/GUIDE_11_3_EN.md) · [Changelog](CHANGELOG.md)
 

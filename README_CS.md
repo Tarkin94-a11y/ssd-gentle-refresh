@@ -43,7 +43,7 @@ Změř rychlost souborů, vyber zápisy podle odhadovaného přínosu a přemě�
 
 [![Mapy ve v12 se simulovanými hodnotami](docs/v12/maps-cs.png)](docs/GUIDE_12_CS.md)
 
-Přenosné EXE není podepsané. Ochranu Windows ponech zapnutou. [Testy](docs/TESTS_12.md) · [Odinstalování](docs/UNINSTALL.md) · [Soukromí](PRIVACY.md) · [Sestavení](docs/BUILD_12.md)
+Přenosné EXE není podepsané. Ochranu Windows ponech zapnutou. [Testy](docs/TESTS_12.md) · [Odinstalování](docs/UNINSTALL.md) · [Soukromí](PRIVACY.md) · [Zásady podepisování](CODE_SIGNING.md) · [Sestavení](docs/BUILD_12.md)
 
 **Ochrany Windows** · [Návod s obrázky](docs/GUIDE_11_3_CS.md) · [Podrobný changelog](docs/RELEASES_CS.md)
 
