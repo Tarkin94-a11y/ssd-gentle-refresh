@@ -2,6 +2,16 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v12.0 · Measure the result of a refresh
+
+- **Calibration.** Learn from completed scans with block, connection, dispersion, load, temperature and expiry checks. EZ can apply an eligible profile. Pro offers an explicit choice.
+- **Heatmap.** Compare slow byte share, average speed, file P5 and minimum. Matched before, after and delta panels keep original positions even after a move. Select a later verification and export all three panels as PNG.
+- **Effectiveness.** Recheck eligible files against post-operation identity, time, size and digest. Distinguish immediate gains from repeat readings and flag recurring decline. HTML exports include the summary and file examples.
+- **Write budget and games.** Account for merged clusters and poor prior outcomes. Pause optionally on low median gain. Game scope checks processes and launcher metadata. V4 scope follows the light and dark themes.
+- **Build.** Split source units, one portable executable, Windows metadata, inventory, signing preparation and CI regression jobs. Authenticode enforcement awaits enrollment.
+
+[Illustrated guide](docs/GUIDE_12_EN.md) · [Test report](docs/TESTS_12.md)
+
 ## v11.3.2 · Queue consistency and scan temperature protection
 
 **Before refreshing**, check the selected files. If you change **System folders** or **Minimum size** after a Scan, restore the original settings or run a new Scan. A queue created with a different value for either setting is blocked before writing. This also applies when switching methods changes a preset.

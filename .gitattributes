@@ -1,2 +1,5 @@
 src/*.py text eol=lf
 tests/*.py text eol=lf
+
+app/**/*.py text eol=lf
+tools/*.py text eol=lf

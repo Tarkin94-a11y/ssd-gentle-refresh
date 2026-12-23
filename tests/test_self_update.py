@@ -15,9 +15,9 @@ class UpdateTransaction(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.exe = self.root / m.STABLE_EXE
         self.exe.write_bytes(b'old')
-        self.next = self.root / 'SSDGentleRefresh_v11.4.exe'
+        self.next = self.root / 'SSDGentleRefresh_v12.1.exe'
         self.next.write_bytes(b'new')
-        self.info = dict(m._binary_info(self.next), tag='v11.4', name=self.next.name, newer=True)
+        self.info = dict(m._binary_info(self.next), tag='v12.1', name=self.next.name, newer=True)
         a = self.api = object.__new__(m.RefreshBackendAPI)
         a._data_dir = str(self.root)
         a._config_path = str(self.root/'settings.json')
@@ -90,39 +90,39 @@ class UpdateTransaction(unittest.TestCase):
     def test_busy_and_diagnostic(self):
         for attr in ('_running','_starting','_probing','_closing'):
             setattr(self.api,attr,True)
-            self.assertIn('error',self.api.install_update('v11.4',self.info['sha256']))
+            self.assertIn('error',self.api.install_update('v12.1',self.info['sha256']))
             setattr(self.api,attr,False)
         self.api._opt20['diagnostic']=True
-        self.assertIn('error',self.api.install_update('v11.4',self.info['sha256']))
+        self.assertIn('error',self.api.install_update('v12.1',self.info['sha256']))
         self.assertIn('error',self.api.setup_stable())
         self.online.assert_not_called()
 
     def test_offline_defaults(self):
         self.assertFalse(any(self.api._opt20[k] for k in ('check_updates','auto_download','install_exit')))
-        self.assertIn('error',self.api.install_update('v11.4',self.info['sha256'],on_exit=True))
+        self.assertIn('error',self.api.install_update('v12.1',self.info['sha256'],on_exit=True))
         self.online.assert_not_called()
 
     def test_queue_and_cancel(self):
         self.api.update_preferences(True,'',True,True)
-        self.assertTrue(self.api.install_update('v11.4',self.info['sha256'],on_exit=True)['queued'])
+        self.assertTrue(self.api.install_update('v12.1',self.info['sha256'],on_exit=True)['queued'])
         self.api.update_preferences(False,'',True,True)
         self.assertFalse(m.x_manifest(self.api)['install_exit'])
         self.assertIsNone(self.api._exit_release)
 
     def test_skip(self):
-        self.api.update_preferences(True,'v11.4',True,True)
-        self.assertIn('error',self.api.install_update('v11.4',self.info['sha256'],on_exit=True))
+        self.api.update_preferences(True,'v12.1',True,True)
+        self.assertIn('error',self.api.install_update('v12.1',self.info['sha256'],on_exit=True))
         self.online.assert_not_called()
 
     def test_auto_exit(self):
         self.api.update_preferences(True,'',True,True)
-        self.api.install_update('v11.4',self.info['sha256'],on_exit=True)
+        self.api.install_update('v12.1',self.info['sha256'],on_exit=True)
         with patch.object(m,'_start_worker') as start:
             self.api._after_exit()
             self.assertEqual(start.call_args.args[-2:], (False,True))
 
     def test_changed_release(self):
-        self.assertIn('error',self.api.install_update('v11.4','0'*64))
+        self.assertIn('error',self.api.install_update('v12.1','0'*64))
         self.assertFalse(self.api._starting)
         self.assertFalse(self.api._closing)
 

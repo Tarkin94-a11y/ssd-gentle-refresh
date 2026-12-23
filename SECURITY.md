@@ -1,5 +1,7 @@
 # Security Policy
 
+The v12.0 release is unsigned. [Signing policy](CODE_SIGNING.md) · [Privacy](PRIVACY.md) · [Test scope](docs/TESTS_12.md).
+
 ## Self Update in v11.1
 
 The stable Windows executable supports manual installation and opt-in installation on exit. A separate updater checks the latest immutable GitHub release again before replacing the stable file. This requires internet and trusts GitHub metadata. The executable is not Authenticode-signed. Run from a trusted local folder writable only by trusted users. Do not elevate for installation. The app preserves the Windows Internet zone marker when copying downloaded files. Startup checks, automatic downloads and exit installation default to off for new users. Rollback is best effort, applies only to the executable and can fail if Windows locks the file. See [the upgrade guide](docs/GUIDE_11_1_EN.md).

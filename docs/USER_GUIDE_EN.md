@@ -1,5 +1,7 @@
 # SSD Gentle Refresh · User guide
 
+[Version 12 step-by-step guide](GUIDE_12_EN.md) · [Český návod](GUIDE_12_CS.md)
+
 [Overview](../README.md) · [Czech documentation](../README_CS.md)
 
 ## v11.3.2 · Queue consistency and scan temperature protection

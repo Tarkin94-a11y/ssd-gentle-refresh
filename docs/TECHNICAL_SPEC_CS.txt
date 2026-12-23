@@ -1,3 +1,11 @@
+## 12.0
+
+Kalibrace je uložená v calibration12 podle svazku a velikosti bloku. Základ je polovina mediánu stabilních čtení, P5 je 60 % AVG. Platnost 30 dní. Při chybějících údajích o identitě se použije předvolba. Fronta vyžaduje ověřitelnou identitu svazku a souboru.
+
+Heatmapa rozděluje přečtené bajty podle původních rozsahů NTFS do 8 192 oblastí. Rozlišení 512 a 2 048 se odvozuje sloučením. AVG je součet bajtů dělený součtem časů. P5 označuje nejnižší P5 souborů v oblasti. Opakovaná kontrola pracuje s identitou po obnově a ověřeným SHA-256. Neúspěšná kontrola se nepočítá jako přínos. Bez původních rozsahů nebo u více než 16 384 rozsahů na soubor mohou chybět spárované mapy.
+
+Zdroj má 41 částí sdílejících při sestavení stejný prostor jmen. Návod docs/GUIDE_12_CS.md a protokol docs/TESTS_12.md.
+
 ## 11.3
 
 Systémový svazek určuje GUID. SFC /verifyonly a kontroly DISM nepožadují opravu. Vytvoření bodu je volitelné. Samotné opotřebení neblokuje čtení. Obnova souborů pod 30 % zbývající životnosti vyžaduje potvrzení, pod 10 % se zablokuje. Podrobnosti jsou v docs/GUIDE_11_3_CS.md.

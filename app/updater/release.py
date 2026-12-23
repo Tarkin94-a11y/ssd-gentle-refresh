@@ -1,0 +1,60 @@
+RELEASE_REPO = "Tarkin94-a11y/ssd-gentle-refresh"
+
+import urllib.request
+import urllib.parse
+import urllib.error
+
+RELEASE_API='https://api.github.com/repos/'+RELEASE_REPO+'/releases/latest'
+MAX_UPDATE=256*1024*1024
+
+def release_version(tag):
+    if not isinstance(tag,str) or not re.fullmatch(r'v[0-9]{1,6}\.[0-9]{1,6}(?:\.[0-9]{1,6})?',tag):
+        raise ValueError("Invalid version")
+    parts=tuple(map(int,tag[1:].split('.')))
+    return parts+(0,)*(3-len(parts))
+
+class UpdateRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        dest=urllib.parse.urlsplit(newurl)
+        if (req.full_url==RELEASE_API or dest.scheme!='https' or
+                dest.netloc not in ('release-assets.githubusercontent.com','objects.githubusercontent.com')):
+            raise ValueError('Unexpected update redirect')
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+def update_open(url):
+    headers={'User-Agent':'SSD-Gentle-Refresh/'+VERSION.split()[0],
+             'Accept':'application/vnd.github+json' if url==RELEASE_API else 'application/octet-stream'}
+    req=urllib.request.Request(url,headers=headers)
+    return urllib.request.build_opener(UpdateRedirect()).open(req,timeout=15)
+
+def latest_release():
+    with update_open(RELEASE_API) as response:
+        if response.status!=200:raise ValueError('HTTP')
+        raw=response.read(1048577)
+    if len(raw)>1048576:raise ValueError('Response too large')
+    data=json.loads(raw)
+    tag=data['tag_name']
+    newer=release_version(tag)>release_version('v'+VERSION.split()[0])
+    if data.get('draft') is not False or data.get('prerelease') is not False:
+        raise ValueError('Not a stable release')
+    result=dict(tag=tag,notes=str(data.get('body') or '')[:32000],newer=newer)
+    if not newer:return result
+    name='SSDGentleRefresh_'+tag+'.exe'
+    url='https://github.com/'+RELEASE_REPO+'/releases/download/'+tag+'/'+name
+    assets=[a for a in data['assets'] if a.get('name')==name]
+    if data.get('immutable') is not True or len(assets)!=1:raise ValueError('Invalid release')
+    asset=assets[0]
+    size=asset.get('size')
+    digest=asset.get('digest') or ''
+    if (asset.get('browser_download_url')!=url or asset.get('state')!='uploaded' or
+            type(size)!=int or not 0<size<=MAX_UPDATE or not re.fullmatch('sha256:[0-9a-f]{64}',digest)):
+        raise ValueError('Invalid download metadata')
+    return dict(result,name=name,url=url,size=size,sha256=digest[7:])
+
+def update_directory():
+    local=os.environ.get('LOCALAPPDATA','')
+    if not os.path.isabs(local):
+        raise PermissionError('Missing local application data directory')
+    path=os.path.join(local,'SSDGentleRefresh','Updates')
+    os.makedirs(path,exist_ok=True)
+    return path

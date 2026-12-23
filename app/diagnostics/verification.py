@@ -1,0 +1,80 @@
+def paired12(run,rec):
+    extra=run.measure
+    extra['block12']=run.cfg['block_mb']
+    extra['engine12']=rec.get('engine')
+    extra['avg_only12']=run.cfg.get('avg_only',False)
+    if not rec.get('sha_verified'):
+        extra.pop('layout12',None)
+        return
+    try:
+        st=os.lstat(to_win32_path(rec['path']))
+        if st.st_size==rec['size'] and st.st_mtime_ns==rec['mtime_ns']:
+            rec['identity']=x_fingerprint(st)
+    except OSError:
+        pass
+    extra['id_after12']=rec.get('identity')
+    extra['digest12']=rec.get('sha256')
+    layout=extra.get('layout12')
+    if layout and run.after_blocks and sum(b[1] for b in run.after_blocks)==rec['size']:
+        extra['post12']=byte_map(run.after_blocks,layout,run.cs,run.capacity,extra.get('threshold'))
+    if run.opt.get('game_root'):
+        run.data['game_verified12']=run.data.get('game_verified12',0)+1
+
+
+def recheck_maps12(db,rid):
+    maps={}
+    for path,done,data in db.execute("select path,done,data from due where json_extract(data,'$.origin')=? and json_extract(data,'$.manual12')=1 order by id",(rid,)):
+        maps[path]=json.loads(data).get('post12',[]) if done==1 else []
+    return maps
+
+
+def effectiveness12(db,rid):
+    summary=dict(total=0,sha=0,allocation=0,mapped=0,paired=0,unknown=0,recovered=0,improved=0,
+                 slow=0,regressed=0,changed_id=0,eligible=0,verified=0,longterm=0,failed=0,bytes=0)
+    checks={}
+    for row in db.execute("select path,data,done from due where json_extract(data,'$.origin')=? order by id",(rid,)):
+        meta=json.loads(row['data'])
+        if row['done']==1 and meta.get('days',0)>=30:summary['longterm']+=1
+        if meta.get('manual12'):checks[row['path']]=(row['done'],meta)
+    before=after=0
+    details=[]
+    for f in db.execute("select * from files where run=? and status='refreshed'",(rid,)):
+        extra=json.loads(f['extra'])
+        summary['total']+=1
+        alloc=extra.get('allocation') or {}
+        if alloc.get('checked'):
+            summary['mapped']+=1
+            summary['allocation']+=int(alloc['matched']==alloc['checked'])
+        if extra.get('verified12'):
+            summary['sha']+=1
+            if extra.get('id_after12') and extra.get('digest12'):
+                summary['eligible']+=1
+                summary['bytes']+=f['size']
+            if f['avg'] and f['after']:
+                summary['paired']+=1
+                before+=f['size']/f['avg']
+                after+=f['size']/f['after']
+        if extra.get('id_before12') and extra.get('id_after12') and extra['id_before12']!=extra['id_after12']:
+            summary['changed_id']+=1
+        status='unknown'
+        done,meta=checks.get(f['path'],(0,{}))
+        if done==1:
+            summary['verified']+=1
+            status=classify(f['avg'],meta.get('measured'),meta.get('p5'),f['lim'],extra.get('avg_only12'))
+        elif done==-1:
+            summary['failed']+=1
+        summary[status]+=1
+        if len(details)<200 and (meta or extra.get('verified12')):
+            details.append([f['path'],f['avg'],f['after'],meta.get('measured'),status])
+    summary['gain']=round((before/after-1)*100,1) if after else None
+    summary['details']=details
+    return summary
+
+
+def repeat_warning12(db,disk,path,size,mtime,identity):
+    row=db.execute("""select data from due where disk=? and path=? and done=1
+        and json_extract(data,'$.manual12')=1 order by id desc limit 1""",(disk,path)).fetchone()
+    if not row:return False
+    m=json.loads(row[0])
+    return (m.get('identity') and m['identity']==identity and m.get('size')==size and m.get('mtime')==str(mtime) and
+            classify(m.get('before'),m.get('measured'),m.get('p5'),m.get('limit'),m.get('avg_only')) in ('slow','regressed'))

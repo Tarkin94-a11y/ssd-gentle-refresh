@@ -1,0 +1,93 @@
+def active_hold(db,disk):
+    row=db.execute('select * from v4hold where disk=?',(disk,)).fetchone()
+    if row and row['reason']=='SMART / temperature':
+        # 9.19.10 stored the same reason for missing data and measured alarms.
+        try:
+            raw=json.loads(row['sample'])
+            if not isinstance(raw,dict):return row
+            sample={k:float(v) for k,v in raw.items() if v!='None'}
+            if all(math.isfinite(v) for v in sample.values()) and x_unsafe(sample) and not telemetry_fault(sample) and (wear113(sample) is None or wear113(sample)>=70):
+                return None
+        except (ValueError,TypeError,OverflowError):pass
+    return row
+
+def v4_hold(db,disk,sample,reason):
+    stamp=datetime.datetime.now().isoformat(timespec='seconds')
+    clean={k:str(v) for k,v in sample.items() if k in ('temp_c','crit_warning','media_errors','health_pct','pct_used','avail_spare','avail_spare_thresh')}
+    db.execute('insert or replace into v4hold values(?,?,?,?)',(disk,stamp,reason,x_json(clean)))
+    db.commit()
+    return dict(time=stamp,reason=reason,last=clean)
+
+def v4_alarm(session,sample,reason):
+    if session and session.opt['safe']:
+        if reason=='SMART / temperature':
+            if not telemetry_fault(sample):
+                session.data['missing_telemetry']=True
+                return
+            reason='SMART'
+        session.data['alarm']=v4_hold(session.db,session.disk,sample,reason)
+
+class V4Fast(Exception):
+    pass
+
+def v4_excluded(p,opt):
+    return x_excluded(p,dict(opt,safe=True)) or is_path_under_onedrive(p,os.path.splitdrive(p)[0],get_onedrive_env_paths())
+
+def v4_age(meta,lang):
+    try:
+        dt=datetime.datetime.fromisoformat(meta['ts'])
+        age=(datetime.datetime.now(dt.tzinfo)-dt).total_seconds()
+        if 0<=age<=72*3600:return age
+    except (ValueError,TypeError,KeyError,OverflowError):pass
+    raise ValueError(_tr(lang,'Neplatný čas nebo Scan starší než 72 h. Zopakuj Scan V4.','Invalid time or Scan older than 72 h. Repeat V4 Scan.'))
+
+def v4_maintenance():
+    import csv,subprocess
+    try:
+        exe=os.path.join(os.environ['SystemRoot'],'System32','tasklist.exe')
+        out=subprocess.run([exe,'/fo','csv','/nh'],capture_output=True,timeout=5,
+                           creationflags=subprocess.CREATE_NO_WINDOW,check=True)
+        names={r[0].lower() for r in csv.reader(out.stdout.decode(errors='replace').splitlines()) if len(r)>=5}
+        if names:
+            return sorted(names & set('tiworker.exe trustedinstaller.exe mousocoreworker.exe setuphost.exe drvinst.exe dism.exe dismhost.exe pnputil.exe msiexec.exe'.split()))
+    except (OSError,KeyError,subprocess.SubprocessError,csv.Error):pass
+    return ['?']
+
+def v4_data(path,links):
+    parts=os.path.normpath(display_path(path)).lower().split('\\')
+    return (links==1 and len(parts)>=4 and parts[1]=='users' and 'appdata' not in parts
+            and not is_system_move_path(display_path(path)))
+
+def v4_peak(session,sample):
+    value=sample.get('temp_c')
+    if session and type(value) in (float,int) and math.isfinite(value):
+        session.data['peak_c']=max(value,session.data.get('peak_c',value))
+
+def v4_summary(data,lang):
+    st=data['stats']
+    def change(k):
+        a,b=[data[t].get(k) for t in ('before','after')]
+        return f"{a} → {b} ({b-a:+g})" if all(type(v) in (float,int) for v in (a,b)) else '—'
+    labels=_tr(lang,['Soubory Move + SHA / bajty','Shodné clustery / chyby mapy','Max. naměřeno °C','Chyby média','Zdraví %','Čeká na SHA / chyby integrity','Částečné přesuny / čeká na Move','Po přeměření rychlé / odloženo při údržbě'],
+                    ['Move + SHA files / bytes','Matched clusters / map failures','Peak sampled °C','Media errors','Health %','Pending SHA / integrity failures','Partial moves / waiting for Move','Fast on retest / deferred for maintenance'])
+    def pair(a,b):return f"{st.get(a,0)} / {st.get(b,0)}"
+    return list(zip(labels,[pair('verified_moves','verified_move_bytes'),pair('verified_clusters','map_errors'),data.get('peak_c','—'),change('media_errors'),change('health_pct'),pair('pending_verify','integrity_errors'),pair('partial_moves','waiting_move'),pair('fast4','deferred4')],strict=True))
+
+def x_preflight(opt,raw,meta,vol,lang):
+    apply=bool(raw.get('apply'))
+    if apply and bool((meta or {}).get('full4'))!=bool(raw.get('full4')):
+        raise ValueError(_tr(lang,'Rozsah V4 nesouhlasí s frontou. Opakuj analýzu.','V4 scope differs from queue. Repeat analysis.'))
+    if apply and opt['diagnostic']:raise ValueError(_tr(lang,'Jen diagnostika. APPLY je vypnuté.','Diagnostics only. APPLY disabled.'))
+    strict=opt['safe'] or opt['selective']
+    if apply and meta and not strict and (meta.get('protected') or meta.get('safe') or meta.get('selective')):
+        raise ValueError(_tr(lang,'Chráněná fronta vyžaduje původní režim.','Protected queue requires its original mode.'))
+    if not strict:return
+    if raw.get('full_refresh'):raise ValueError(_tr(lang,'Vypni Full Refresh.','Turn off Full Refresh.'))
+    if apply and (not raw.get('use_dry_queue') or not meta or meta.get('stopped') or not meta.get('protected')
+                 or meta.get('disk')!=x_disk_id(vol) or bool(meta.get('selective'))!=opt['selective']
+                 or meta.get('block_mb')!=int(raw.get('block_mb',16)) or bool(meta.get('safe'))!=opt['safe']):
+        raise ValueError(_tr(lang,'Je nutná dokončená fronta Scanu stejného disku a režimu.','Complete a Scan on this volume with the same protection settings.'))
+    if vol.get('fs_type','').upper()!='NTFS' or vol.get('drive_type')!=3 or not vol.get('vol_guid') or len(vol.get('phys_nums',[]))!=1 or not re.fullmatch(r'[A-Za-z]:\\',vol.get('real_root','')):
+        raise ValueError(_tr(lang,'Vyžadován místní NTFS s písmenem a jediným identifikovaným diskem.','Requires local NTFS with a drive letter and one identified physical disk.'))
+    if apply and opt['safe'] and not meta.get('safe'):raise ValueError(_tr(lang,'Je nutný dokončený Scan v režimu v4 System Safe.','Complete a Scan in v4 System Safe mode first.'))
+    raw.update(method='move',anti_jitter=True,verify_move_sha=True,thermal_guard=True,full_refresh=False,skip_onedrive=True)

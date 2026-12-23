@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v11.3.2 WebView
+# SSD Gentle Refresh v12.0 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "11.3.2 WebView"
+VERSION = "12.0 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -2283,6 +2283,7 @@ def check_pause_and_stop(stop_event: threading.Event, pause_event: threading.Eve
 # NTFS Defrag API engine (auditovaný z v8.6: opravy B4, B11)
 # ======================================================================================
 
+
 class VolumeMoveContext:
     def __init__(self, drive: str, chunk_bytes: int, lang: str = DEFAULT_LANG):
         self.drive = drive.rstrip("\\")
@@ -3648,6 +3649,7 @@ def refresh_single_file_replace(
                         "File modified by another process before replacement — skipping (original/newer edit preserved).",
                     )
                 )
+            if run and getattr(run,'opt',{}).get('game_root'):watch_games12(run,True)
             ok = kernel32.ReplaceFileW(
                 win_orig, win_tmp, win_bak, 0, None, None
             )
@@ -3831,7 +3833,7 @@ from contextlib import closing
 _X = threading.local()
 METHOD_SWITCHES = {'replace': {'include_system': False, 'full_refresh': False, 'verify_move_sha': False, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False, 'retry_locked': False, 'prefer_contiguous': False, 'verify_clusters': False}, 'hybrid': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': True, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}, 'move': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': False, 'system_exclusions': False, 'hybrid_fallback': False, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}, 'safe': {'include_system': True, 'full_refresh': False, 'verify_move_sha': True, 'avg_only': False, 'auto_trim': False, 'anti_jitter': True, 'thermal_guard': True, 'skip_onedrive': True, 'ignore_log': False, 'smart_guard': True, 'system_exclusions': True, 'hybrid_fallback': False, 'retry_locked': True, 'prefer_contiguous': True, 'verify_clusters': True}}
 
-X_DEFAULTS = dict(auto_profile=True,min_age=0,long_term=False,auto_block=False, repeat_blocks=False, check_updates=False, auto_download=False, install_exit=False, skipped_release="", adaptive=False, selective=False, safe=False, diagnostic=False,
+X_DEFAULTS = dict(calibrate12=True, pause12=False, auto_profile=True,min_age=0,long_term=False,auto_block=False, repeat_blocks=False, check_updates=False, auto_download=False, install_exit=False, skipped_release="", adaptive=False, selective=False, safe=False, diagnostic=False,
                   load=False, battery=True, low=False, delay=False, reboot=False,
                   schedule=False, rate=0, interval=0, hours=168, exclude="",
                   target="", auto=False, due=0, history=True, skip_low=False, stop_low=False)
@@ -3953,7 +3955,7 @@ def x_excluded(path,opt):
     if name.startswith(('sgr20.', 'ssd_gentle_refresh_', 'sgr-report-')) or _inside_refresh_backup(p):
         return True
     if opt.get('game_root'):
-        if game_private(p,opt):return True
+        if game_private(p,opt) or game_sensitive12(p):return True
         if not any(p.startswith(os.path.normcase(root).rstrip('\\')+'\\')
                    for root in opt.get('game_roots',[opt['game_root']])):return True
         if opt.get('game_archives') and not p.endswith(('.pak','.zip','.vpk','.ucas','.utoc','.ba2','.bsa','.rpf','.bundle','.arc','.big','.mpq','.forge','.dat','.bin','.assets')):return True
@@ -4172,6 +4174,7 @@ def x_db(api):
     db.row_factory=sqlite3.Row
     db.execute('pragma journal_mode=WAL')
     db.executescript("""
+    CREATE TABLE IF NOT EXISTS calibration12(disk TEXT,block INTEGER,data TEXT,PRIMARY KEY(disk,block));
     CREATE TABLE IF NOT EXISTS v4hold(disk TEXT PRIMARY KEY,stamp TEXT,reason TEXT,sample TEXT);
     CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, ts INTEGER, disk TEXT, target TEXT, mode TEXT, data TEXT);
     CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY,run TEXT,ts INTEGER,disk TEXT,path TEXT,size INTEGER,mtime TEXT,avg REAL,p5 REAL,score INTEGER,lim REAL,after REAL,status TEXT,extra TEXT);
@@ -4180,6 +4183,7 @@ def x_db(api):
     CREATE TABLE IF NOT EXISTS journal(id INTEGER PRIMARY KEY,run TEXT,path TEXT,ts INTEGER,stage TEXT,data TEXT,closed INTEGER DEFAULT 0);
     CREATE INDEX IF NOT EXISTS j_open ON journal(closed,ts);
     CREATE TABLE IF NOT EXISTS due(id INTEGER PRIMARY KEY,disk TEXT,path TEXT,due INTEGER,boot TEXT,data TEXT,done INTEGER DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS by_due_file ON due(disk,path,done);
     CREATE TABLE IF NOT EXISTS surveys(device TEXT,stamp INTEGER,updated INTEGER,body TEXT,PRIMARY KEY(device,stamp));
     CREATE TABLE IF NOT EXISTS plan(id INTEGER PRIMARY KEY,epoch INTEGER,config TEXT);
     """)
@@ -4188,6 +4192,7 @@ def x_db(api):
 def x_boot():
     kernel32.GetTickCount64.restype=ctypes.c_ulonglong
     return str(int(time.time()-kernel32.GetTickCount64()/1000))
+
 
 # Windows integrity checks intentionally have no repair or restore action.
 def system32_113():
@@ -4350,6 +4355,7 @@ def telemetry_message(sample,lang):
     return _tr(lang,'SMART nebo teplota nejsou dostupné. Chráněná operace zastavena. Ověř podporu telemetrie.',
                     'SMART or temperature unavailable. Protected operation stopped. Check telemetry support.')
 
+
 def active_hold(db,disk):
     row=db.execute('select * from v4hold where disk=?',(disk,)).fetchone()
     if row and row['reason']=='SMART / temperature':
@@ -4443,6 +4449,7 @@ def x_preflight(opt,raw,meta,vol,lang):
         raise ValueError(_tr(lang,'Vyžadován místní NTFS s písmenem a jediným identifikovaným diskem.','Requires local NTFS with a drive letter and one identified physical disk.'))
     if apply and opt['safe'] and not meta.get('safe'):raise ValueError(_tr(lang,'Je nutný dokončený Scan v režimu v4 System Safe.','Complete a Scan in v4 System Safe mode first.'))
     raw.update(method='move',anti_jitter=True,verify_move_sha=True,thermal_guard=True,full_refresh=False,skip_onedrive=True)
+
 
 def x_blocks_to_map(rows,extent,cs,capacity):
     if not rows or not cs or not capacity:return []
@@ -4543,6 +4550,27 @@ def update_directory():
     os.makedirs(path,exist_ok=True)
     return path
 
+
+# SHA-256 fingerprints of approved DER signing certificates. Empty until enrollment.
+SIGNERS12 = frozenset()
+
+
+def check_publisher12(path):
+    if not SIGNERS12:
+        return
+    literal = os.path.abspath(path).replace("'", "''")
+    code = ("$s=Get-AuthenticodeSignature -LiteralPath '" + literal + "';"
+            "if($s.Status -ne 'Valid' -or !$s.SignerCertificate){throw 'Signature'};"
+            "$h=[Security.Cryptography.SHA256]::Create();"
+            "[BitConverter]::ToString($h.ComputeHash($s.SignerCertificate.RawData)).Replace('-','')|ConvertTo-Json")
+    try:
+        fingerprint = ps113(code, 45)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError("Authenticode verification unavailable") from exc
+    if not isinstance(fingerprint, str) or not re.fullmatch('[A-F0-9]{64}',fingerprint) or fingerprint not in SIGNERS12:
+        raise ValueError("Unexpected update signer")
+
+
 def verify_saved_update(path,info):
     st=os.lstat(path)
     if getattr(st,'st_file_attributes',0)&0x400 or st.st_size!=info['size']:
@@ -4550,6 +4578,8 @@ def verify_saved_update(path,info):
     with open(path,'rb') as f:
         if hashlib.file_digest(f,'sha256').hexdigest()!=info['sha256']:
             raise ValueError('SHA-256 on disk')
+    if info.get('tag'):
+        check_publisher12(path)
 
 def verified_download(tag,folder,expected=None):
     if release_version(tag)<=release_version('v'+VERSION.split()[0]):raise ValueError('Version')
@@ -4577,9 +4607,15 @@ def verified_download(tag,folder,expected=None):
         # Keep Windows Internet zone checks when opening the downloaded executable.
         with open(candidate+':Zone.Identifier','w',encoding='ascii') as zone:
             zone.write('[ZoneTransfer]\nZoneId=3\n')
+        if SIGNERS12:
+            signed = os.path.join(temp,'candidate.exe')
+            os.rename(candidate,signed)
+            candidate = signed
+            verify_saved_update(candidate,info)
         os.rename(candidate,dest)  # Windows refuses to overwrite an existing destination.
         verify_saved_update(dest,info)
     return dest
+
 
 # Windows self-update. Only an explicitly initialized stable copy is replaceable.
 from pathlib import Path
@@ -4800,12 +4836,11 @@ def _prune_updates(exe):
             continue
 
 
-
 def recommend_file(candidate):
     metrics = candidate.get("metrics") or {}
     limit = metrics.get("threshold") or 0
     if candidate.get('avg') is None or candidate.get('p5') is None:return False
-    if not limit or not metrics.get("repeat") or metrics.get("busy") or metrics.get("low_gain"):
+    if not limit or not metrics.get("repeat") or metrics.get("busy") or metrics.get("low_gain") or metrics.get('retry12'):
         return False
     return (candidate.get("avg",limit) < .6*limit or candidate.get("p5",limit) < .36*limit)
 
@@ -4870,7 +4905,6 @@ def project_regions(row,extra,resolution,metric):
         elif metric=='gain' and row['avg'] and row['after']:value=100*(row['after']/row['avg']-1)
         else:continue
         yield slot*resolution//8192,round(value,2)
-
 
 
 # Read-only diagnostics. Byte ranges are half-open until displayed as LBAs.
@@ -5010,6 +5044,7 @@ def age_summary(rows):
     return [dict(count=n,size=size,avg=size/t if t else None,slow=100*slow/size if size else None,
                  p5=p5/c if c else None) for n,size,t,slow,p5,c in buckets]
 
+
 def saved_seconds(size,before,after):
     if not before or not after or min(before,after)<=0:return None
     return size/1e6*(1/before-1/after)
@@ -5025,6 +5060,10 @@ def budget_plan(items,limit,mode,selective):
         if selective:
             cost=sum(b-a for a,b in c.get('ranges',[]) if 0<=a<b<=size)
             if not 0<cost<=size:continue
+        if m.get('retry12'):continue
+        if selective and m.get('cluster12'):
+            cs=m['cluster12']
+            cost=sum((hi-lo)*cs for lo,hi in x_clusters(c['ranges'],size,cs))
         gain=saved_seconds(size,c.get('avg'),m.get('threshold'))
         if not gain or gain<=0:continue
         key={'gain':-gain,'small':cost,'balance':-gain/cost}[mode]
@@ -5036,7 +5075,8 @@ def budget_plan(items,limit,mode,selective):
         if total+cost>limit:continue
         total+=cost
         seconds-=negative
-        rows.append(dict(path=items[i]['path'],cost=cost,seconds=-negative))
+        rows.append(dict(path=items[i]['path'],cost=cost,seconds=-negative,
+                         source=items[i]['size'],ranges=len(items[i].get('ranges',[]))))
     return dict(rows=rows,bytes=total,seconds=seconds,considered=len(choices))
 
 def detail_map(run):
@@ -5138,6 +5178,7 @@ def explain_run(d,ages):
 
 GAME_SCOPE_KEYS=('game_root','game_roots','game_archives','game_saves','game_mods','game_check')
 GAME_VETO='Herní výběr se změnil. Zopakuj Scan. / Game selection changed. Scan again.'
+
 
 def game_selection(paths):
     """Return disjoint local roots and a common target for volume-bound operations."""
@@ -5266,7 +5307,7 @@ def game_guard(root):
         roots=[root] if isinstance(root,str) else root
         if not paths or any(p.startswith(os.path.normcase(folder).rstrip('\\')+'\\')
                             for folder in roots for p in paths):return False
-        if any(os.path.basename(p) in ('steam.exe','epicgameslauncher.exe','eadesktop.exe','battle.net.exe','galaxyclient.exe','upc.exe','ubisoftconnect.exe') for p in paths):return False
+        if any(os.path.basename(p) in ('steam.exe','epicgameslauncher.exe','eadesktop.exe','battle.net.exe','galaxyclient.exe','upc.exe','ubisoftconnect.exe','steamwebhelper.exe','xboxpcapp.exe','ealauncher.exe','rockstargameslauncher.exe','riotclientservices.exe') for p in paths):return False
         for folder in roots:
             steamapps=folder
             while os.path.basename(steamapps) and os.path.basename(steamapps).lower()!='steamapps':
@@ -5295,6 +5336,7 @@ def survey_plan(total,sector,depth):
         start=lo+(hi-lo-n)//2
         result.append((start*sector,(start+n)*sector))
     return result
+
 
 def survey_key(d):
     return x_json([d.get(k) for k in ('disk','guid','base','length','sector','total','vol_serial','layout_id')])
@@ -5462,6 +5504,336 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
             api._pause_event.clear()
 
 
+"""Read-only SSD calibration. Reuse complete scans, never create benchmark files."""
+import math
+import statistics
+import time
+
+
+def link_key(d):
+    return [str(d.get(k) or "").strip().upper() for k in
+            ("model", "serial", "bus_type", "pcie_cur_gen", "pcie_cur_width")]
+
+
+def calibrated(samples, block, device, peak, loaded=False):
+    """Use one sample per file. Cap unusually fast medians by active PCIe lanes."""
+    if loaded or (peak is not None and peak >= 60) or (device.get('temp_c') or 0)>=60 or not 1 <= block <= 256:
+        return None
+    speeds = sorted(v for n, v in samples if n >= max(32, block * 3) * 2**20
+                    and isinstance(v, (int, float)) and math.isfinite(v) and 5 < v < 100000)
+    if len(speeds) < 7:
+        return None
+    med = statistics.median(speeds)
+    mad = statistics.median(abs(v - med) for v in speeds)
+    if mad > med * .25 or speeds[len(speeds) * 3 // 4] > 1.65 * med:
+        return None
+    reference = speeds[int(.9 * (len(speeds) - 1))]
+    avg = med * .5
+    bus = str(device.get("bus_type", "")).upper()
+    if bus in ("SATA", "ATA"):
+        avg = min(avg, 280)
+    gen, width = device.get("pcie_cur_gen"), device.get("pcie_cur_width")
+    if bus not in ("USB", "ATA", "SATA") and gen in range(1, 7) and width in (1, 2, 4, 8, 12, 16, 32):
+        avg = min(avg, (0, 100, 200, 400, 800, 1600, 3200)[int(gen)] * width)
+    avg = max(1, round(avg))
+    return dict(avg=avg, p5=round(.6 * avg, 1), reference=round(reference),
+                median=round(med), count=len(speeds), block=block, key=link_key(device),
+                peak=peak, ts=int(time.time()))
+
+
+def valid_profile(profile, device, block, now):
+    if not isinstance(profile,dict) or not all(isinstance(profile.get(k),(float,int)) and math.isfinite(profile[k])
+        for k in ('block','count','median','avg','p5','ts','reference')) or not 0 <= now - profile["ts"] <= 30 * 86400:
+        return False
+    if profile["block"] != block or profile.get("key") != link_key(device) or profile["p5"]!=round(profile["avg"]*.6,1):
+        return False
+    return (any(profile["key"][:2]) and profile["count"] >= 7 and
+            0 < profile["avg"] <= 50000 and (device.get("temp_c") or 0) < 60)
+
+
+"""Paired measurements use file offsets projected onto the original allocation."""
+import math
+import statistics
+
+
+def byte_map(rows, extents, cluster, capacity, threshold):
+    if not cluster or not capacity or not threshold or not rows or not extents:
+        return []
+    cells = {}
+    i = 0
+    for vcn, length, lcn in extents:
+        if lcn < 0:
+            continue
+        lo, hi = vcn*cluster, (vcn+length)*cluster
+        while i < len(rows) and rows[i][0]+rows[i][1] <= lo:
+            i += 1
+        for j in range(i, len(rows)):
+            offset, n, speed = rows[j]
+            if offset >= hi:
+                break
+            if speed <= 0 or not math.isfinite(speed):
+                continue
+            shift = lcn*cluster-lo
+            pos = max(offset, lo)+shift
+            end = min(capacity, min(offset+n, hi)+shift)
+            while pos < end:
+                k = pos * 8192 // capacity
+                stop = min(end, ((k+1)*capacity+8191)//8192)
+                b = stop-pos
+                cell = cells.setdefault(k, [0, 0, 0.0])
+                cell[0] += b
+                cell[1] += b * (speed < threshold)
+                cell[2] += b/speed
+                pos = stop
+    return [[k, *vals] for k, vals in cells.items()]
+
+
+def aggregate(result, extra, resolution, metric):
+    pre = extra.get('bytes12') or []
+    post = {r[0]: r[1:] for r in extra.get('post12', [])}
+    for k, n, slow, duration in pre:
+        if metric in ('after12', 'delta12') and (k not in post or post[k][0] != n):
+            continue
+        slot = k * resolution // 8192
+        total = result.setdefault(slot, [0, 0, 0., 0])
+        total[0] += n
+        total[1] += slow
+        total[2] += duration
+        if k in post:
+            total[3] += post[k][1]
+        yield slot
+
+
+def map_values(result, resolution, metric):
+    cells = [None] * resolution
+    for k, (n, slow, duration, post) in result.items():
+        value = {'share12': slow*100/n, 'after12': post*100/n,
+                 'delta12': (slow-post)*100/n, 'avg12': n/max(duration, 1e-10)}[metric]
+        cells[k] = [round(value, 2), 0, n]
+    return cells
+
+
+def classify(before, avg, p5, limit, avg_only=False):
+    if not before or not avg or not limit or (p5 is None and not avg_only):
+        return 'unknown'
+    if avg >= limit and (avg_only or p5 >= .6 * limit):
+        return 'recovered'
+    if avg > before*1.05:
+        return 'improved'
+    return 'regressed' if avg < before*.95 else 'slow'
+
+
+def trend12(rows):
+    if not rows:
+        return None
+    first = rows[0]
+    if not first.get('identity') or not first.get('block') or not first.get('avg') or first.get('busy'):
+        return None
+    match = [r for r in rows[1:] if r.get('identity') == first['identity']
+             and r.get('block') == first.get('block') and not r.get('busy')
+             and r.get('avg') and first['ts'] > r['ts']]
+    if not match:
+        return None
+    base = max(match, key=lambda row: row['avg'])
+    pct = round((1 - first['avg']/base['avg'])*100, 1)
+    return dict(pct=pct, days=(first['ts']-base['ts'])//86400, reference=base['avg'],
+                current=first['avg'], repeated=bool(pct>=30 and len(match)>1
+                    and match[0]['avg'] <= base['avg']*.7 and first['ts']-match[0]['ts'] >= 3600))
+
+
+def response12(ratios):
+    valid = [v for v in ratios if math.isfinite(v) and v > 0]
+    if len(valid) < 3:
+        return None
+    median = statistics.median(valid[-10:])
+    return {'samples': min(len(valid), 10), 'gain': round((median-1)*100, 1),
+            'action': 'pause' if median < 1.1 else 'continue'}
+
+
+def device12(root):
+    try:
+        if not root or not re.fullmatch(r'[A-Za-z]:\\',root):
+            return {}
+        d=query_drive_telemetry(root)
+        if str(d.get('bus_type','')).upper()=='NVME':
+            d=query_drive_telemetry(root,get_pcie_link_map())
+        return d
+    except Exception:
+        return {}
+
+
+def learn12(run):
+    if (run.mode!='DRY-RUN' or run.cfg.get('full4') or not run.opt.get('history')
+            or not run.opt.get('calibrate12') or not run.data.get('complete12')
+            or run.data.get('warning') or run.opt.get('rate') or run.opt.get('repeat_blocks')):
+        return
+    try:
+        vol=resolve_volume_info(run.root)
+        if not vol.get('vol_guid') or queue_volume(vol)!=run.disk or len(vol.get('phys_nums',[]))!=1:
+            return
+        d=device12(run.root)
+        if not d or x_health(d) or any(x_health(run.data[k]) for k in ('before','after')):
+            return
+        samples=run.db.execute("select size,avg from files where run=? and status='scan' and avg>0 order by size desc limit 512",(run.id,))
+        result=calibrated(samples,run.cfg['block_mb'],d,run.data.get('peak_c'),
+                          bool(run.data.get('busy12') or run.data.get('busy_skips') or any(x_busy(x) for x in run.data['io'])))
+        if result and valid_profile(result,d,result['block'],time.time()):
+            previous=run.db.execute('select data from calibration12 where disk=? and block=?',(run.disk,result['block'])).fetchone()
+            if previous:
+                past=json.loads(previous[0])
+                if valid_profile(past,d,result['block'],time.time()) and result['median']<past['median']*.7:
+                    run.log('Pokles mediánu přes 30 %. Ponechána původní kalibrace.','Median dropped over 30%. Keeping previous calibration.','warn')
+                    return
+            run.db.execute('insert or replace into calibration12 values(?,?,?)',(run.disk,result['block'],x_json(result)))
+            run.data['calibration12']={k:v for k,v in result.items() if k!='key'}
+    except Exception as exc:
+        run.log('Kalibrace nedostupná · '+str(exc),'Calibration unavailable · '+str(exc),'warn')
+
+
+def profile12(api,volume,block):
+    if not getattr(api,'_opt20',{}).get('calibrate12') or not volume.get('vol_guid') or len(volume.get('phys_nums',[]))!=1:
+        return None
+    try:
+        with closing(x_db(api)) as db:
+            row=db.execute('select data from calibration12 where disk=? and block=?',(queue_volume(volume),int(block))).fetchone()
+        if row:
+            profile=json.loads(row[0])
+            d=device12(volume.get('real_root'))
+            if not x_health(d) and valid_profile(profile,d,int(block),time.time()):
+                return {k:v for k,v in profile.items() if k!='key'}
+    except Exception:
+        pass
+    return None
+
+
+def game_sensitive12(path):
+    parts=set(Path(os.path.normcase(path)).parts)
+    return bool(parts & {'downloading','depotcache','appcache','compatdata','shadercache','userdata',
+                         'webcache','manifests','.egstore','.battle.net','steamapps_temp','crashdumps'}
+                or path.lower().endswith(('.acf','.manifest','.item','.vdf','.patch','.part','.resume',
+                                         '.chunk','.mancpn','.egstore','.progress','.state','.torrent')))
+
+
+def game_snapshot12(roots):
+    # Compare launcher markers without modifying them or parsing user configuration.
+    result={}
+    for root in roots:
+        for folder in (Path(root)/'steamapps',Path(root),*Path(root).parents):
+            if folder.name.lower()=='steamapps' and folder.is_dir():
+                for p in folder.glob('appmanifest_*.acf'):
+                    st=p.lstat()
+                    result[str(p)]=(st.st_size,st.st_mtime_ns,st.st_ino)
+                break
+        for name in ('.egstore','game.info','.build.info'):
+            marker=Path(root)/name
+            try:st=marker.lstat()
+            except FileNotFoundError:continue
+            result[str(marker)]=(st.st_size,st.st_mtime_ns,st.st_ino)
+    return result
+
+
+def watch_games12(run,force=False):
+    if not getattr(run,'opt',{}).get('game_root') or not run.cfg['apply']:
+        return
+    roots=run.opt['game_roots']
+    now=time.monotonic()
+    try:
+        if force or now>=getattr(run,'next_guard',0):
+            if not game_guard(roots):
+                raise MoveSafetyStop('Game / launcher · Steam, Epic, EA, Battle.net, GOG, Xbox, Ubisoft')
+            run.next_guard=time.monotonic()+5
+        if force or now>=getattr(run,'next_manifest',0):
+            current=game_snapshot12(roots)
+            if current!=getattr(run,'game_snapshot',current):
+                raise MoveSafetyStop('Game manifest changed / Změna manifestu hry')
+            run.game_snapshot=current
+            run.data['launcher12']=dict(markers=len(current),checked=int(time.time()))
+            run.next_manifest=time.monotonic()+1
+    except OSError as exc:
+        raise MoveSafetyStop('Game manifest · '+str(exc)) from exc
+
+
+def paired12(run,rec):
+    extra=run.measure
+    extra['block12']=run.cfg['block_mb']
+    extra['engine12']=rec.get('engine')
+    extra['avg_only12']=run.cfg.get('avg_only',False)
+    if not rec.get('sha_verified'):
+        extra.pop('layout12',None)
+        return
+    try:
+        st=os.lstat(to_win32_path(rec['path']))
+        if st.st_size==rec['size'] and st.st_mtime_ns==rec['mtime_ns']:
+            rec['identity']=x_fingerprint(st)
+    except OSError:
+        pass
+    extra['id_after12']=rec.get('identity')
+    extra['digest12']=rec.get('sha256')
+    layout=extra.get('layout12')
+    if layout and run.after_blocks and sum(b[1] for b in run.after_blocks)==rec['size']:
+        extra['post12']=byte_map(run.after_blocks,layout,run.cs,run.capacity,extra.get('threshold'))
+    if run.opt.get('game_root'):
+        run.data['game_verified12']=run.data.get('game_verified12',0)+1
+
+
+def recheck_maps12(db,rid):
+    maps={}
+    for path,done,data in db.execute("select path,done,data from due where json_extract(data,'$.origin')=? and json_extract(data,'$.manual12')=1 order by id",(rid,)):
+        maps[path]=json.loads(data).get('post12',[]) if done==1 else []
+    return maps
+
+
+def effectiveness12(db,rid):
+    summary=dict(total=0,sha=0,allocation=0,mapped=0,paired=0,unknown=0,recovered=0,improved=0,
+                 slow=0,regressed=0,changed_id=0,eligible=0,verified=0,longterm=0,failed=0,bytes=0)
+    checks={}
+    for row in db.execute("select path,data,done from due where json_extract(data,'$.origin')=? order by id",(rid,)):
+        meta=json.loads(row['data'])
+        if row['done']==1 and meta.get('days',0)>=30:summary['longterm']+=1
+        if meta.get('manual12'):checks[row['path']]=(row['done'],meta)
+    before=after=0
+    details=[]
+    for f in db.execute("select * from files where run=? and status='refreshed'",(rid,)):
+        extra=json.loads(f['extra'])
+        summary['total']+=1
+        alloc=extra.get('allocation') or {}
+        if alloc.get('checked'):
+            summary['mapped']+=1
+            summary['allocation']+=int(alloc['matched']==alloc['checked'])
+        if extra.get('verified12'):
+            summary['sha']+=1
+            if extra.get('id_after12') and extra.get('digest12'):
+                summary['eligible']+=1
+                summary['bytes']+=f['size']
+            if f['avg'] and f['after']:
+                summary['paired']+=1
+                before+=f['size']/f['avg']
+                after+=f['size']/f['after']
+        if extra.get('id_before12') and extra.get('id_after12') and extra['id_before12']!=extra['id_after12']:
+            summary['changed_id']+=1
+        status='unknown'
+        done,meta=checks.get(f['path'],(0,{}))
+        if done==1:
+            summary['verified']+=1
+            status=classify(f['avg'],meta.get('measured'),meta.get('p5'),f['lim'],extra.get('avg_only12'))
+        elif done==-1:
+            summary['failed']+=1
+        summary[status]+=1
+        if len(details)<200 and (meta or extra.get('verified12')):
+            details.append([f['path'],f['avg'],f['after'],meta.get('measured'),status])
+    summary['gain']=round((before/after-1)*100,1) if after else None
+    summary['details']=details
+    return summary
+
+
+def repeat_warning12(db,disk,path,size,mtime,identity):
+    row=db.execute("""select data from due where disk=? and path=? and done=1
+        and json_extract(data,'$.manual12')=1 order by id desc limit 1""",(disk,path)).fetchone()
+    if not row:return False
+    m=json.loads(row[0])
+    return (m.get('identity') and m['identity']==identity and m.get('size')==size and m.get('mtime')==str(mtime) and
+            classify(m.get('before'),m.get('measured'),m.get('p5'),m.get('limit'),m.get('avg_only')) in ('slow','regressed'))
+
 
 class XRun:
     def __init__(self,api,cfg,drive):
@@ -5489,7 +5861,7 @@ class XRun:
         self.comparisons=[]
         self.after_blocks=[]
         self.strict=self.opt['safe'] or self.opt['selective']
-        self.load=XLoad(api._active_disk_phys if self.opt['load'] else None)
+        self.load=XLoad(api._active_disk_phys if self.opt['load'] or (self.opt.get('calibrate12') and not cfg['apply']) else None)
         self.mode=cfg.get('xmode') or ('APPLY' if cfg['apply'] else 'DRY-RUN')
         self.data={'before':x_smart(drive),'bitlocker':x_bitlocker(drive),'cluster':self.cs,'capacity':self.capacity,
                    'status':'RUNNING','policy':self.opt,'block':cfg['block_mb'],'method':cfg['method'],'io':[]}
@@ -5527,6 +5899,7 @@ class XRun:
                     self.data['v4_rows'].append(('SMART',_tr(self.api._lang,'Neúplná telemetrie','Incomplete telemetry')))
                 if self.data.get('alarm'):self.data['v4_rows'].append(('SMART',x_json(self.data['alarm'])))
                 self.data['data_only4']=bool(self.cfg.get('data_only4'))
+            learn12(self)
             self.data['thresholds']=[x_reference(s,self.cfg['threshold']) for s in self.samples]
             self.data['delta']={k:round(self.data['after'][k]-v,6) for k,v in self.data['before'].items()
                 if isinstance(v,(float,int)) and isinstance(self.data['after'].get(k),(float,int))}
@@ -5589,6 +5962,9 @@ class XRun:
             if len(self.data['io'])<500 and (not self.data['io'] or self.data['io'][-1]!=d):self.data['io'].append(d)
             self.api._live20=d
         self.busy=x_busy(d)
+        if self.busy and not self.opt.get('load'):
+            self.data['busy12']=self.data.get('busy12',0)+1
+            return True
         if self.busy:
             self.log('Disk je vytížený, měření odkládám.','Busy disk, delaying measurement.','warn')
             for _ in range(10):
@@ -5622,6 +5998,10 @@ class XRun:
             worst=round(min(speeds),2) if speeds else None,repeat=repeat,busy=self.busy,ranges=spans or [],
             cells=x_blocks_to_map(self.blocks,self.ext,self.cs,self.capacity))
         self.measure['regions']=region_details(self.blocks,self.ext,self.cs,self.capacity,threshold)
+        self.measure.update(id_before12=getattr(self,'scan_id',None),block12=self.cfg['block_mb'],cluster12=self.cs,
+                            bytes12=byte_map(self.blocks,self.ext,self.cs,self.capacity,threshold))
+        if self.ext and len(self.ext)<=16384:self.measure['layout12']=self.ext
+        self.measure['retry12']=bool(repeat_warning12(self.db,self.disk,p,size,mtime,getattr(self,'scan_id',None)))
         self.measure['low_gain']=self.low_gain(p,size,mtime)
         if self.opt['history'] and self.blocks and self.mode!='VERIFY':
             self.measure['detail12']=detail_map(self)
@@ -5665,6 +6045,17 @@ class XRun:
             self.measure['after_slow']=sum(v<self.measure.get('threshold',self.cfg['threshold']) for _,_,v in self.after_blocks)
         if rec.get('sha_verified') and rec.get('before_avg') and rec.get('after_avg'):
             self.comparisons.append(rec['after_avg']/rec['before_avg'])
+        paired12(self,rec)
+        adaptive=response12(self.comparisons)
+        if adaptive:
+            self.data['adaptive12']=adaptive
+            self.api._live20=dict(self.api._live20 or {},adaptive12=adaptive)
+            if len(self.comparisons)==3 or len(self.comparisons)%10==0:
+                self.log(f"Zisk {adaptive['gain']} % · "+("zvaž pauzu" if adaptive['action']=='pause' else "pokračovat"),
+                         f"Gain {adaptive['gain']}% · "+("consider pausing" if adaptive['action']=='pause' else "continue"))
+            if self.opt.get('pause12') and adaptive['action']=='pause' and not self.data.get('paused12'):
+                self.data['paused12']=True
+                self.pause_requested12=True
         self.measure.update(verified12=bool(rec.get('sha_verified')),cost=rec.get('moved_bytes',rec['size']))
         delta=saved_seconds(rec['size'],rec['before_avg'],rec.get('after_avg'))
         if rec.get('sha_verified') and delta is not None:
@@ -5691,7 +6082,8 @@ class XRun:
             p=row['path']; meta=json.loads(row['data'])
             check_pause_and_stop(self.api._stop_event,self.api._pause_event)
             if not self.before_file(p,meta['size']):
-                self.db.execute('update due set due=? where id=?',(int(time.time())+3600,row['id']))
+                if meta.get('manual12'):self.db.execute('update due set done=-1 where id=?',(row['id'],))
+                else:self.db.execute('update due set due=? where id=?',(int(time.time())+3600,row['id']))
                 self.db.commit()
                 continue
             try:
@@ -5701,25 +6093,40 @@ class XRun:
                 if meta.get('safe') and v4_excluded(p,self.opt):raise ValueError('V4')
                 if str(st.st_mtime_ns)!=meta['mtime'] or st.st_size!=meta['size'] or x_disk_id(resolve_volume_info(p))!=self.disk:
                     raise ValueError('Changed')
+                if is_cloud_entry(getattr(st,'st_file_attributes',0),getattr(st,'st_reparse_tag',0)) or getattr(st,'st_file_attributes',0)&FILE_ATTRIBUTE_REPARSE_POINT:
+                    raise ValueError('Cloud or redirected')
+                if getattr(self,'guard12',None):self.guard12(p)
                 with x_locked(win,x_fingerprint(st)):
                     self.start_capture()
-                    avg,p5,_,total,digest=scan_file_blocks(win,buf,block,self.api._stop_event,self.api._pause_event,compute_sha=True)
+                    avg,p5,_,total,digest=scan_file_blocks(win,buf,block,self.api._stop_event,self.api._pause_event,compute_sha=True,
+                        file_size_hint=st.st_size,scan_identity=x_fingerprint(st),progress_cb=lambda frac,phase:self.guard12(p) if getattr(self,'guard12',None) else None)
                     if total!=st.st_size or not digest:raise ValueError('Incomplete read')
                     if digest!=meta['sha']:
                         self.data['recheck_mismatch']=self.data.get('recheck_mismatch',0)+1
                         self.log('Neshoda SHA-256 • '+p,'SHA-256 mismatch • '+p,'err')
                         raise ValueError('SHA-256')
+                    if meta.get('manual12') and meta.get('origin'):
+                        original=self.db.execute("select extra from files where run=? and path=? and status='refreshed' order by id desc limit 1",(meta['origin'],p)).fetchone()
+                        if original:
+                            e=json.loads(original[0])
+                            volume=x_disk_report(self.db,meta['origin'])
+                            if e.get('layout12') and meta.get('identity')==e.get('id_after12') and sum(b[1] for b in self.blocks)==st.st_size:
+                                meta['post12']=byte_map(self.blocks,e['layout12'],e.get('cluster12'),volume['data'].get('capacity'),meta.get('limit'))
                     if meta.get('origin'):
-                        self.db.execute("update due set data=? where id=?",(x_json(dict(meta,measured=round(avg,1),checked=int(time.time()))),row['id']))
-                    self.result(p,st.st_size,st.st_mtime_ns,avg,p5,self.limit(st.st_size))
+                        self.db.execute("update due set data=? where id=?",(x_json(dict(meta,measured=round(avg,1),p5=p5,checked=int(time.time()))),row['id']))
+                    self.scan_id=x_fingerprint(st)
+                    self.result(p,st.st_size,st.st_mtime_ns,avg,p5,meta.get('limit') or self.limit(st.st_size))
                     self.db.execute("update files set status='verified' where id=last_insert_rowid() and run=?",(self.id,))
                     gain=round((avg/meta['after']-1)*100,1) if meta.get('after') else None
                     self.log(f'Kontrola {avg:.0f} MB/s • Δ {gain}% • {p}',f'Recheck {avg:.0f} MB/s • Δ {gain}% • {p}')
                     self.db.execute('update due set done=1 where id=?',(row['id'],))
+                    self.data['verified12']=self.data.get('verified12',0)+1
+                    if getattr(self,'verified_progress12',None):self.verified_progress12(p,total)
             except (OSError,ValueError,SourceModifiedError) as e:
                 self.log(f'Kontrola přeskočena {e} • {p}',f'Recheck skipped {e} • {p}','warn')
                 self.db.execute('update due set done=-1 where id=?',(row['id'],))
             self.db.commit()
+
 
 def x_manifest(api):
     path=os.path.join(api._data_dir,'sgr20.options.json')
@@ -5735,7 +6142,10 @@ def x_verified_ranges(run,win,buf,block,threshold):
         for i in range(a,b,block):
             check_pause_and_stop(run.api._stop_event,run.api._pause_event)
             val=confirm_slow_zone(win,i,buf,block)
-            if val<threshold:
+            if val<threshold and run.opt.get('repeat_blocks'):
+                check_pause_and_stop(run.api._stop_event,run.api._pause_event)
+                val=max(val,confirm_slow_zone(win,i,buf,block))
+            if 0<val<threshold:
                 if confirmed and confirmed[-1][1]==i:confirmed[-1][1]=min(b,i+block)
                 else:confirmed.append([i,min(b,i+block)])
     return confirmed
@@ -5754,6 +6164,11 @@ def x_disk_report(db,rid):
 
 def x_files(db,rid,limit=500):
     return [dict(row) for row in db.execute('select * from files where run=? order by score desc,id desc limit ?',(rid,limit))]
+
+
+def route_move12(method,links,path):
+    return method == "move" or (method == "hybrid" and (links > 1 or is_system_move_path(path)))
+
 
 def hybrid_report(stats,lang):
     fields = [
@@ -5779,13 +6194,18 @@ def x_report_html(db,rid,lang):
     def table(labels,rows):
         return '<table><tr>'+''.join('<th>'+esc(x)+'</th>' for x in labels)+'</tr>'+''.join('<tr>'+''.join('<td>'+esc(y)+'</td>' for y in row)+'</tr>' for row in rows)+'</table>'
     d=r['data']
-    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 11.3.2</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
-    content+='<h1>SSD Gentle Refresh 11.3.2 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
+    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 12.0</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
+    content+='<h1>SSD Gentle Refresh 12.0 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
     content+=table(['SSD Lab',tr('Hodnota','Value')],[(k,d.get(k,0)) for k in ('seconds','excluded','interval_skips','busy_skips','no_gain','program_gib')])
     if d.get("stats",{}).get("move_mode"):
         content+=table([d["stats"]["move_mode"],tr("Počet","Count"),"GiB"],[(name,count,f"{amount:.3f}") for name,count,amount in hybrid_report(d["stats"],lang)])
         st=d["stats"]
         content+='<p>'+tr("Ověřené clustery","Verified clusters")+' · '+esc(st.get("verified_clusters",0))+' · '+tr("Fragmenty před a po","Fragments before and after")+' · '+esc(st.get("fragments_before",0))+' → '+esc(st.get("fragments_after",0))+'</p>'
+    if r['mode']=='APPLY':
+        summary=effectiveness12(db,rid)
+        content+='<h3>'+tr('Účinnost obnovy','Refresh effectiveness')+'</h3>'+table(
+            [tr('Ukazatel','Metric'),tr('Výsledek','Result')],[(k,v) for k,v in summary.items() if k!='details'])
+        content+=table([tr('Soubor','File'),tr('Před','Before'),tr('Po','After'),tr('Přeměření','Recheck'),tr('Stav','Status')],summary['details'])
     if d.get('windows113'):
         win=d['windows113']
         pre,post=win.get('before',{}),win.get('after',{})
@@ -5903,6 +6323,8 @@ def file_sampler(api,root,volume,depth,threshold,options):
 
 
 # Read-only file survey. Never feeds the write queue or an APPLY session.
+
+
 def wide_tree(root,check,seen):
     stack=[to_win32_path(root)]
     while stack:
@@ -6072,103 +6494,7 @@ def wide_worker(api,root,volume,threshold,block,thermal):
             api._pause_event.clear()
 
 
-class RefreshBackendAPI:
-    def __init__(self):
-        self._window = None
-        self._win_title = ""
-        self._admin_mode = is_admin()
-        self._privs = (
-            enable_privileges(["SeBackupPrivilege", "SeManageVolumePrivilege", "SeRestorePrivilege", "SeSecurityPrivilege"])
-            if self._admin_mode
-            else {}
-        )
-        base_dir = get_app_dir()
-        self._portable_mode = True
-        try:
-            probe_p = os.path.join(base_dir, f".ssdgr_write_probe_{os.getpid()}")
-            with open(probe_p, "w", encoding="utf-8") as _pf:
-                _pf.write("ok")
-            os.remove(probe_p)
-        except OSError:
-            local_app = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
-            base_dir = os.path.join(local_app, "SSDGentleRefresh")
-            try:
-                os.makedirs(base_dir, exist_ok=True)
-            except OSError:
-                base_dir = tempfile.gettempdir()
-            self._portable_mode = False
-        self._data_dir = base_dir
-        self._log_path = os.path.join(base_dir, "ssd_gentle_refresh_log.jsonl")
-        self._queue_reloaded = False
-        self._queue_error = ''
-        self._queue_path = os.path.join(base_dir, "ssd_gentle_refresh_queue.json")
-        self._config_path = os.path.join(base_dir, "ssd_gentle_refresh_config.json")
-        self._queue_persisted = False
-        self._tmp_csv_path = os.path.join(
-            tempfile.gettempdir(), f"ssd_gentle_refresh_v919_scan_{os.getpid()}.csv"
-        )
-        self._active_disk_mutex: Optional[Any] = None
-        self._active_disk_phys: Optional[int] = None
-        self._lock = threading.Lock()
-        self._csv_lock = threading.Lock()
-        self._trim_lock = threading.Lock()
-        self._active_csv_file = None
-        self._active_trim_proc: Optional[subprocess.Popen] = None
-        self._worker_thread: Optional[threading.Thread] = None
-        self._stop_event = threading.Event()
-        self._pause_event = threading.Event()
-        self._closing = False
-
-        self._running = False
-        self._starting = False
-        self._probing = False
-        self._shutdown_done = False
-        self._exit_release = self._install_plan = self._setup_plan = None
-        self._checking_start = False
-        self._update_stage = None
-        self._status = "Připraveno."
-        self._current_file = ""
-        self._job_kind = ""
-        self._threshold = 1000.0
-        self._target_label = ""
-        self._stats = self._empty_stats()
-        self._pending_logs: List[Dict[str, str]] = []
-        self._graph_points: List[Dict[str, Any]] = []
-        self._id_to_index: Dict[int, int] = {}
-        self._graph_ver = 0
-        self._csv_row_count = 0
-        self._stat_total_pts = 0
-        self._stat_avg_cnt = 0
-        self._stat_avg_sum = 0.0
-        self._stat_avg_min: Optional[float] = None
-        self._stat_avg_max: Optional[float] = None
-        self._stat_p5_min: Optional[float] = None
-        self._stat_after_cnt = 0
-        self._stat_after_sum = 0.0
-        self._last_dry_candidates: List[Dict[str, Any]] = []
-        self._last_dry_meta: Optional[Dict[str, Any]] = None
-        self._dry_queue_ver = 0
-        self._pause_started_at: Optional[float] = None
-        self._paused_accum_s = 0.0
-        self._avg_only = False
-        self._progress: Dict[str, Any] = self._empty_progress()
-        self._config_data: Dict[str, Any] = self._load_config_file()
-        self._lang: str = normalize_lang(self._config_data.get("lang", DEFAULT_LANG))
-        self._theme: str = "light" if self._config_data.get("theme") == "light" else "dark"
-        self._ui_mode: str = "ez" if self._config_data.get("ui_mode") == "ez" else "advanced"
-        self._status = _tr(self._lang, "Připraveno.", "Ready.")
-        self._opt20=x_manifest(self)
-        self._diag_files={}
-        self._diag_pair={}
-        self._diag_raw={}
-        self._live20={}
-        self._review={}
-        self._load_dry_queue_from_disk()
-        atexit.register(self._cleanup_temp)
-
-
-
-
+class DiagnosticAPI:
     def scan_all_files(self,root,threshold,block,thermal):
         try:
             if not isinstance(root,str) or not re.match(r'^[A-Za-z]:[\\/]',root) or ':' in root[2:]:
@@ -6434,111 +6760,7 @@ class RefreshBackendAPI:
         return res
 
 
-
-    def lab_pending(self):
-        if not os.path.isfile(os.path.join(self._data_dir,'sgr20.sqlite')):return 0
-        with closing(x_db(self)) as db:return db.execute('select count(*) from journal where closed=0').fetchone()[0]
-
-    def reset_defaults(self):
-        with self._lock:
-            if self._running or self._starting or self._closing:
-                return dict(ok=False,error=_tr(self._lang,'Probíhá úloha','Busy'))
-            config=self._default_config_data()['last']
-            options=dict(X_DEFAULTS,diagnostic=self._opt20['diagnostic'])
-            updated=dict(self._config_data,last=config,ui_mode='advanced')
-            options_path=os.path.join(self._data_dir,'sgr20.options.json')
-            try:
-                _atomic_write_json(options_path,options)
-                try:
-                    _atomic_write_json(self._config_path,updated)
-                except OSError:
-                    _atomic_write_json(options_path,self._opt20)
-                    raise
-            except OSError as exc:
-                return dict(ok=False,error=str(exc))
-            self._config_data=updated
-            self._opt20=options
-            self._exit_release=None
-            self._ui_mode='advanced'
-            return dict(ok=True,options=options,config=config)
-
-    def lab_options(self):
-        return dict(self._opt20)
-
-    def lab_save(self,values,base):
-        try:
-            opt=x_options(values)
-            if opt['diagnostic']:
-                opt['auto']=False
-                opt['auto_download']=opt['install_exit']=False
-            if not opt['schedule']:opt['target']=''
-            target=os.path.abspath(str(base.get('target','')).strip())
-            plan=None
-            if opt['schedule']:
-                if base.get("full4"):
-                    raise ValueError(_tr(self._lang,"V4 Full vyžaduje ruční analýzu. Pro plánování zvol selektivní Scan.",
-                                         "V4 Full requires manual analysis. Choose selective Scan for scheduling."))
-                if not base.get('target') or not os.path.isdir(target):raise ValueError('Target / Cíl')
-                vol=resolve_volume_info(target)
-                if vol.get('drive_type')!=3 or not vol.get('vol_guid'):raise ValueError('Local volume / Místní svazek')
-                opt['target']=target
-                plan=dict(base,target=target,apply=False,use_dry_queue=False,full_refresh=False,auto_trim=False,
-                          planned_volume=x_disk_id(vol))
-            with self._lock:
-                if self._running or self._starting or self._closing:raise ValueError('Busy / Probíhá úloha')
-                with closing(x_db(self)) as db:
-                    db.execute('delete from plan')
-                    if plan:db.execute('insert into plan values(1,?,?)',(int(time.time()+opt['hours']*3600),x_json(plan)))
-                    db.commit()
-                _atomic_write_json(os.path.join(self._data_dir,'sgr20.options.json'),opt)
-                self._opt20=opt
-                if opt['diagnostic']:self._exit_release=None
-            return {'ok':True,'options':opt}
-        except Exception as e:return {'ok':False,'error':str(e)}
-
-    def lab_tick(self,force=False):
-        if self._running or self._starting or self._closing:return {}
-        if not (self._opt20['delay'] or self._opt20.get('long_term') or self._opt20['reboot'] or self._opt20['schedule'] or force):return {}
-        now=int(time.time())
-        with closing(x_db(self)) as db:
-            if self._opt20['delay'] or self._opt20.get('long_term') or self._opt20['reboot'] or force:
-                rows=list(map(dict,db.execute("""select * from due where done=0 and
-                    ((? and coalesce(json_extract(data,'$.days'),0)<30) or (due<=? and ((boot='' and case when coalesce(json_extract(data,'$.days'),0)>=30 then ? else ? end) or (boot<>'' and ? and abs(cast(boot as integer)-?)>120))))
-                    order by due limit 1000""",(int(force),now,int(bool(self._opt20.get('long_term'))),int(self._opt20['delay']),int(self._opt20['reboot']),int(x_boot())))))
-                if rows:
-                    first=rows[0];meta=json.loads(first['data'])
-                    cfg=dict(target=meta['target'],apply=False,method='replace',auto_trim=False,full_refresh=False,
-                             block_mb=meta['block'],planned_volume=first['disk'])
-                    items=[r for r in rows if r['disk']==first['disk'] and json.loads(r['data'])['block']==meta['block'] and json.loads(r['data'])['target']==meta['target']]
-                    res=self._launch20(cfg,'VERIFY',items)
-                    if res.get('error') and not force:
-                        db.executemany('update due set due=? where id=?',[(now+3600,r['id']) for r in items]);db.commit()
-                    return res
-            if force:return {'ok':False,'error':_tr(self._lang,'Žádná čekající kontrola.','No pending check.')}
-            if self._opt20['schedule']:
-                row=db.execute('select * from plan where epoch<=?',(now,)).fetchone()
-                if row:
-                    cfg=json.loads(row['config'])
-                    cfg.update(apply=False,auto_trim=False,full_refresh=False,use_dry_queue=False)
-                    if cfg.get('full4'):
-                        return dict(ok=False,error=_tr(self._lang,'Uprav plán. V4 Full nelze naplánovat.','Edit schedule. V4 Full cannot be scheduled.'))
-                    result=self._launch20(cfg,'SCHEDULE',[])
-                    if result.get('ok'):
-                        db.execute('update plan set epoch=? where epoch=? and config=?',
-                                   (now+self._opt20['hours']*3600,row['epoch'],row['config']))
-                        db.commit()
-                    return result
-        return {}
-
-    def _launch20(self,cfg,mode,items):
-        with self._lock:
-            if self._starting or self._running or self._closing:return {}
-            self._starting=True
-        try:
-            return self._start_job_inner(cfg,mode,items)
-        finally:
-            with self._lock:self._starting=False
-
+class UpdaterAPI:
     def _install_allowed(self):
         if (self._running or self._starting or self._closing or getattr(self,'_probing',False)
                 or self._opt20['diagnostic'] or getattr(self,'_checking_start',False)):
@@ -6692,6 +6914,8 @@ class RefreshBackendAPI:
             if download:
                 with self._lock:self._starting=False
 
+
+class AnalyticsAPI:
     def review_result(self, choice='', version=-1):
         with self._lock:
             if self._running or self._starting or self._closing:return {}
@@ -6715,7 +6939,7 @@ class RefreshBackendAPI:
             return report
 
 
-    def lab_view(self,rid='',query='',cell=-1,resolution=512,metric='speed'):
+    def lab_view(self,rid='',query='',cell=-1,resolution=512,metric='speed',rechecked=False):
         with closing(x_db(self)) as db:
             runs=[dict(row) for row in db.execute('select id,ts,disk,target,mode,data from runs order by rowid desc limit 100')]
             for row in runs:
@@ -6726,20 +6950,35 @@ class RefreshBackendAPI:
             run=x_disk_report(db,rid)
             if resolution not in (512,2048,8192):raise ValueError('Resolution')
             cells=[None]*resolution
+            byte_cells={}
+            verified_maps=recheck_maps12(db,rid) if rechecked else {}
             items=[]
             if run:
                 for r in db.execute('select * from files where run=? order by score desc,id desc',(rid,)):
                     extra=json.loads(r['extra'])
                     hit=False
+                    if rechecked and metric in ('share12','after12','delta12'):
+                        extra['post12']=verified_maps.get(r['path'],[])
+                        if not extra['post12']:continue
+                    if metric in ('share12','after12','delta12','avg12'):
+                        if r['status']!='read_error':
+                            for slot in aggregate(byte_cells,extra,resolution,metric):
+                                if slot==int(cell):hit=True
+                    elif metric=='p512' and r['p5'] is not None:
+                        for slot,_,_,_,_ in extra.get('regions',[]):
+                            key=slot*resolution//8192
+                            if key==int(cell):hit=True
+                            if cells[key] is None or r['p5']<cells[key][0]:cells[key]=[r['p5'],r['lim'] or 1]
                     for slot,v in project_regions(r,extra,resolution,metric):
                         if slot==int(cell):hit=True
                         if cells[slot] is None or (v<cells[slot][0] if metric in ('speed','gain') else v>cells[slot][0]):cells[slot]=[v,r['lim']]
                     if (cell<0 or hit) and query.lower() in r['path'].lower() and len(items)<300:
                         item=dict(r)
                         item.pop('extra')
-                        item.update({k:v for k,v in extra.items() if k not in ('cells','ranges','regions')})
+                        item.update({k:v for k,v in extra.items() if k not in ('cells','ranges','regions','bytes12','post12','layout12','digest12')})
                         item['ranges']=len(extra.get('ranges',[]))
                         items.append(item)
+            if byte_cells:cells=map_values(byte_cells,resolution,metric)
             journal=[dict(row) for row in db.execute('select * from journal where closed=0 order by id desc limit 100')]
             for row in journal:row['data']=json.loads(row['data'])
             due=[dict(r) for r in db.execute('select id,due,boot,path,done from due order by done=0 desc,due limit 100')]
@@ -6754,9 +6993,93 @@ class RefreshBackendAPI:
                 run['data']['checks']=checks
         return dict(runs=runs,run=run,cells=cells,items=items,journal=journal,due=due,plan=plan[0] if plan else None,live=self._live20)
 
+    def calibration(self,target,block=16):
+        if self._running or self._starting or self._closing or not os.path.isdir(target):
+            return {}
+        return profile12(self,resolve_volume_info(os.path.abspath(target)),int(block)) or {}
+
+    def verify_refresh(self,rid):
+        with self._lock:
+            if self._starting or self._running or self._closing:return dict(error='Busy')
+            self._starting=True
+        try:
+            with closing(x_db(self)) as db:
+                run=x_disk_report(db,rid)
+                if not run or run['mode']!='APPLY':return dict(error='Refresh')
+                block=run['data']['block']
+                target=run['target']
+                if not queue_volume(resolve_volume_info(target))==run['disk'] or not run['disk']:
+                    return dict(error='Volume changed / Svazek se změnil')
+                tasks=[]
+                for f in db.execute("select * from files where run=? and status='refreshed'",(rid,)):
+                    extra=json.loads(f['extra'])
+                    if not (extra.get('verified12') and extra.get('id_after12') and extra.get('digest12')):continue
+                    meta=dict(identity=extra['id_after12'],size=f['size'],mtime=f['mtime'],
+                              safe=run['data']['policy'].get('safe',False),sha=extra['digest12'],
+                              target=target,origin=rid,block=block,before=f['avg'],after=f['after'],
+                              limit=f['lim'],avg_only=extra.get('avg_only12'),manual12=True,days=-1)
+                    payload=x_json(meta)
+                    key=db.execute("insert into due(disk,path,due,boot,data,done) values(?,?,?,'',?,-2)",
+                                   (run['disk'],f['path'],int(time.time()),payload)).lastrowid
+                    tasks.append(dict(id=key,path=f['path'],disk=run['disk'],data=payload))
+                if not tasks:return dict(error='No SHA-verified files / Bez ověřených souborů')
+                db.commit()
+                cfg=dict(target=target,method='replace',apply=False,auto_trim=False,full_refresh=False,
+                         block_mb=block,planned_volume=run['disk'],thermal_guard=True)
+                result=self._start_job_inner(cfg,'VERIFY',tasks)
+                if not result.get('ok'):
+                    db.executemany("delete from due where id=? and done=-2",[(r['id'],) for r in tasks])
+                    db.commit()
+                return result
+        except (ValueError,OSError,KeyError,sqlite3.Error) as exc:
+            return dict(error=str(exc))
+        finally:
+            with self._lock:self._starting=False
+
+    def comparison12(self,rid,other='',resolution=512,rechecked=False):
+        if resolution not in (512,2048,8192):raise ValueError('Resolution')
+        with closing(x_db(self)) as db:
+            run=x_disk_report(db,rid)
+            if not run:return {}
+            result={}
+            if run['mode']=='APPLY':
+                result['effect']=effectiveness12(db,rid)
+                lookup={}
+                for metric in ('share12','after12','delta12'):
+                    lookup[metric]={}
+                verified_maps=recheck_maps12(db,rid) if rechecked else {}
+                for row in db.execute("select extra,path from files where run=? and status='refreshed'",(rid,)):
+                    e=json.loads(row[0])
+                    if rechecked:e['post12']=verified_maps.get(row[1],[])
+                    if not e.get('post12'):continue
+                    post={k:n for k,n,*_ in e['post12']}
+                    e['bytes12']=[b for b in e.get('bytes12',[]) if post.get(b[0])==b[1]]
+                    for metric,cells in lookup.items():
+                        for _ in aggregate(cells,e,resolution,metric):pass
+                result['panels']=[map_values(c,resolution,k) for k,c in lookup.items()]
+            if other:
+                old=x_disk_report(db,other)
+                if (not old or not run['disk'] or old['disk']!=run['disk'] or not old['data'].get('block')
+                        or old['data']['block']!=run['data'].get('block') or old['mode']!='DRY-RUN' or run['mode']!='DRY-RUN'):
+                    return dict(error='Volume / block mismatch')
+                changed=[]
+                sql="""select a.path,a.avg,b.avg,a.extra,b.extra from files a join files b
+                       on a.disk=b.disk and a.path=b.path and a.size=b.size and a.mtime=b.mtime
+                       where a.run=? and b.run=? and a.status='scan' and b.status='scan' and a.avg>0 and b.avg>0"""
+                for path,now,then,ne,oe in db.execute(sql,(rid,other)):
+                    aa,bb=json.loads(ne),json.loads(oe)
+                    if aa.get('busy') or bb.get('busy') or not aa.get('id_before12') or aa['id_before12']!=bb.get('id_before12'):continue
+                    changed.append([path,then,now,round(100*(now/then-1),1)])
+                result.update(matched=len(changed),changes=sorted(changed,key=lambda r:r[3])[:100])
+            return result
+
+
     def lab_trend(self,fid):
         with closing(x_db(self)) as db:
-            return [dict(row) for row in db.execute('select ts,avg,p5,after,score,status,size,mtime from files where (disk,path)=(select disk,path from files where id=?) order by id desc limit 100',(int(fid),))]
+            return [dict(row) for row in db.execute("select ts,avg,p5,after,score,status,size,mtime,json_extract(extra,'$.block12') as block,json_extract(extra,'$.busy') as busy,json_extract(extra,'$.id_before12') as identity from files where (disk,path)=(select disk,path from files where id=?) order by id desc limit 100",(int(fid),))]
+
+    def decline12(self,fid):
+        return trend12([r for r in self.lab_trend(fid) if r['status'] in ('scan','verified')])
 
     def lab_export(self,rid):
         with closing(x_db(self)) as db: content=x_report_html(db,str(rid),self._lang)
@@ -6764,153 +7087,8 @@ class RefreshBackendAPI:
         with open(path,'x',encoding='utf-8') as f:f.write(content)
         return path
 
-    def lab_recover(self,jid,action,which=''):
-        with self._lock:
-            if self._running or self._starting or self._closing:return {'error':'Busy'}
-            self._starting=True
-        try:return self._recover20(jid,action,which)
-        finally:
-            with self._lock:self._starting=False
 
-    def _recover20(self,jid,action,which):
-        with closing(x_db(self)) as db:
-            row=db.execute('select * from journal where id=? and closed=0',(int(jid),)).fetchone()
-            if not row:return {'error':'No record'}
-            d=json.loads(row['data'])
-            p=row['path']
-            if action=='verify_v2':
-                if d.get('safe') and v4_excluded(p,self._opt20):return dict(error='V4 · exclusion')
-                if row["stage"] != "PENDING_VERIFY" or not d.get("sha") or not d.get("identity"):
-                    return {"error":"Missing SHA-256"}
-                win=to_win32_path(p)
-                if x_disk_id(resolve_volume_info(p)) != d["disk"]:
-                    return {"error":_tr(self._lang,"Jiný svazek.","Different volume.")}
-                with x_locked(win,d["identity"]):
-                    digest=x_file_hash(win)
-                    x_guard(win,d["identity"])
-                    if digest!=d["sha"]:return {"error":f"SHA-256 · {digest} ≠ {d['sha']}"}
-                    rec=dict(ts=datetime.datetime.now().isoformat(timespec="seconds"),path=p,size=d["size"],
-                             mtime_ns=int(d["mtime"]),engine="ntfs_move",status="refreshed",sha_status="ok",
-                             sha_verified=True,sha256=digest,verified_only=True,identity=d["identity"])
-                    with open(self._log_path,"a",encoding="utf-8") as log:
-                        log.write(x_json(rec)+"\n")
-                    db.execute("update journal set stage='COMPLETED',closed=1 where id=?",(row['id'],))
-                    db.commit()
-                return {"ok":True,"out":"SHA-256 OK · "+p}
-            if action=='dismiss':
-                db.execute('update journal set closed=1 where id=?',(row['id'],));db.commit()
-                return {'ok':True}
-            if action=='resume':
-                return {'target':d['target'],'method':d['method'],'path':p,'queue':bool(self._last_dry_meta and self._last_dry_meta.get('target')==d['target'])}
-            if action=='compare':
-                result={}
-                for k,v in [('file',p),('tmp',d.get('tmp')),('bak',d.get('bak'))]:
-                    if v and os.path.isfile(v):
-                        try:result[k]=[display_path(v),x_file_hash(v)]
-                        except OSError as e:result[k]=[display_path(v),str(e)]
-                return {'copies':result}
-            if action=='restore' and which in ('tmp','bak') and not self._opt20['diagnostic']:
-                source=d.get(which)
-                if not source or not os.path.isfile(source):return {'error':'Missing copy'}
-                st=os.lstat(source)
-                out=p+'.recovered-'+uuid.uuid4().hex[:8]
-                with x_locked(source,x_fingerprint(st)):
-                    with open(source,'rb') as src,open(out,'xb') as dest:
-                        shutil.copyfileobj(src,dest,1024*1024)
-                        dest.flush();os.fsync(dest.fileno())
-                    if x_file_hash(source)!=x_file_hash(out):return {'error':'SHA-256 mismatch '+out}
-                return {'ok':True,'out':out}
-            return {'error':'Read only / Jen čtení'}
-
-    def lab_estimate(self):
-        with self._lock:
-            files=[c for c in self._last_dry_candidates if c.get('enabled',True)]
-            total=sum(c['size'] for c in files)
-            selected=sum(sum(b-a for a,b in c.get('ranges',[])) for c in files) if self._opt20['selective'] else total
-            rate=self._opt20['rate'] or (statistics.median(c['avg'] for c in files if c.get('avg')) if any(c.get('avg') for c in files) else 0)
-        return dict(bytes=selected,seconds=(2*total+selected)/max(1,rate*1e6) if rate else None)
-
-
-    def lab_find(self,path):
-        root=os.path.abspath(str(path))
-        if not path or not os.path.isdir(root):raise ValueError('Target / Cíl')
-        pending=[root];hits=[];seen=0;errors=0
-        while pending and len(hits)<200 and seen<50000:
-            p=pending.pop()
-            try:
-                if os.lstat(p).st_file_attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):continue
-                with os.scandir(p) as entries:
-                    for e in entries:
-                        seen+=1
-                        if seen>50000 or len(hits)>=200:break
-                        if e.stat(follow_symlinks=False).st_file_attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):continue
-                        if e.is_dir(follow_symlinks=False):pending.append(e.path)
-                        elif e.name.lower().endswith(('.ssdrefresh.tmp','.ssdrefresh.bak')):hits.append(e.path)
-            except OSError:errors+=1
-        return dict(matches=hits,entries=seen,errors=errors,limit=seen>=50000 or len(hits)>=200)
-    def _default_config_data(self) -> Dict[str, Any]:
-        return {
-            "version": 1,
-            "lang": DEFAULT_LANG,
-            "theme": "dark",
-            "ui_mode": "advanced",
-            "last": {
-                "target": "C:\\",
-                "method": "safe",
-                "threshold": "1000",
-                "min_size_mb": "4",
-                "max_write_gb": "120",
-                "block_mb": "16",
-                "include_system": True,
-                "full_refresh": False,
-                "avg_only": False,
-                "verify_move_sha": True,
-                "anti_jitter": True,
-                "skip_onedrive": True,
-                "ignore_log": False,
-                "auto_trim": False,
-                "thermal_guard": True,
-                "thermal_max_c": str(THERMAL_DEFAULT_MAX_C),
-                "queue_order": "avg_asc",
-                **METHOD_SWITCHES["safe"],
-            },
-            "profiles": {},
-        }
-
-    def _load_config_file(self) -> Dict[str, Any]:
-        data = self._default_config_data()
-        if not os.path.exists(self._config_path):
-            return data
-        try:
-            with open(self._config_path, "r", encoding="utf-8") as f:
-                raw = json.load(f)
-            if isinstance(raw, dict):
-                if raw.get("lang") in SUPPORTED_LANGS:
-                    data["lang"] = str(raw["lang"])
-                if raw.get("theme") in ("dark", "light"):
-                    data["theme"] = str(raw["theme"])
-                if raw.get("ui_mode") in ("ez", "advanced"):
-                    data["ui_mode"] = str(raw["ui_mode"])
-                data["setup111"] = raw.get("setup111") is True
-                if isinstance(raw.get("layout11"), dict):
-                    data["layout11"] = raw["layout11"]
-                if isinstance(raw.get("last"), dict):
-                    data["last"].update(METHOD_SWITCHES.get(raw["last"].get("method"), {}))
-                    data["last"].update(raw["last"])
-                if isinstance(raw.get("profiles"), dict):
-                    data["profiles"] = {
-                        str(k): dict(v) for k, v in raw["profiles"].items() if isinstance(v, dict)
-                    }
-        except (OSError, ValueError, TypeError):
-            pass
-        return data
-
-    def _save_config_file_locked(self) -> None:
-        try:
-            _atomic_write_json(self._config_path, self._config_data)
-        except OSError:
-            pass
-
+class QueueAPI:
     def _save_dry_queue_locked(self) -> bool:
         try:
             if not self._last_dry_candidates or not self._last_dry_meta:
@@ -7027,6 +7205,7 @@ class RefreshBackendAPI:
             "method": str(self._last_dry_meta.get("method", "")),
             "ts": str(self._last_dry_meta.get("ts", "")),
             "stopped": bool(self._last_dry_meta.get("stopped", False)),
+            "retry12": sum(1 for c in self._last_dry_candidates if c.get('enabled',True) and (c.get('metrics') or {}).get('retry12')),
             "min_size_mb": self._last_dry_meta.get("min_size_mb"),
             "include_system": bool(self._last_dry_meta.get("include_system", True)),
             "skip_onedrive": bool(self._last_dry_meta.get("skip_onedrive", True)),
@@ -7121,743 +7300,8 @@ class RefreshBackendAPI:
         self._emit_log(_tr(self._lang, "[FRONTA DRY-RUN] Fronta studených souborů (i soubor na disku) byla vyčištěna.\n", "[DRY-RUN QUEUE] Cold-file queue (including disk file) cleared.\n"), "info")
         return {"ok": True, "dry_queue": q, "dry_queue_ver": ver}
 
-    def _release_active_disk_mutex(self) -> None:
-        with self._lock:
-            h = self._active_disk_mutex
-            self._active_disk_mutex = None
-            self._active_disk_phys = None
-        if h is not None:
-            release_physical_disk_mutex(h)
 
-    def _empty_stats(self) -> Dict[str, Any]:
-        return {
-            "scanned_files": 0,
-            "scanned_bytes": 0,
-            "jitter_files": 0,
-            "jitter_bytes": 0,
-            "cold_files": 0,
-            "cold_bytes": 0,
-            "refreshed_files": 0,
-            "refreshed_bytes": 0,
-            "moved_files": 0,
-            "moved_unverified": 0,
-            "resumed_files":0,"map_errors":0,"verified_clusters":0,"fragments_before":0,"fragments_after":0,
-            "still_locked": 0, "locked_bytes": 0, "verify_bytes": 0,
-            "retry_queued": 0, "retry_success": 0, "retry_bytes": 0,
-            "waiting_move": 0, "waiting_bytes": 0, "pending_verify": 0, "pending_bytes": 0,
-            "fallback_files": 0, "fallback_bytes": 0, "verified_moves": 0,
-            "verified_move_bytes": 0, "replace_bytes": 0, "integrity_errors": 0, "integrity_bytes": 0,
-            "verify_only": 0, "unchecked_moves": 0, "unchecked_bytes": 0,
-            "partial_moves": 0,
-            "recovered_replace_warnings": 0,
-            "modified_skipped": 0,
-            "skipped_missing": 0,
-            "skipped_avg_only": 0,
-            "replaced_files": 0,
-            "resident_skipped": 0,
-            "immovable_skipped": 0,
-            "locked_read_skipped": 0,
-            "hardlink_dedup": 0,
-            "cloud_skipped": 0,
-            "cloud_apply_skipped": 0,
-            "tbw_skipped": 0,
-            "tbw_oversized_skipped": 0,
-            "log_skipped": 0,
-            "errors": 0,
-        }
-
-    def _cleanup_temp(self) -> None:
-        try:
-            if os.path.exists(self._tmp_csv_path):
-                os.remove(self._tmp_csv_path)
-        except OSError:
-            pass
-
-    def _emit_log(self, msg: str, level: str = "info") -> None:
-        with self._lock:
-            self._pending_logs.append({"t": msg, "l": level})
-            if len(self._pending_logs) > MAX_UI_LOG_BUFFER:
-                del self._pending_logs[: len(self._pending_logs) - MAX_UI_LOG_BUFFER]
-
-    def _reset_graph(self, threshold: float, target_label: str) -> None:
-        with self._lock:
-            self._threshold = threshold
-            self._target_label = target_label
-            self._graph_points = []
-            self._id_to_index = {}
-            self._csv_row_count = 0
-            self._stat_total_pts = 0
-            self._stat_avg_cnt = 0
-            self._stat_avg_sum = 0.0
-            self._stat_avg_min = None
-            self._stat_avg_max = None
-            self._stat_p5_min = None
-            self._stat_after_cnt = 0
-            self._stat_after_sum = 0.0
-            self._graph_ver += 1
-
-    def _compress_graph_locked(self) -> None:
-        if len(self._graph_points) >= MAX_GRAPH_POINTS + 800:
-            keep_tail = 32
-            head = decimate_points_preserve_dips(
-                self._graph_points[:-keep_tail], (MAX_GRAPH_POINTS - keep_tail) // 2
-            )
-            self._graph_points = head + self._graph_points[-keep_tail:]
-            self._id_to_index = {p["id"]: i for i, p in enumerate(self._graph_points)}
-
-    def _add_graph_point(self, pt: Dict[str, Any]) -> None:
-        with self._lock:
-            self._stat_total_pts += 1
-            avg = pt.get("avg")
-            if avg is not None:
-                self._stat_avg_cnt += 1
-                self._stat_avg_sum += avg
-                self._stat_avg_min = avg if self._stat_avg_min is None else min(self._stat_avg_min, avg)
-                self._stat_avg_max = avg if self._stat_avg_max is None else max(self._stat_avg_max, avg)
-            p5 = pt.get("p5")
-            if p5 is not None:
-                self._stat_p5_min = p5 if self._stat_p5_min is None else min(self._stat_p5_min, p5)
-            after = pt.get("after_avg")
-            if after is not None and pt.get("status") != "error":
-                self._stat_after_cnt += 1
-                self._stat_after_sum += after
-
-            idx = len(self._graph_points)
-            self._graph_points.append(pt)
-            self._id_to_index[pt["id"]] = idx
-            self._compress_graph_locked()
-            self._graph_ver += 1
-
-    def _patch_graph_point(self, rec_id: int, updates: Dict[str, Any]) -> None:
-        with self._lock:
-            new_after = updates.get("after_avg")
-            new_status = updates.get("status")
-            idx = self._id_to_index.get(rec_id)
-            if idx is not None:
-                old_after = self._graph_points[idx].get("after_avg")
-                effective_status = new_status if new_status is not None else self._graph_points[idx].get("status")
-                if new_after is not None and old_after is None and effective_status != "error":
-                    self._stat_after_cnt += 1
-                    self._stat_after_sum += new_after
-                self._graph_points[idx].update(updates)
-            elif new_after is not None and new_status != "error":
-                self._stat_after_cnt += 1
-                self._stat_after_sum += new_after
-            self._graph_ver += 1
-
-    def _terminate_active_trim(self, force_kill: bool = False) -> None:
-        with self._trim_lock:
-            proc = self._active_trim_proc
-        if proc is not None and proc.poll() is None:
-            try:
-                if force_kill:
-                    proc.kill()
-                else:
-                    proc.terminate()
-            except OSError:
-                pass
-
-    def _shutdown_graceful(self, timeout_s: float = 8.0) -> bool:
-        with self._lock:
-            if self._shutdown_done:
-                return True
-            self._closing = True
-        self._stop_event.set()
-        self._pause_event.clear()
-        self._terminate_active_trim(force_kill=False)
-        deadline = time.perf_counter() + timeout_s
-        killed_trim = False
-        while True:
-            with self._lock:
-                t = self._worker_thread
-                starting_now = self._starting
-            if (t is None or not t.is_alive()) and not starting_now:
-                break
-            if time.perf_counter() >= deadline:
-                break
-            if not killed_trim and (deadline - time.perf_counter()) < (timeout_s - 3.0):
-                self._terminate_active_trim(force_kill=True)
-                killed_trim = True
-            time.sleep(0.08)
-        set_prevent_sleep(False)
-        with self._lock:
-            still_alive = self._worker_thread is not None and self._worker_thread.is_alive()
-            still_starting = self._starting
-            can_finalize = (not still_alive) and (not still_starting)
-            if can_finalize:
-                self._shutdown_done = True
-        if can_finalize:
-            self._release_active_disk_mutex()
-            self._cleanup_temp()
-        return can_finalize
-
-    # ---------------- Veřejné JS API metody ----------------
-
-    def get_init_info(self) -> Dict[str, Any]:
-        drives = get_local_drives_info()
-        with self._lock:
-            dq = self._dry_queue_summary_locked()
-            dq_ver = self._dry_queue_ver
-            cfg_last = dict(self._config_data.get("last", {}))
-            profiles = {k: dict(v) for k, v in (self._config_data.get("profiles") or {}).items()}
-        return {
-            "version": VERSION,
-            "admin": self._admin_mode,
-            "privileges": {
-                "SeBackupPrivilege": bool(self._privs.get("SeBackupPrivilege")),
-                "SeManageVolumePrivilege": bool(self._privs.get("SeManageVolumePrivilege")),
-            },
-            "drives": drives,
-            "log_path": self._log_path,
-            "queue_path": self._queue_path,
-            "config_path": self._config_path,
-            "app_dir": get_app_dir(),
-            "stable": Path(sys.executable).name.lower()==STABLE_EXE.lower(),
-            "can_install": bool(getattr(sys,'frozen',False) and self._portable_mode and not self._admin_mode),
-            "offer_setup": bool(getattr(sys,'frozen',False) and self._portable_mode and not self._admin_mode
-                               and not self._opt20['diagnostic'] and not self._config_data.get('setup111')
-                               and not self._checking_start),
-            "update_check": self._checking_start,
-            "probe_only": '--sgr-probe' in sys.argv,
-            "dry_queue": dq,
-            "dry_queue_ver": dq_ver,
-            "last_config": cfg_last,
-            "custom_profiles": profiles,
-            "lang": self._lang,
-            "theme": self._theme,
-            "ui_mode": self._ui_mode,
-            "layout11": self._config_data.get("layout11", {}),
-        }
-
-    def _compute_window_title(self) -> str:
-        admin_tag = _tr(self._lang, "Správce", "Administrator") if self._admin_mode else _tr(self._lang, "Standardní uživatel", "Standard user")
-        return f"SSD Gentle Refresh v{VERSION} [{admin_tag}]"
-
-    def set_language(self, lang: str) -> Dict[str, Any]:
-        norm = normalize_lang(lang)
-        old_title = self._win_title
-        with self._lock:
-            self._lang = norm
-            self._config_data["lang"] = norm
-            self._save_config_file_locked()
-            if not self._running and self._status in ("Připraveno.", "Ready."):
-                self._status = _tr(norm, "Připraveno.", "Ready.")
-            new_title = self._compute_window_title()
-            self._win_title = new_title
-        if self._window is not None:
-            try:
-                if hasattr(self._window, "set_title"):
-                    self._window.set_title(new_title)
-            except Exception:
-                pass
-        if user32 is not None and old_title and old_title != new_title:
-            try:
-                hwnd = _find_own_hwnd(old_title)
-                if hwnd:
-                    user32.SetWindowTextW(wt.HWND(hwnd), new_title)
-            except Exception:
-                pass
-        return {"ok": True, "lang": norm, "title": new_title}
-
-    def save_config(self, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
-        if not isinstance(raw_cfg, dict):
-            return {"ok": False}
-        allowed = (
-            *GAME_SCOPE_KEYS, "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
-            "include_system", "full_refresh", "avg_only", "verify_move_sha",
-            "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
-            "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
-        )
-        with self._lock:
-            last = self._config_data.setdefault("last", {})
-            for k in allowed:
-                if k in raw_cfg:
-                    last[k] = raw_cfg[k]
-            self._save_config_file_locked()
-        return {"ok": True}
-
-    def save_custom_profile(self, name: str, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
-        clean_name = str(name or "").strip()[:36]
-        if not clean_name or clean_name in ("__proto__", "constructor", "prototype", "toString", "valueOf"):
-            return {"ok": False, "error": _tr(self._lang, "Zadej platný název profilu.", "Enter a valid profile name.")}
-        keys = (
-            *GAME_SCOPE_KEYS, "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
-            "include_system", "full_refresh", "avg_only", "verify_move_sha",
-            "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
-            "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
-        )
-        if not isinstance(raw_cfg, dict):
-            return {"ok": False, "error": _tr(self._lang, "Neplatná konfigurace profilu.", "Invalid profile configuration.")}
-        prof = {k: raw_cfg.get(k) for k in keys if k in raw_cfg}
-        with self._lock:
-            profs = self._config_data.setdefault("profiles", {})
-            profs[clean_name] = prof
-            self._save_config_file_locked()
-            out_profs = {k: dict(v) for k, v in profs.items()}
-        return {"ok": True, "profiles": out_profs, "name": clean_name}
-
-    def delete_custom_profile(self, name: str) -> Dict[str, Any]:
-        clean_name = str(name or "").strip()[:36]
-        with self._lock:
-            profs = self._config_data.setdefault("profiles", {})
-            if clean_name in profs:
-                del profs[clean_name]
-                self._save_config_file_locked()
-            out_profs = {k: dict(v) for k, v in profs.items()}
-        return {"ok": True, "profiles": out_profs}
-
-    def reveal_in_explorer(self, path: str) -> Dict[str, Any]:
-        clean = display_path(str(path or "").strip())
-        if not clean:
-            return {"ok": False, "error": _tr(self._lang, "Prázdná cesta.", "Empty path.")}
-        win_p = to_win32_path(clean)
-        try:
-            if os.path.exists(win_p):
-                subprocess.Popen(["explorer.exe", f"/select,{clean}"])
-                return {"ok": True}
-            parent = os.path.dirname(clean)
-            if parent and os.path.isdir(to_win32_path(parent)):
-                os.startfile(parent)
-                return {"ok": True}
-            return {"ok": False, "error": _tr(self._lang, "Soubor ani jeho složka už neexistují.", "Neither the file nor its folder exists anymore.")}
-        except OSError as e:
-            return {"ok": False, "error": str(e)}
-
-    def probe_drive_threshold(self, target_path: str, block_mb: int = 16) -> Dict[str, Any]:
-        with self._lock:
-            if self._running or self._starting or self._closing or self._probing:
-                return dict(ok=False,error='Busy')
-            self._probing=True
-        try:
-            return self._probe_threshold(target_path,block_mb)
-        finally:
-            with self._lock:self._probing=False
-
-    def _probe_threshold(self, target_path, block_mb):
-        with self._lock:
-            if self._running:
-                return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze měřit práh.", "Cannot probe threshold while a job is running.")}
-        target = str(target_path or "").strip()
-        if not target or not os.path.exists(target):
-            return {"ok": False, "error": _tr(self._lang, f"Cesta neexistuje: {target}", f"Path does not exist: {target}")}
-        if _inside_refresh_backup(target):
-            return {"ok": False, "error": _tr(self._lang, "Záložní složka je chráněná.", "Backup directory is protected.")}
-        try:
-            blk_mb = max(1, min(MAX_BLOCK_MB, int(str(block_mb).strip())))
-        except ValueError:
-            blk_mb = 16
-        blk_sz = blk_mb * 1024 * 1024
-        letter = get_local_drive_letter(target)
-        bus_type = ""
-        if letter:
-            tel = query_drive_telemetry(letter + "\\")
-            bus_type = str(tel.get("bus_type", ""))
-
-        candidates: List[Tuple[int, str]] = []
-        skip_dirs = set(ALWAYS_SKIP_DIR_NAMES) | {"onedrive"}
-        stack = [(to_win32_path(target), 0)]
-        visited = 0
-        while stack and visited < 400 and len(candidates) < 20:
-            cur, depth = stack.pop()
-            try:
-                with os.scandir(cur) as it:
-                    for entry in it:
-                        visited += 1
-                        if visited > 450:
-                            break
-                        nl = entry.name.lower()
-                        if _REFRESH_BACKUP_DIR.fullmatch(nl):
-                            continue
-                        try:
-                            if entry.is_dir(follow_symlinks=False):
-                                if depth < 2 and nl not in skip_dirs and not nl.startswith("onedrive - "):
-                                    stack.append((entry.path, depth + 1))
-                                continue
-                            st = entry.stat(follow_symlinks=False)
-                            attrs = getattr(st, "st_file_attributes", 0)
-                            rtag = getattr(st, "st_reparse_tag", 0)
-                            if is_cloud_entry(attrs, rtag) or (attrs & UNSUPPORTED_ATTR_MASK) or (attrs & FILE_ATTRIBUTE_REPARSE_POINT):
-                                continue
-                            if nl in SKIP_FILE_NAMES or nl.endswith(".ssdrefresh.tmp"):
-                                continue
-                            if 16 * 1024 * 1024 <= st.st_size <= 512 * 1024 * 1024:
-                                candidates.append((st.st_size, entry.path))
-                        except OSError:
-                            continue
-            except OSError:
-                continue
-
-        candidates.sort(key=lambda x: -x[0])
-        chosen = candidates[:3]
-        speeds: List[float] = []
-        if chosen:
-            try:
-                with AlignedBuffer(blk_sz) as buf:
-                    for fsz, wp in chosen:
-                        flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL | FILE_FLAG_OPEN_REPARSE_POINT
-                        if self._privs.get("SeBackupPrivilege"):
-                            flags |= FILE_FLAG_BACKUP_SEMANTICS
-                        h = kernel32.CreateFileW(wp, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, flags, None)
-                        if not is_valid_handle(h):
-                            continue
-                        try:
-                            max_read = min(fsz, 128 * 1024 * 1024)
-                            got = 0
-                            t_sum = 0.0
-                            br = wt.DWORD(0)
-                            while got < max_read:
-                                t0 = time.perf_counter()
-                                ok = kernel32.ReadFile(h, buf.ptr, blk_sz, ctypes.byref(br), None)
-                                dt = max(time.perf_counter() - t0, 1e-9)
-                                if not ok or br.value == 0:
-                                    break
-                                got += br.value
-                                t_sum += dt
-                                if br.value < blk_sz:
-                                    break
-                            if got >= 8 * 1024 * 1024 and t_sum > 0:
-                                speeds.append((got / 1_000_000.0) / t_sum)
-                        finally:
-                            kernel32.CloseHandle(h)
-            except Exception:
-                pass
-
-        if speeds:
-            speeds.sort()
-            med = speeds[len(speeds) // 2]
-            suggested = max(150, int(round((med * 0.45) / 100.0) * 100))
-            return {
-                "ok": True,
-                "measured_mb_s": round(med, 0),
-                "suggested_mb_s": suggested, "block_hint":diag_block(suggested)//1048576,
-                "files_used": len(speeds),
-                "bus_type": bus_type,
-                "estimated": False,
-            }
-        fallback = 2000 if bus_type == "NVMe" else (250 if bus_type == "SATA" else 300)
-        return {
-            "ok": True,
-            "measured_mb_s": None,
-            "suggested_mb_s": fallback, "block_hint":diag_block(fallback)//1048576,
-            "files_used": 0,
-            "bus_type": bus_type,
-            "estimated": True,
-        }
-
-    def load_compare_csv(self, csv_path_override: str = "") -> Dict[str, Any]:
-        dest = str(csv_path_override or "").strip()
-        if not dest:
-            if self._window is None:
-                return {"ok": False, "error": _tr(self._lang, "Okno není připraveno.", "Window is not ready.")}
-            try:
-                import webview
-                dlg_type = getattr(webview, "FileDialog", None)
-                open_const = dlg_type.OPEN if dlg_type is not None else webview.OPEN_DIALOG
-                res = self._window.create_file_dialog(
-                    open_const,
-                    file_types=(_tr(self._lang, "CSV tabulka (*.csv)", "CSV spreadsheet (*.csv)"), _tr(self._lang, "Všechny soubory (*.*)", "All files (*.*)")),
-                )
-                if not res:
-                    return {"ok": False, "cancelled": True}
-                dest = res if isinstance(res, str) else res[0]
-            except Exception as e:
-                return {"ok": False, "error": str(e)}
-
-        if not os.path.exists(dest):
-            return {"ok": False, "error": _tr(self._lang, f"CSV soubor neexistuje: {dest}", f"CSV file does not exist: {dest}")}
-
-        base_pts: List[Dict[str, Any]] = []
-        base_map: Dict[str, float] = {}
-        try:
-            with open(dest, "r", encoding="utf-8-sig", newline="") as f:
-                reader = csv.DictReader(f, delimiter=";")
-                pid = 1
-                for row in reader:
-                    p = (row.get("path") or "").strip()
-                    raw_avg = (row.get("avg_mb_s") or "").strip().replace(",", ".")
-                    raw_gib = (row.get("cum_gib") or "0").strip().replace(",", ".")
-                    if not p or not raw_avg:
-                        continue
-                    try:
-                        avg_v = float(raw_avg)
-                        gib_v = float(raw_gib)
-                        if not (math.isfinite(avg_v) and math.isfinite(gib_v)):
-                            continue
-                    except ValueError:
-                        continue
-                    key = os.path.normcase(p)
-                    base_map[key] = avg_v
-                    base_pts.append({"id": pid, "cum_gib": gib_v, "avg": avg_v, "p5": None, "status": "ok", "path": p})
-                    pid += 1
-        except (OSError, UnicodeDecodeError, csv.Error) as e:
-            return {"ok": False, "error": str(e)}
-
-        if not base_pts:
-            return {"ok": False, "error": _tr(self._lang, "Vybraný CSV neobsahuje žádné platné řádky s avg_mb_s.", "Selected CSV contains no valid rows with avg_mb_s.")}
-
-        if len(base_pts) > MAX_GRAPH_POINTS:
-            base_pts = decimate_points_preserve_dips(base_pts, MAX_GRAPH_POINTS // 2)
-
-        with self._lock:
-            cur_pts = [dict(p) for p in self._graph_points]
-
-        deltas: List[float] = []
-        sum_base = 0.0
-        sum_cur = 0.0
-        improved = 0
-        regressed = 0
-        for cp in cur_pts:
-            c_avg = cp.get("avg")
-            if c_avg is None:
-                continue
-            b_avg = base_map.get(os.path.normcase(str(cp.get("path", ""))))
-            if b_avg is None or b_avg <= 0:
-                continue
-            sum_base += b_avg
-            sum_cur += float(c_avg)
-            d = float(c_avg) - b_avg
-            deltas.append(d)
-            if d > 25.0:
-                improved += 1
-            elif d < -25.0:
-                regressed += 1
-
-        matched = len(deltas)
-        mean_b = round(sum_base / matched, 0) if matched else None
-        mean_c = round(sum_cur / matched, 0) if matched else None
-        mean_d = round((sum_cur - sum_base) / matched, 0) if matched else None
-        mean_pct = round(((sum_cur - sum_base) / sum_base) * 100.0, 1) if matched and sum_base > 0 else None
-
-        return {
-            "ok": True,
-            "file_name": os.path.basename(dest),
-            "total_base_rows": len(base_map),
-            "points": base_pts,
-            "matched": matched,
-            "mean_base_avg": mean_b,
-            "mean_cur_avg": mean_c,
-            "mean_delta_mb": mean_d,
-            "mean_delta_pct": mean_pct,
-            "improved": improved,
-            "regressed": regressed,
-        }
-
-    def save_layout(self, expanded):
-        allowed = ("measure", "refresh", "protect", "exclude", "extra", "groups")
-        if not isinstance(expanded, list):
-            return False
-        with self._lock:
-            self._config_data["layout11"] = {"open": [k for k in allowed if k in expanded]}
-            self._save_config_file_locked()
-        return True
-
-    def set_ui_mode(self, mode: str) -> Dict[str, Any]:
-        m = "ez" if str(mode or "").strip().lower() == "ez" else "advanced"
-        with self._lock:
-            self._ui_mode = m
-            self._config_data["ui_mode"] = m
-            self._save_config_file_locked()
-        return {"ok": True, "ui_mode": m}
-
-    def set_theme(self, theme: str) -> Dict[str, Any]:
-        t = "light" if theme == "light" else "dark"
-        with self._lock:
-            self._theme = t
-            self._config_data["theme"] = t
-            self._save_config_file_locked()
-        threading.Thread(
-            target=apply_win11_frame_theme, args=(self._win_title, t, False), daemon=True
-        ).start()
-        return {"ok": True, "theme": t}
-
-    def copy_to_clipboard(self, text: str) -> Dict[str, Any]:
-        """Native Win32 Unicode clipboard write (works on opaque WebView2 about:blank origin)."""
-        if os.name != "nt" or user32 is None or kernel32 is None:
-            return {"ok": False, "error": _tr(self._lang, "Schránka je podporována jen ve Windows.", "Clipboard is only supported on Windows.")}
-        payload = str(text or "").encode("utf-16-le", errors="replace") + b"\x00\x00"
-        CF_UNICODETEXT = 13
-        GMEM_MOVEABLE = 0x0002
-        opened = False
-        for _ in range(5):
-            if user32.OpenClipboard(None):
-                opened = True
-                break
-            time.sleep(0.03)
-        if not opened:
-            return {"ok": False, "error": _tr(self._lang, "Schránka je dočasně obsazena jinou aplikací.", "Clipboard is temporarily locked by another app.")}
-        h_mem = None
-        try:
-            if not user32.EmptyClipboard():
-                return {"ok": False, "error": _tr(self._lang, "Nepodařilo se vyprázdnit schránku.", "Failed to empty clipboard.")}
-            h_mem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(payload))
-            if not h_mem:
-                return {"ok": False, "error": _tr(self._lang, "Nedostatek paměti pro schránku.", "Out of memory for clipboard.")}
-            ptr = kernel32.GlobalLock(h_mem)
-            if not ptr:
-                kernel32.GlobalFree(h_mem)
-                h_mem = None
-                return {"ok": False, "error": _tr(self._lang, "Nelze uzamknout paměť schránky.", "Failed to lock clipboard memory.")}
-            try:
-                ctypes.memmove(ptr, payload, len(payload))
-            finally:
-                kernel32.GlobalUnlock(h_mem)
-            if not user32.SetClipboardData(CF_UNICODETEXT, h_mem):
-                kernel32.GlobalFree(h_mem)
-                h_mem = None
-                return {"ok": False, "error": _tr(self._lang, "Zápis do schránky selhal.", "Failed to set clipboard data.")}
-            h_mem = None  # ownership transferred to OS
-            return {"ok": True}
-        except Exception as e:
-            if h_mem:
-                kernel32.GlobalFree(h_mem)
-            return {"ok": False, "error": str(e)}
-        finally:
-            user32.CloseClipboard()
-
-    def get_drive_diagnostics(self) -> Dict[str, Any]:
-        lang = self._lang
-        pcie_map = get_pcie_link_map()
-        drives: List[Dict[str, Any]] = []
-        if kernel32 is not None:
-            mask = kernel32.GetLogicalDrives()
-            for i in range(26):
-                if mask & (1 << i):
-                    letter = f"{chr(65 + i)}:\\"
-                    if kernel32.GetDriveTypeW(letter) in (DRIVE_FIXED, DRIVE_REMOVABLE):
-                        drives.append(query_drive_telemetry(letter, pcie_map=pcie_map, collect_diag=True))
-        lines = [
-            f"SSD Gentle Refresh v{VERSION} — " + _tr(lang, "Diagnostika disků", "Drive Diagnostics"),
-            _tr(lang, f"Práva: {'Správce' if self._admin_mode else 'Standardní uživatel'}", f"Privileges: {'Administrator' if self._admin_mode else 'Standard user'}"),
-            "=" * 64,
-        ]
-        for d in drives:
-            if d.get("pcie_cur_gen") or d.get("pcie_max_gen"):
-                cur_g = f"Gen{d['pcie_cur_gen'] or d['pcie_max_gen']}" + (f" x{d['pcie_cur_width']}" if d.get("pcie_cur_width") else "")
-                max_g = f"Gen{d['pcie_max_gen']}" + (f" x{d['pcie_max_width']}" if d.get("pcie_max_width") else "") if d.get("pcie_max_gen") else ""
-                pcie_s = f"{cur_g} (max {max_g})" if max_g else cur_g
-            else:
-                pcie_s = "—"
-            lines.append(f"[{d['drive']}] {d['model'] or '?'} | Disk {d['phys_num']} | {d['bus_type'] or '?'} | {d['media_type'] or '?'} | {d['sector_fmt'] or '?'}")
-            lines.append(f"  PCIe: {pcie_s} | Temp: {d['temp_c']} C (src={d['temp_source'] or 'none'}, sensors={d['sensors_c']}, warn={d['warn_temp_c']}, crit={d['crit_temp_c']})")
-            if any(d.get(k) is not None for k in ("health_pct", "pct_used", "tb_read", "tb_written", "power_on_hours", "power_cycles")):
-                lines.append(
-                    f"  Health: {d['health_pct']}% | used={d['pct_used']}% | spare={d['avail_spare']}% (thr={d['avail_spare_thresh']}%) | TBR={d['tb_read']} TB | TBW={d['tb_written']} TB | cycles={d['power_cycles']} | unsafe={d['unsafe_shutdowns']} | media_err={d['media_errors']} | err_log={d['error_log_entries']} | POH={d['power_on_hours']} h | crit_warn={d['crit_warning']}"
-                )
-            for pl in d.get("diag_probes", []):
-                lines.append(f"    - {pl}")
-            lines.append("-" * 64)
-        return {"ok": True, "report": "\n".join(lines), "drives": drives}
-
-    def refresh_telemetry(self, path_or_drive: str) -> Dict[str, Any]:
-        drives = get_local_drives_info()
-        active = None
-        letter = get_local_drive_letter(path_or_drive) if path_or_drive else None
-        if letter:
-            target_root = letter + "\\"
-            for d in drives:
-                if d["drive"].upper() == target_root:
-                    active = d
-                    break
-        if active is None and drives:
-            active = drives[0]
-        return {"drives": drives, "active": active}
-
-    def browse_folder(self, current_path: str) -> Optional[str]:
-        if self._window is None:
-            return None
-        try:
-            import webview
-            dlg_type = getattr(webview, "FileDialog", None)
-            folder_const = dlg_type.FOLDER if dlg_type is not None else webview.FOLDER_DIALOG
-            init_dir = current_path if (current_path and os.path.exists(current_path)) else "C:\\"
-            res = self._window.create_file_dialog(folder_const, directory=init_dir)
-            if res and len(res) > 0:
-                return os.path.normpath(res if isinstance(res, str) else res[0])
-        except Exception:
-            pass
-        return None
-
-    def open_app_folder(self) -> Dict[str, Any]:
-        try:
-            os.startfile(self._data_dir)
-            return {"ok": True}
-        except OSError as e:
-            return {"ok": False, "error": str(e)}
-
-    def _allow_without_point113(self):
-        token=os.urandom(16).hex()
-        with self._lock:
-            self._point_question=token
-            self._point_answer=None
-        deadline=time.monotonic()+300
-        try:
-            while not self._stop_event.wait(.2) and time.monotonic()<deadline:
-                with self._lock:
-                    if self._closing:return False
-                    if self._point_answer is not None:return self._point_answer
-            return False
-        finally:
-            with self._lock:self._point_question=None
-
-    def point_decision(self,token,proceed):
-        with self._lock:
-            if not token or token!=getattr(self,'_point_question',None) or self._point_answer is not None:return False
-            self._point_answer=proceed is True
-            return True
-
-    def protection_target(self,target):
-        try:
-            if not os.path.isdir(target):raise ValueError('Target')
-            vol=resolve_volume_info(os.path.abspath(target))
-            info=self._ez_volume_info(vol)
-            letter=get_local_drive_letter(vol.get('real_root') or target)
-            sample=x_smart(letter)
-            return dict(info,admin=self._admin_mode,health=wear113(sample),critical=x_health(sample))
-        except Exception:return dict(error='Windows / SMART')
-
-    def windows_check(self,mode='info',deep=False):
-        if mode not in ('info','check','properties','restore'):return dict(error='Mode')
-        with self._lock:
-            if self._running or self._starting or self._closing or self._probing:return dict(error='Busy')
-            if mode in ('properties','restore') and self._opt20['diagnostic']:return dict(error='Diagnostics only')
-            if not self._admin_mode:return dict(error=_tr(self._lang,'Spusť jako správce.','Run as administrator.'))
-            self._starting=True
-        try:
-            if mode in ('properties','restore'):
-                name='SystemPropertiesProtection.exe' if mode=='properties' else 'rstrui.exe'
-                root=system32_113()
-                subprocess.Popen([os.path.join(root,name)],cwd=root)
-                return dict(opened=True)
-            out={}
-            if mode=='check':
-                checks113(dict(deep=deep is True),lambda k:None,out)
-            else:
-                meta=safe113(info113)
-                if isinstance(meta,dict):out.update(meta)
-                else:out['points']=None
-            out['WinRE']=safe113(re113)
-            return out
-        except Exception as exc:return dict(error=str(exc))
-        finally:
-            with self._lock:self._starting=False
-
-    def ez_volume(self, target):
-        path = str(target or '').strip()
-        if re.fullmatch(r'[A-Za-z]:', path):
-            path += '\\'
-        if not path or not os.path.isdir(path):
-            return {'error': _tr(self._lang,'Vyber existující složku.','Select an existing folder.')}
-        return self._ez_volume_info(resolve_volume_info(os.path.abspath(path)))
-
-    def _ez_volume_info(self, volume):
-        windows = resolve_volume_info(os.environ.get('SystemRoot', 'C:\\Windows'))
-        guid = str(volume.get('vol_guid') or '').upper()
-        system_guid = str(windows.get('vol_guid') or '').upper()
-        if not guid or not system_guid:
-            return {'error': _tr(self._lang,'EZ nedokáže určit svazek. Zkontroluj cíl v Pro.',
-                                 'EZ cannot identify this volume. Check the target in Pro.')}
-        return {'system': guid == system_guid, 'guid': guid, 'root': volume.get('real_root','')}
-
+class JobAPI:
     def start_job(self, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(raw_cfg, dict):
             return {"ok": False, "error": _tr(self._lang, "Neplatné parametry úlohy.", "Invalid job parameters.")}
@@ -7934,6 +7378,8 @@ class RefreshBackendAPI:
                 return dict(ok=False,error='Změna stáří / Age filter changed. Scan again.')
             if (raw_cfg.get('game_root') or dry_meta_snapshot.get('game_root')) and game_settings(raw_cfg)!=game_settings(dry_meta_snapshot):
                 return dict(ok=False,error=GAME_VETO)
+            if dry_meta_snapshot.get('game_root') and method in ('move','hybrid'):
+                raw_cfg.update(verify_move_sha=True,verify_clusters=True)
             if dry_meta_snapshot.get('game_root'):
                 raw_cfg.update(game_settings(dry_meta_snapshot))
             enabled_pairs = [
@@ -8014,6 +7460,11 @@ class RefreshBackendAPI:
         vol_info = resolve_volume_info(abs_target)
         if raw_cfg.get('ez_defaults') and not xmode:
             detected = self._ez_volume_info(vol_info)
+            if not apply_mode and raw_cfg.get('calibrated12'):
+                profile=profile12(self,vol_info,block_mb)
+                if not profile or profile['avg']!=threshold:
+                    return dict(ok=False,error=_tr(self._lang,'Kalibrace se změnila. Znovu vyber disk.','Calibration changed. Select drive again.'))
+                opts['adaptive']=False
             if detected.get('error'):
                 return {'ok':False, 'error':detected['error']}
             if (detected['guid'] != raw_cfg.get('ez_guid')
@@ -8251,379 +7702,8 @@ class RefreshBackendAPI:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
 
-    def toggle_pause(self,lba_only=False) -> Dict[str, Any]:
-        with self._lock:
-            if lba_only and self._job_kind!=("sample" if lba_only=="sample" else "lba"):return dict(ok=False)
-            if not self._running or self._job_kind == "trim":
-                return {"ok": False, "paused": False}
-            if self._pause_event.is_set():
-                self._pause_event.clear()
-                if self._pause_started_at is not None:
-                    self._paused_accum_s += max(0.0, time.perf_counter() - self._pause_started_at)
-                    self._pause_started_at = None
-                self._status = _tr(self._lang, "Pokračuji v operaci...", "Resuming operation...")
-                paused_now = False
-            else:
-                self._pause_event.set()
-                self._pause_started_at = time.perf_counter()
-                self._status = _tr(self._lang, "Pozastaveno uživatelem...", "Paused by user...")
-                paused_now = True
-        if paused_now:
-            self._emit_log(_tr(self._lang, "[PAUZA] Operace pozastavena (stiskni Pokračovat).\n", "[PAUSED] Operation paused (click Resume).\n"), "warn")
-        else:
-            self._emit_log(_tr(self._lang, "[POKRAČOVÁNÍ] Operace obnovena.\n", "[RESUMED] Operation resumed.\n"), "info")
-        return {"ok": True, "paused": paused_now}
 
-    def stop_job(self,lba_only=False) -> Dict[str, Any]:
-        with self._lock:
-            if lba_only and self._job_kind!=("sample" if lba_only=="sample" else "lba"):return dict(ok=False)
-            if not self._running:
-                return {"ok": False}
-            if self._pause_started_at is not None:
-                self._paused_accum_s += max(0.0, time.perf_counter() - self._pause_started_at)
-                self._pause_started_at = None
-            if self._job_kind == "trim":
-                self._status = _tr(self._lang, "Zastavuji TRIM (čekám na odpověď systému)...", "Stopping TRIM (waiting for OS response)...")
-            else:
-                self._status = _tr(self._lang, "Zastavuji bezpečně po dokončení aktuální operace...", "Stopping safely after current operation...")
-        self._stop_event.set()
-        self._pause_event.clear()
-        self._terminate_active_trim(force_kill=False)
-        return {"ok": True}
-
-    def run_trim(self, target_path: str) -> Dict[str, Any]:
-        if self._opt20['diagnostic']:return {'ok':False,'error':_tr(self._lang,'Jen diagnostika','Diagnostics only')}
-        with self._lock:
-            if self._opt20['diagnostic']:return {'ok':False,'error':'Diagnostics only'}
-            if self._running or self._starting or self._closing:
-                return {"ok": False, "error": _tr(self._lang, "Jiná operace už běží.", "Another operation is already running.")}
-            self._starting = True
-        try:
-            return self._run_trim_inner(target_path)
-        finally:
-            with self._lock:
-                self._starting = False
-
-    def _run_trim_inner(self, target_path: str) -> Dict[str, Any]:
-        clean_t = str(target_path or "").strip()
-        if re.match(r"^[A-Za-z]:$", clean_t):
-            clean_t += "\\"
-        vol_info = resolve_volume_info(clean_t) if clean_t else {}
-        real_r_t = str(vol_info.get("real_root") or "")
-        drive = get_local_drive_letter(real_r_t or clean_t) if clean_t else None
-        if drive and real_r_t and os.path.normpath(real_r_t).rstrip("\\").upper() != drive.upper():
-            drive = None
-        if not drive or vol_info.get("drive_type") == 4:
-            return {
-                "ok": False,
-                "error": _tr(self._lang, "TRIM (defrag /L) vyžaduje lokální oddíl s písmenem disku (např. C:\\, nikoli UNC cestu).", "TRIM (defrag /L) requires a local volume with a drive letter (e.g. C:\\, not a UNC path)."),
-            }
-        fs_t = (vol_info.get("fs_type") or "").upper()
-        if fs_t and fs_t != "NTFS":
-            return {
-                "ok": False,
-                "error": _tr(self._lang, f"TRIM (defrag /L) vyžaduje souborový systém NTFS (zjištěno {fs_t}).", f"TRIM (defrag /L) requires NTFS filesystem (detected {fs_t})."),
-            }
-        if not self._admin_mode:
-            return {
-                "ok": False,
-                "error": _tr(self._lang, "Příkaz defrag /L vyžaduje spuštění programu jako Správce.", "defrag /L requires running the program as Administrator."),
-            }
-        phys_nums = vol_info.get("phys_nums") or ([get_physical_drive_number(drive + "\\")] if drive else [])
-        phys_nums = [p for p in phys_nums if p is not None]
-        phys_num = phys_nums[0] if phys_nums else None
-        h_disk_mutex, lock_ok, _busy_p = acquire_physical_disk_mutexes(phys_nums)
-        if not lock_ok:
-            return {
-                "ok": False,
-                "error": _tr(self._lang, f"Na fyzickém disku Disk {phys_num} ({drive}\\) už běží jiná instance SSD Gentle Refresh.", f"Another SSD Gentle Refresh instance is already running on physical Disk {phys_num} ({drive}\\)."),
-            }
-        aborted_closing = False
-        trim_start_err: Optional[BaseException] = None
-        with self._lock:
-            if self._closing:
-                aborted_closing = True
-            else:
-                self._running = True
-                self._active_disk_mutex = h_disk_mutex
-                self._active_disk_phys = phys_num
-                self._job_kind = "trim"
-                self._status = _tr(self._lang, f"Spouštím TRIM na jednotce {drive}...", f"Starting TRIM on volume {drive}...")
-                self._current_file = f"defrag {drive} /L /U /V"
-                self._progress = self._empty_progress()
-                self._progress["mode"] = "indeterminate"
-                self._stop_event.clear()
-                self._pause_event.clear()
-                try:
-                    t = threading.Thread(target=self._worker_trim, args=(drive,), daemon=True)
-                    self._worker_thread = t
-                    t.start()
-                except BaseException as e_trim:
-                    trim_start_err = e_trim
-                    self._worker_thread = None
-                    self._running = False
-                    self._job_kind = ""
-                    self._current_file = ""
-                    self._active_disk_mutex = None
-                    self._active_disk_phys = None
-                    self._status = _tr(self._lang, f"Chyba spuštění TRIM: {e_trim}", f"Failed to start TRIM: {e_trim}")
-        if aborted_closing:
-            release_physical_disk_mutex(h_disk_mutex)
-            return {"ok": False, "error": _tr(self._lang, "Aplikace se právě ukončuje.", "Application is shutting down.")}
-        if trim_start_err is not None:
-            release_physical_disk_mutex(h_disk_mutex)
-            set_prevent_sleep(False)
-            if not isinstance(trim_start_err, Exception):
-                raise trim_start_err
-            return {
-                "ok": False,
-                "error": _tr(
-                    self._lang,
-                    f"Nepodařilo se spustit vlákno TRIM: {trim_start_err}",
-                    f"Failed to start TRIM thread: {trim_start_err}",
-                ),
-            }
-        return {"ok": True, "drive": drive}
-
-    def poll_state(self, last_graph_ver: int = -1) -> Dict[str, Any]:
-        with self._lock:
-            logs = self._pending_logs
-            self._pending_logs = []
-            send_graph = self._graph_ver != last_graph_ver
-            summary = {
-                "total_pts": self._stat_total_pts,
-                "in_graph": len(self._graph_points),
-                "min_avg": round(self._stat_avg_min, 0) if self._stat_avg_min is not None else None,
-                "mean_avg": round(self._stat_avg_sum / self._stat_avg_cnt, 0) if self._stat_avg_cnt > 0 else None,
-                "max_avg": round(self._stat_avg_max, 0) if self._stat_avg_max is not None else None,
-                "min_p5": round(self._stat_p5_min, 0) if self._stat_p5_min is not None else None,
-                "mean_after": round(self._stat_after_sum / self._stat_after_cnt, 0) if self._stat_after_cnt > 0 else None,
-                "after_cnt": self._stat_after_cnt,
-            }
-            payload: Dict[str, Any] = {
-                "running": self._running,
-                "paused": self._pause_event.is_set(),
-                "point_question":getattr(self,'_point_question',None),
-                "job_kind": self._job_kind,
-                "status": self._status,
-                "current_file": self._current_file,
-                "stats": dict(self._stats),
-                "logs": logs,
-                "graph_ver": self._graph_ver,
-                "threshold": self._threshold,
-                "target_label": self._target_label,
-                "summary": summary,
-                "csv_rows": self._csv_row_count,
-                "dry_queue": self._dry_queue_summary_locked(),
-                "dry_queue_ver": self._dry_queue_ver,
-                "avg_only": self._avg_only,
-                "progress": dict(self._progress),
-            }
-            if send_graph:
-                payload["points"] = [dict(p) for p in self._graph_points]
-        return payload
-
-    def get_history(self, limit: int = 400) -> Dict[str, Any]:
-        total = 0
-        if not os.path.exists(self._log_path):
-            return {"ok": True, "rows": [], "total": 0, "exists": False}
-        try:
-            lim = max(1, min(5000, int(limit)))
-        except (ValueError, TypeError):
-            lim = 400
-        tail: "deque[Dict[str, Any]]" = deque(maxlen=lim)
-        try:
-            with open(self._log_path, "r", encoding="utf-8-sig") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        rec = json.loads(line)
-                        if not isinstance(rec, dict):
-                            continue
-                        total += 1
-                        tail.append(rec)
-                    except (ValueError, TypeError):
-                        continue
-            rows = list(tail)
-            rows.reverse()
-            return {"ok": True, "rows": rows, "total": total, "exists": True}
-        except OSError as e:
-            return {"ok": False, "error": str(e), "rows": [], "total": 0, "exists": True}
-
-    def delete_history(self) -> Dict[str, Any]:
-        with self._lock:
-            if self._running or self._starting:
-                return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze smazat historii.", "Cannot delete history while a job is running.")}
-            if not os.path.exists(self._log_path):
-                return {"ok": True, "message": _tr(self._lang, "Žádný .jsonl log neexistuje.", "No .jsonl log file exists.")}
-            try:
-                os.remove(self._log_path)
-            except OSError as e:
-                return {"ok": False, "error": str(e)}
-        self._emit_log(_tr(self._lang, f"[LOG] Smazán soubor historie: {self._log_path}\n", f"[LOG] Deleted history file: {self._log_path}\n"), "warn")
-        return {"ok": True, "message": _tr(self._lang, "Historie obnovy byla smazána.", "Refresh history deleted.")}
-
-    def export_csv(self) -> Dict[str, Any]:
-        with self._csv_lock:
-            has_stream = os.path.exists(self._tmp_csv_path) and self._csv_row_count > 0
-        if not has_stream:
-            return {"ok": False, "error": _tr(self._lang, "Zatím nejsou k dispozici žádná naměřená data.", "No measurement data available yet.")}
-        if self._window is None:
-            return {"ok": False, "error": _tr(self._lang, "Okno není připraveno.", "Window is not ready.")}
-        try:
-            import webview
-            dlg_type = getattr(webview, "FileDialog", None)
-            save_const = dlg_type.SAVE if dlg_type is not None else webview.SAVE_DIALOG
-            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-            res = self._window.create_file_dialog(
-                save_const,
-                save_filename=f"ssd_mereni_{ts}.csv",
-                file_types=(_tr(self._lang, "CSV tabulka (*.csv)", "CSV spreadsheet (*.csv)"), _tr(self._lang, "Všechny soubory (*.*)", "All files (*.*)")),
-            )
-            if not res:
-                return {"ok": False, "cancelled": True}
-            dest = res if isinstance(res, str) else res[0]
-            if not dest.lower().endswith(".csv"):
-                dest += ".csv"
-            with self._csv_lock:
-                if self._active_csv_file is not None:
-                    try:
-                        self._active_csv_file.flush()
-                    except OSError:
-                        pass
-                shutil.copyfile(self._tmp_csv_path, dest)
-            return {"ok": True, "path": dest}
-        except Exception as e:
-            return {"ok": False, "error": str(e)}
-
-    def save_png_data(self, data_url: str) -> Dict[str, Any]:
-        if not isinstance(data_url, str) or len(data_url) > 50 * 1024 * 1024 or not data_url.startswith("data:image/png;base64,"):
-            return {"ok": False, "error": _tr(self._lang, "Neplatná data obrázku.", "Invalid image data.")}
-        try:
-            png_bytes = base64.b64decode(data_url.split(",", 1)[1], validate=True)
-        except Exception:
-            return {"ok": False, "error": _tr(self._lang, "Neplatná data obrázku.", "Invalid image data.")}
-        if len(png_bytes) < 8 or png_bytes[:8] != b"\x89PNG\r\n\x1a\n":
-            return {"ok": False, "error": _tr(self._lang, "Neplatná data obrázku.", "Invalid image data.")}
-        if self._window is None:
-            return {"ok": False, "error": _tr(self._lang, "Okno není připraveno.", "Window is not ready.")}
-        try:
-            import webview
-            dlg_type = getattr(webview, "FileDialog", None)
-            save_const = dlg_type.SAVE if dlg_type is not None else webview.SAVE_DIALOG
-            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-            res = self._window.create_file_dialog(
-                save_const,
-                save_filename=f"ssd_graf_{ts}.png",
-                file_types=(_tr(self._lang, "PNG obrázek (*.png)", "PNG image (*.png)"),),
-            )
-            if not res:
-                return {"ok": False, "cancelled": True}
-            dest = res if isinstance(res, str) else res[0]
-            if not dest.lower().endswith(".png"):
-                dest += ".png"
-            with open(dest, "wb") as f:
-                f.write(png_bytes)
-            return {"ok": True, "path": dest}
-        except Exception as e:
-            return {"ok": False, "error": str(e)}
-
-    # ---------------- Worker vlákna ----------------
-
-    def _worker_trim(self, drive: str) -> None:
-        self._emit_log("\n" + "=" * 86 + "\n", "header")
-        lang = self._lang
-        final_txt = ""
-        rc: Optional[int] = None
-        proc: Optional[subprocess.Popen] = None
-        if self._stop_event.is_set() or self._closing:
-            with self._lock:
-                self._running = False
-                self._job_kind = ""
-                self._status = _tr(lang, "TRIM přerušen.", "TRIM cancelled.")
-            self._release_active_disk_mutex()
-            return
-        sys_root = os.environ.get("SystemRoot", "C:\\Windows")
-        defrag_exe = os.path.join(sys_root, "Sysnative", "defrag.exe")
-        if not os.path.exists(defrag_exe):
-            defrag_exe = os.path.join(sys_root, "System32", "defrag.exe")
-        if not os.path.exists(defrag_exe):
-            defrag_exe = shutil.which("defrag") or "defrag"
-        self._emit_log(_tr(lang, f"Spouštím TRIM: {defrag_exe} {drive} /L /U /V\n", f"Running TRIM: {defrag_exe} {drive} /L /U /V\n"), "header")
-        set_prevent_sleep(True)
-        try:
-            oem_cp_num = kernel32.GetOEMCP() if kernel32 is not None else 65001
-            oem_cp = "utf-8" if oem_cp_num == 65001 else f"cp{oem_cp_num}"
-            try:
-                codecs.lookup(oem_cp)
-            except LookupError:
-                oem_cp = "utf-8"
-            proc = subprocess.Popen(
-                [defrag_exe, drive, "/L", "/U", "/V"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
-                creationflags=CREATE_NO_WINDOW,
-            )
-            with self._trim_lock:
-                self._active_trim_proc = proc
-            if self._stop_event.is_set():
-                self._terminate_active_trim()
-            assert proc.stdout is not None
-            for raw_line in proc.stdout:
-                line = raw_line.decode(oem_cp, errors="replace")
-                self._emit_log(line, "info")
-            rc = proc.wait()
-            if self._stop_event.is_set():
-                self._emit_log(_tr(lang, f"[TRIM PŘERUŠEN] defrag na {drive} byl ukončen uživatelem.\n", f"[TRIM CANCELLED] defrag on {drive} was terminated by user.\n"), "warn")
-                final_txt = _tr(lang, f"TRIM na {drive} přerušen.", f"TRIM on {drive} cancelled.")
-            elif rc == 0:
-                self._emit_log(_tr(lang, f"[TRIM DOKONČEN] Jednotka {drive} byla úspěšně oříznuta.\n", f"[TRIM COMPLETE] Volume {drive} trimmed successfully.\n"), "ok")
-                final_txt = _tr(lang, f"TRIM na {drive} dokončen.", f"TRIM on {drive} complete.")
-            else:
-                self._emit_log(_tr(lang, f"[TRIM CHYBA] defrag skončil s kódem {rc}.\n", f"[TRIM ERROR] defrag exited with code {rc}.\n"), "err")
-                final_txt = _tr(lang, f"TRIM na {drive} skončil s chybou ({rc}).", f"TRIM on {drive} failed ({rc}).")
-        except Exception as e:
-            self._emit_log(_tr(lang, f"[TRIM CHYBA] {e}\n", f"[TRIM ERROR] {e}\n"), "err")
-            final_txt = _tr(lang, f"Chyba TRIM: {e}", f"TRIM error: {e}")
-        finally:
-            if proc is not None:
-                try:
-                    if proc.poll() is None:
-                        proc.terminate()
-                        proc.wait(timeout=2.0)
-                except Exception:
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
-                try:
-                    if proc.stdout is not None:
-                        proc.stdout.close()
-                except Exception:
-                    pass
-            with self._trim_lock:
-                self._active_trim_proc = None
-            set_prevent_sleep(False)
-            self._release_active_disk_mutex()
-            with self._lock:
-                self._running = False
-                self._job_kind = ""
-                self._status = final_txt
-                self._current_file = ""
-                if (not self._stop_event.is_set()) and (('rc' in locals()) and rc == 0):
-                    self._progress["mode"] = "done"
-                    self._progress["pct"] = 100.0
-                    self._progress["cur_phase"] = _tr(lang, "Dokončeno", "Done")
-                else:
-                    self._progress["mode"] = "done"
-                    self._progress["pct"] = 0.0
-                    self._progress["cur_phase"] = _tr(lang, "Přerušeno", "Stopped")
-                self._progress["cur_file_pct"] = None
-                self._progress["eta_s"] = None
-
+class WorkerAPI:
     def _worker_run(self, cfg: Dict[str, Any]) -> None:
         set_prevent_sleep(True)
         lang = self._lang
@@ -9365,6 +8445,7 @@ class RefreshBackendAPI:
                     if not previous:
                         raise SourceModifiedError("Missing VCN checkpoint")
                 audit=dict(size=fsize,previous=previous,done=[],verify=cfg.get("verify_clusters",True))
+                if session:watch_games12(session,True)
                 x_phase('MOVING',sha=pre_sha,spans=move_spans)
                 set_status(_tr(lang, "NTFS Move (jádro)", "NTFS Move (kernel)"), clean_p, stats)
                 size_mib = fsize / (1024 * 1024)
@@ -9673,7 +8754,16 @@ class RefreshBackendAPI:
                     if root_blocked_onedrive:
                         work_items: Any = ()
                     elif session and cfg.get('xmode')=='VERIFY':
+                        def progress12(path,n):
+                            stats['scanned_files']+=1
+                            stats['scanned_bytes']+=n
+                            set_status(_tr(lang,'Kontrolní čtení','Verification Scan'),path,stats)
+                            update_progress(force_pct=100*stats['scanned_files']/max(1,len(cfg['tasks20'])))
+                        session.verified_progress12=progress12
+                        session.guard12=check_thermal_guard
                         session.recheck(cfg['tasks20'],buf,block_size)
+                        if cfg['tasks20'] and json.loads(cfg['tasks20'][0]['data']).get('manual12'):
+                            self._review=dict(mode='CHECK12',id=session.id,origin=json.loads(cfg['tasks20'][0]['data'])['origin'])
                         work_items=()
                     elif use_dry_queue:
                         dry_queue_started = True
@@ -9695,12 +8785,15 @@ class RefreshBackendAPI:
                     update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
 
                     for q_pos, (item_idx, item) in enumerate(second_pass(work_items), 1):
+                        if session and getattr(session,'pause_requested12',False):
+                            session.pause_requested12=False
+                            if not self._pause_event.is_set() and not self._stop_event.is_set():
+                                self.toggle_pause()
+                                set_status(_tr(lang,'Pauza · nízký přínos. Pokračovat nebo Stop.','Paused · low gain. Resume or Stop.'),'',stats)
                         check_pause_and_stop(self._stop_event, self._pause_event)
 
                         if session and session.opt.get('game_root') and apply_mode:
-                            if time.monotonic()>=getattr(session,'next_guard',0):
-                                if not game_guard(session.opt['game_roots']):raise MoveSafetyStop('Game / launcher')
-                                session.next_guard=time.monotonic()+10
+                            watch_games12(session)
                             if x_excluded(display_path(item['win_path']),session.opt):
                                 raise MoveSafetyStop(GAME_VETO)
                         move_spans=None
@@ -9927,10 +9020,7 @@ class RefreshBackendAPI:
 
                             queued_cum_bytes += file_size
                             cum_gib = queued_cum_bytes / (1024 ** 3)
-                            prefer_move = (
-                                method == "move"
-                                or (method == "hybrid" and (nlink > 1 or is_system_move_path(clean_path)))
-                            )
+                            prefer_move = route_move12(method,nlink,clean_path)
                             now = time.perf_counter()
                             if now - last_ui_push >= 0.12:
                                 set_status(
@@ -9958,7 +9048,7 @@ class RefreshBackendAPI:
                             win_path, file_size, mtime_ns, attrs, reparse_tag, nlink = item
                             clean_path = display_path(win_path)
 
-                            if method=="move" or (hybrid and (nlink > 1 or is_system_move_path(clean_path))):
+                            if route_move12(method,nlink,clean_path):
                                 try:
                                     live = os.lstat(win_path)
                                     identity=x_fingerprint(live)
@@ -10004,10 +9094,7 @@ class RefreshBackendAPI:
                                 set_status(_tr(lang, "Skenuji a měřím..." if not full_refresh else "Zpracovávám soubory...", "Scanning & measuring..." if not full_refresh else "Processing files..."), clean_path, stats)
                                 last_ui_push = now
 
-                            prefer_move = (
-                                method == "move"
-                                or (method == "hybrid" and (nlink > 1 or is_system_move_path(clean_path)))
-                            )
+                            prefer_move = route_move12(method,nlink,clean_path)
                             avg_mb = None
                             p5_mb = None
                             cur_pt_id = None
@@ -10478,6 +9565,7 @@ class RefreshBackendAPI:
                             did_write = False
                             move_started = False
                             errors_before_apply = stats["errors"]
+                            if session:watch_games12(session)
                             if session:session.begin(clean_path,'move' if prefer_move else 'replace',file_size,mtime_ns)
                             if prefer_move:
                                 did_write = guarded_move(
@@ -10912,7 +10000,14 @@ class RefreshBackendAPI:
             final_msg = _tr(lang, f"Chyba: {e}", f"Error: {e}")
             launch_auto_trim_drive = None
         finally:
+            if session and session.opt.get('game_root') and apply_mode and hasattr(session,'game_snapshot'):
+                try:watch_games12(session,True)
+                except Exception as exc:
+                    launch_auto_trim_drive=None
+                    session.data['launcher_warning12']=str(exc)
+                    final_msg+=' · '+_tr(lang,'Ověř integritu hry v klientovi.','Verify the game in its launcher.')
             if session:
+                session.data['complete12']=bool(not apply_mode and scan_completed_ok and not stopped_by_user and not safety_reason and not stats['errors'] and not root_blocked_onedrive and not unreadable_dirs)
                 if session.opt['safe']:
                     session.data['clean_scan4']=bool(not apply_mode and not cfg.get('xmode') and scan_completed_ok and not stopped_by_user and not safety_reason and not stats['errors'] and not root_blocked_onedrive and not unreadable_dirs)
                 if win_started:
@@ -11085,16 +10180,1481 @@ class RefreshBackendAPI:
                 self._pause_event.clear()
 
 
+class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAPI, WorkerAPI):
+    def __init__(self):
+        self._window = None
+        self._win_title = ""
+        self._admin_mode = is_admin()
+        self._privs = (
+            enable_privileges(["SeBackupPrivilege", "SeManageVolumePrivilege", "SeRestorePrivilege", "SeSecurityPrivilege"])
+            if self._admin_mode
+            else {}
+        )
+        base_dir = get_app_dir()
+        self._portable_mode = True
+        try:
+            probe_p = os.path.join(base_dir, f".ssdgr_write_probe_{os.getpid()}")
+            with open(probe_p, "w", encoding="utf-8") as _pf:
+                _pf.write("ok")
+            os.remove(probe_p)
+        except OSError:
+            local_app = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+            base_dir = os.path.join(local_app, "SSDGentleRefresh")
+            try:
+                os.makedirs(base_dir, exist_ok=True)
+            except OSError:
+                base_dir = tempfile.gettempdir()
+            self._portable_mode = False
+        self._data_dir = base_dir
+        self._log_path = os.path.join(base_dir, "ssd_gentle_refresh_log.jsonl")
+        self._queue_reloaded = False
+        self._queue_error = ''
+        self._queue_path = os.path.join(base_dir, "ssd_gentle_refresh_queue.json")
+        self._config_path = os.path.join(base_dir, "ssd_gentle_refresh_config.json")
+        self._queue_persisted = False
+        self._tmp_csv_path = os.path.join(
+            tempfile.gettempdir(), f"ssd_gentle_refresh_v919_scan_{os.getpid()}.csv"
+        )
+        self._active_disk_mutex: Optional[Any] = None
+        self._active_disk_phys: Optional[int] = None
+        self._lock = threading.Lock()
+        self._csv_lock = threading.Lock()
+        self._trim_lock = threading.Lock()
+        self._active_csv_file = None
+        self._active_trim_proc: Optional[subprocess.Popen] = None
+        self._worker_thread: Optional[threading.Thread] = None
+        self._stop_event = threading.Event()
+        self._pause_event = threading.Event()
+        self._closing = False
+
+        self._running = False
+        self._starting = False
+        self._probing = False
+        self._shutdown_done = False
+        self._exit_release = self._install_plan = self._setup_plan = None
+        self._checking_start = False
+        self._update_stage = None
+        self._status = "Připraveno."
+        self._current_file = ""
+        self._job_kind = ""
+        self._threshold = 1000.0
+        self._target_label = ""
+        self._stats = self._empty_stats()
+        self._pending_logs: List[Dict[str, str]] = []
+        self._graph_points: List[Dict[str, Any]] = []
+        self._id_to_index: Dict[int, int] = {}
+        self._graph_ver = 0
+        self._csv_row_count = 0
+        self._stat_total_pts = 0
+        self._stat_avg_cnt = 0
+        self._stat_avg_sum = 0.0
+        self._stat_avg_min: Optional[float] = None
+        self._stat_avg_max: Optional[float] = None
+        self._stat_p5_min: Optional[float] = None
+        self._stat_after_cnt = 0
+        self._stat_after_sum = 0.0
+        self._last_dry_candidates: List[Dict[str, Any]] = []
+        self._last_dry_meta: Optional[Dict[str, Any]] = None
+        self._dry_queue_ver = 0
+        self._pause_started_at: Optional[float] = None
+        self._paused_accum_s = 0.0
+        self._avg_only = False
+        self._progress: Dict[str, Any] = self._empty_progress()
+        self._config_data: Dict[str, Any] = self._load_config_file()
+        self._lang: str = normalize_lang(self._config_data.get("lang", DEFAULT_LANG))
+        self._theme: str = "light" if self._config_data.get("theme") == "light" else "dark"
+        self._ui_mode: str = "ez" if self._config_data.get("ui_mode") == "ez" else "advanced"
+        self._status = _tr(self._lang, "Připraveno.", "Ready.")
+        self._opt20=x_manifest(self)
+        self._diag_files={}
+        self._diag_pair={}
+        self._diag_raw={}
+        self._live20={}
+        self._review={}
+        self._load_dry_queue_from_disk()
+        atexit.register(self._cleanup_temp)
+
+
+
+
+    def lab_pending(self):
+        if not os.path.isfile(os.path.join(self._data_dir,'sgr20.sqlite')):return 0
+        with closing(x_db(self)) as db:return db.execute('select count(*) from journal where closed=0').fetchone()[0]
+
+    def reset_defaults(self):
+        with self._lock:
+            if self._running or self._starting or self._closing:
+                return dict(ok=False,error=_tr(self._lang,'Probíhá úloha','Busy'))
+            config=self._default_config_data()['last']
+            options=dict(X_DEFAULTS,diagnostic=self._opt20['diagnostic'])
+            updated=dict(self._config_data,last=config,ui_mode='advanced')
+            options_path=os.path.join(self._data_dir,'sgr20.options.json')
+            try:
+                _atomic_write_json(options_path,options)
+                try:
+                    _atomic_write_json(self._config_path,updated)
+                except OSError:
+                    _atomic_write_json(options_path,self._opt20)
+                    raise
+            except OSError as exc:
+                return dict(ok=False,error=str(exc))
+            self._config_data=updated
+            self._opt20=options
+            self._exit_release=None
+            self._ui_mode='advanced'
+            return dict(ok=True,options=options,config=config)
+
+    def lab_options(self):
+        return dict(self._opt20)
+
+    def lab_save(self,values,base):
+        try:
+            opt=x_options(values)
+            if opt['diagnostic']:
+                opt['auto']=False
+                opt['auto_download']=opt['install_exit']=False
+            if not opt['schedule']:opt['target']=''
+            target=os.path.abspath(str(base.get('target','')).strip())
+            plan=None
+            if opt['schedule']:
+                if base.get("full4"):
+                    raise ValueError(_tr(self._lang,"V4 Full vyžaduje ruční analýzu. Pro plánování zvol selektivní Scan.",
+                                         "V4 Full requires manual analysis. Choose selective Scan for scheduling."))
+                if not base.get('target') or not os.path.isdir(target):raise ValueError('Target / Cíl')
+                vol=resolve_volume_info(target)
+                if vol.get('drive_type')!=3 or not vol.get('vol_guid'):raise ValueError('Local volume / Místní svazek')
+                opt['target']=target
+                plan=dict(base,target=target,apply=False,use_dry_queue=False,full_refresh=False,auto_trim=False,
+                          planned_volume=x_disk_id(vol))
+            with self._lock:
+                if self._running or self._starting or self._closing:raise ValueError('Busy / Probíhá úloha')
+                with closing(x_db(self)) as db:
+                    db.execute('delete from plan')
+                    if plan:db.execute('insert into plan values(1,?,?)',(int(time.time()+opt['hours']*3600),x_json(plan)))
+                    db.commit()
+                _atomic_write_json(os.path.join(self._data_dir,'sgr20.options.json'),opt)
+                self._opt20=opt
+                if opt['diagnostic']:self._exit_release=None
+            return {'ok':True,'options':opt}
+        except Exception as e:return {'ok':False,'error':str(e)}
+
+    def lab_tick(self,force=False):
+        if self._running or self._starting or self._closing:return {}
+        if not (self._opt20['delay'] or self._opt20.get('long_term') or self._opt20['reboot'] or self._opt20['schedule'] or force):return {}
+        now=int(time.time())
+        with closing(x_db(self)) as db:
+            if self._opt20['delay'] or self._opt20.get('long_term') or self._opt20['reboot'] or force:
+                rows=list(map(dict,db.execute("""select * from due where done=0 and
+                    ((? and coalesce(json_extract(data,'$.days'),0)<30) or (due<=? and ((boot='' and case when coalesce(json_extract(data,'$.days'),0)>=30 then ? else ? end) or (boot<>'' and ? and abs(cast(boot as integer)-?)>120))))
+                    order by due limit 1000""",(int(force),now,int(bool(self._opt20.get('long_term'))),int(self._opt20['delay']),int(self._opt20['reboot']),int(x_boot())))))
+                if rows:
+                    first=rows[0];meta=json.loads(first['data'])
+                    cfg=dict(target=meta['target'],apply=False,method='replace',auto_trim=False,full_refresh=False,
+                             block_mb=meta['block'],planned_volume=first['disk'])
+                    items=[r for r in rows if r['disk']==first['disk'] and json.loads(r['data'])['block']==meta['block'] and json.loads(r['data'])['target']==meta['target']]
+                    res=self._launch20(cfg,'VERIFY',items)
+                    if res.get('error') and not force:
+                        db.executemany('update due set due=? where id=?',[(now+3600,r['id']) for r in items]);db.commit()
+                    return res
+            if force:return {'ok':False,'error':_tr(self._lang,'Žádná čekající kontrola.','No pending check.')}
+            if self._opt20['schedule']:
+                row=db.execute('select * from plan where epoch<=?',(now,)).fetchone()
+                if row:
+                    cfg=json.loads(row['config'])
+                    cfg.update(apply=False,auto_trim=False,full_refresh=False,use_dry_queue=False)
+                    if cfg.get('full4'):
+                        return dict(ok=False,error=_tr(self._lang,'Uprav plán. V4 Full nelze naplánovat.','Edit schedule. V4 Full cannot be scheduled.'))
+                    result=self._launch20(cfg,'SCHEDULE',[])
+                    if result.get('ok'):
+                        db.execute('update plan set epoch=? where epoch=? and config=?',
+                                   (now+self._opt20['hours']*3600,row['epoch'],row['config']))
+                        db.commit()
+                    return result
+        return {}
+
+    def _launch20(self,cfg,mode,items):
+        with self._lock:
+            if self._starting or self._running or self._closing:return {}
+            self._starting=True
+        try:
+            return self._start_job_inner(cfg,mode,items)
+        finally:
+            with self._lock:self._starting=False
+
+    def lab_recover(self,jid,action,which=''):
+        with self._lock:
+            if self._running or self._starting or self._closing:return {'error':'Busy'}
+            self._starting=True
+        try:return self._recover20(jid,action,which)
+        finally:
+            with self._lock:self._starting=False
+
+    def _recover20(self,jid,action,which):
+        with closing(x_db(self)) as db:
+            row=db.execute('select * from journal where id=? and closed=0',(int(jid),)).fetchone()
+            if not row:return {'error':'No record'}
+            d=json.loads(row['data'])
+            p=row['path']
+            if action=='verify_v2':
+                if d.get('safe') and v4_excluded(p,self._opt20):return dict(error='V4 · exclusion')
+                if row["stage"] != "PENDING_VERIFY" or not d.get("sha") or not d.get("identity"):
+                    return {"error":"Missing SHA-256"}
+                win=to_win32_path(p)
+                if x_disk_id(resolve_volume_info(p)) != d["disk"]:
+                    return {"error":_tr(self._lang,"Jiný svazek.","Different volume.")}
+                with x_locked(win,d["identity"]):
+                    digest=x_file_hash(win)
+                    x_guard(win,d["identity"])
+                    if digest!=d["sha"]:return {"error":f"SHA-256 · {digest} ≠ {d['sha']}"}
+                    rec=dict(ts=datetime.datetime.now().isoformat(timespec="seconds"),path=p,size=d["size"],
+                             mtime_ns=int(d["mtime"]),engine="ntfs_move",status="refreshed",sha_status="ok",
+                             sha_verified=True,sha256=digest,verified_only=True,identity=d["identity"])
+                    with open(self._log_path,"a",encoding="utf-8") as log:
+                        log.write(x_json(rec)+"\n")
+                    db.execute("update journal set stage='COMPLETED',closed=1 where id=?",(row['id'],))
+                    db.commit()
+                return {"ok":True,"out":"SHA-256 OK · "+p}
+            if action=='dismiss':
+                db.execute('update journal set closed=1 where id=?',(row['id'],));db.commit()
+                return {'ok':True}
+            if action=='resume':
+                return {'target':d['target'],'method':d['method'],'path':p,'queue':bool(self._last_dry_meta and self._last_dry_meta.get('target')==d['target'])}
+            if action=='compare':
+                result={}
+                for k,v in [('file',p),('tmp',d.get('tmp')),('bak',d.get('bak'))]:
+                    if v and os.path.isfile(v):
+                        try:result[k]=[display_path(v),x_file_hash(v)]
+                        except OSError as e:result[k]=[display_path(v),str(e)]
+                return {'copies':result}
+            if action=='restore' and which in ('tmp','bak') and not self._opt20['diagnostic']:
+                source=d.get(which)
+                if not source or not os.path.isfile(source):return {'error':'Missing copy'}
+                st=os.lstat(source)
+                out=p+'.recovered-'+uuid.uuid4().hex[:8]
+                with x_locked(source,x_fingerprint(st)):
+                    with open(source,'rb') as src,open(out,'xb') as dest:
+                        shutil.copyfileobj(src,dest,1024*1024)
+                        dest.flush();os.fsync(dest.fileno())
+                    if x_file_hash(source)!=x_file_hash(out):return {'error':'SHA-256 mismatch '+out}
+                return {'ok':True,'out':out}
+            return {'error':'Read only / Jen čtení'}
+
+    def lab_estimate(self):
+        with self._lock:
+            files=[c for c in self._last_dry_candidates if c.get('enabled',True)]
+            total=sum(c['size'] for c in files)
+            selected=sum(sum(b-a for a,b in c.get('ranges',[])) for c in files) if self._opt20['selective'] else total
+            rate=self._opt20['rate'] or (statistics.median(c['avg'] for c in files if c.get('avg')) if any(c.get('avg') for c in files) else 0)
+        return dict(bytes=selected,seconds=(2*total+selected)/max(1,rate*1e6) if rate else None)
+
+
+    def lab_find(self,path):
+        root=os.path.abspath(str(path))
+        if not path or not os.path.isdir(root):raise ValueError('Target / Cíl')
+        pending=[root];hits=[];seen=0;errors=0
+        while pending and len(hits)<200 and seen<50000:
+            p=pending.pop()
+            try:
+                if os.lstat(p).st_file_attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):continue
+                with os.scandir(p) as entries:
+                    for e in entries:
+                        seen+=1
+                        if seen>50000 or len(hits)>=200:break
+                        if e.stat(follow_symlinks=False).st_file_attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):continue
+                        if e.is_dir(follow_symlinks=False):pending.append(e.path)
+                        elif e.name.lower().endswith(('.ssdrefresh.tmp','.ssdrefresh.bak')):hits.append(e.path)
+            except OSError:errors+=1
+        return dict(matches=hits,entries=seen,errors=errors,limit=seen>=50000 or len(hits)>=200)
+    def _default_config_data(self) -> Dict[str, Any]:
+        return {
+            "version": 1,
+            "lang": DEFAULT_LANG,
+            "theme": "dark",
+            "ui_mode": "advanced",
+            "last": {
+                "target": "C:\\",
+                "method": "safe",
+                "threshold": "1000",
+                "min_size_mb": "4",
+                "max_write_gb": "120",
+                "block_mb": "16",
+                "include_system": True,
+                "full_refresh": False,
+                "avg_only": False,
+                "verify_move_sha": True,
+                "anti_jitter": True,
+                "skip_onedrive": True,
+                "ignore_log": False,
+                "auto_trim": False,
+                "thermal_guard": True,
+                "thermal_max_c": str(THERMAL_DEFAULT_MAX_C),
+                "queue_order": "avg_asc",
+                **METHOD_SWITCHES["safe"],
+            },
+            "profiles": {},
+        }
+
+    def _load_config_file(self) -> Dict[str, Any]:
+        data = self._default_config_data()
+        if not os.path.exists(self._config_path):
+            return data
+        try:
+            with open(self._config_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                if raw.get("lang") in SUPPORTED_LANGS:
+                    data["lang"] = str(raw["lang"])
+                if raw.get("theme") in ("dark", "light"):
+                    data["theme"] = str(raw["theme"])
+                if raw.get("ui_mode") in ("ez", "advanced"):
+                    data["ui_mode"] = str(raw["ui_mode"])
+                data["setup111"] = raw.get("setup111") is True
+                if isinstance(raw.get("layout11"), dict):
+                    data["layout11"] = raw["layout11"]
+                if isinstance(raw.get("last"), dict):
+                    data["last"].update(METHOD_SWITCHES.get(raw["last"].get("method"), {}))
+                    data["last"].update(raw["last"])
+                if isinstance(raw.get("profiles"), dict):
+                    data["profiles"] = {
+                        str(k): dict(v) for k, v in raw["profiles"].items() if isinstance(v, dict)
+                    }
+        except (OSError, ValueError, TypeError):
+            pass
+        return data
+
+    def _save_config_file_locked(self) -> None:
+        try:
+            _atomic_write_json(self._config_path, self._config_data)
+        except OSError:
+            pass
+
+    def _release_active_disk_mutex(self) -> None:
+        with self._lock:
+            h = self._active_disk_mutex
+            self._active_disk_mutex = None
+            self._active_disk_phys = None
+        if h is not None:
+            release_physical_disk_mutex(h)
+
+    def _empty_stats(self) -> Dict[str, Any]:
+        return {
+            "scanned_files": 0,
+            "scanned_bytes": 0,
+            "jitter_files": 0,
+            "jitter_bytes": 0,
+            "cold_files": 0,
+            "cold_bytes": 0,
+            "refreshed_files": 0,
+            "refreshed_bytes": 0,
+            "moved_files": 0,
+            "moved_unverified": 0,
+            "resumed_files":0,"map_errors":0,"verified_clusters":0,"fragments_before":0,"fragments_after":0,
+            "still_locked": 0, "locked_bytes": 0, "verify_bytes": 0,
+            "retry_queued": 0, "retry_success": 0, "retry_bytes": 0,
+            "waiting_move": 0, "waiting_bytes": 0, "pending_verify": 0, "pending_bytes": 0,
+            "fallback_files": 0, "fallback_bytes": 0, "verified_moves": 0,
+            "verified_move_bytes": 0, "replace_bytes": 0, "integrity_errors": 0, "integrity_bytes": 0,
+            "verify_only": 0, "unchecked_moves": 0, "unchecked_bytes": 0,
+            "partial_moves": 0,
+            "recovered_replace_warnings": 0,
+            "modified_skipped": 0,
+            "skipped_missing": 0,
+            "skipped_avg_only": 0,
+            "replaced_files": 0,
+            "resident_skipped": 0,
+            "immovable_skipped": 0,
+            "locked_read_skipped": 0,
+            "hardlink_dedup": 0,
+            "cloud_skipped": 0,
+            "cloud_apply_skipped": 0,
+            "tbw_skipped": 0,
+            "tbw_oversized_skipped": 0,
+            "log_skipped": 0,
+            "errors": 0,
+        }
+
+    def _cleanup_temp(self) -> None:
+        try:
+            if os.path.exists(self._tmp_csv_path):
+                os.remove(self._tmp_csv_path)
+        except OSError:
+            pass
+
+    def _emit_log(self, msg: str, level: str = "info") -> None:
+        with self._lock:
+            self._pending_logs.append({"t": msg, "l": level})
+            if len(self._pending_logs) > MAX_UI_LOG_BUFFER:
+                del self._pending_logs[: len(self._pending_logs) - MAX_UI_LOG_BUFFER]
+
+    def _reset_graph(self, threshold: float, target_label: str) -> None:
+        with self._lock:
+            self._threshold = threshold
+            self._target_label = target_label
+            self._graph_points = []
+            self._id_to_index = {}
+            self._csv_row_count = 0
+            self._stat_total_pts = 0
+            self._stat_avg_cnt = 0
+            self._stat_avg_sum = 0.0
+            self._stat_avg_min = None
+            self._stat_avg_max = None
+            self._stat_p5_min = None
+            self._stat_after_cnt = 0
+            self._stat_after_sum = 0.0
+            self._graph_ver += 1
+
+    def _compress_graph_locked(self) -> None:
+        if len(self._graph_points) >= MAX_GRAPH_POINTS + 800:
+            keep_tail = 32
+            head = decimate_points_preserve_dips(
+                self._graph_points[:-keep_tail], (MAX_GRAPH_POINTS - keep_tail) // 2
+            )
+            self._graph_points = head + self._graph_points[-keep_tail:]
+            self._id_to_index = {p["id"]: i for i, p in enumerate(self._graph_points)}
+
+    def _add_graph_point(self, pt: Dict[str, Any]) -> None:
+        with self._lock:
+            self._stat_total_pts += 1
+            avg = pt.get("avg")
+            if avg is not None:
+                self._stat_avg_cnt += 1
+                self._stat_avg_sum += avg
+                self._stat_avg_min = avg if self._stat_avg_min is None else min(self._stat_avg_min, avg)
+                self._stat_avg_max = avg if self._stat_avg_max is None else max(self._stat_avg_max, avg)
+            p5 = pt.get("p5")
+            if p5 is not None:
+                self._stat_p5_min = p5 if self._stat_p5_min is None else min(self._stat_p5_min, p5)
+            after = pt.get("after_avg")
+            if after is not None and pt.get("status") != "error":
+                self._stat_after_cnt += 1
+                self._stat_after_sum += after
+
+            idx = len(self._graph_points)
+            self._graph_points.append(pt)
+            self._id_to_index[pt["id"]] = idx
+            self._compress_graph_locked()
+            self._graph_ver += 1
+
+    def _patch_graph_point(self, rec_id: int, updates: Dict[str, Any]) -> None:
+        with self._lock:
+            new_after = updates.get("after_avg")
+            new_status = updates.get("status")
+            idx = self._id_to_index.get(rec_id)
+            if idx is not None:
+                old_after = self._graph_points[idx].get("after_avg")
+                effective_status = new_status if new_status is not None else self._graph_points[idx].get("status")
+                if new_after is not None and old_after is None and effective_status != "error":
+                    self._stat_after_cnt += 1
+                    self._stat_after_sum += new_after
+                self._graph_points[idx].update(updates)
+            elif new_after is not None and new_status != "error":
+                self._stat_after_cnt += 1
+                self._stat_after_sum += new_after
+            self._graph_ver += 1
+
+    def _terminate_active_trim(self, force_kill: bool = False) -> None:
+        with self._trim_lock:
+            proc = self._active_trim_proc
+        if proc is not None and proc.poll() is None:
+            try:
+                if force_kill:
+                    proc.kill()
+                else:
+                    proc.terminate()
+            except OSError:
+                pass
+
+    def _shutdown_graceful(self, timeout_s: float = 8.0) -> bool:
+        with self._lock:
+            if self._shutdown_done:
+                return True
+            self._closing = True
+        self._stop_event.set()
+        self._pause_event.clear()
+        self._terminate_active_trim(force_kill=False)
+        deadline = time.perf_counter() + timeout_s
+        killed_trim = False
+        while True:
+            with self._lock:
+                t = self._worker_thread
+                starting_now = self._starting
+            if (t is None or not t.is_alive()) and not starting_now:
+                break
+            if time.perf_counter() >= deadline:
+                break
+            if not killed_trim and (deadline - time.perf_counter()) < (timeout_s - 3.0):
+                self._terminate_active_trim(force_kill=True)
+                killed_trim = True
+            time.sleep(0.08)
+        set_prevent_sleep(False)
+        with self._lock:
+            still_alive = self._worker_thread is not None and self._worker_thread.is_alive()
+            still_starting = self._starting
+            can_finalize = (not still_alive) and (not still_starting)
+            if can_finalize:
+                self._shutdown_done = True
+        if can_finalize:
+            self._release_active_disk_mutex()
+            self._cleanup_temp()
+        return can_finalize
+
+    # ---------------- Veřejné JS API metody ----------------
+
+    def get_init_info(self) -> Dict[str, Any]:
+        drives = get_local_drives_info()
+        with self._lock:
+            dq = self._dry_queue_summary_locked()
+            dq_ver = self._dry_queue_ver
+            cfg_last = dict(self._config_data.get("last", {}))
+            profiles = {k: dict(v) for k, v in (self._config_data.get("profiles") or {}).items()}
+        return {
+            "version": VERSION,
+            "admin": self._admin_mode,
+            "privileges": {
+                "SeBackupPrivilege": bool(self._privs.get("SeBackupPrivilege")),
+                "SeManageVolumePrivilege": bool(self._privs.get("SeManageVolumePrivilege")),
+            },
+            "drives": drives,
+            "log_path": self._log_path,
+            "queue_path": self._queue_path,
+            "config_path": self._config_path,
+            "app_dir": get_app_dir(),
+            "stable": Path(sys.executable).name.lower()==STABLE_EXE.lower(),
+            "can_install": bool(getattr(sys,'frozen',False) and self._portable_mode and not self._admin_mode),
+            "offer_setup": bool(getattr(sys,'frozen',False) and self._portable_mode and not self._admin_mode
+                               and not self._opt20['diagnostic'] and not self._config_data.get('setup111')
+                               and not self._checking_start),
+            "update_check": self._checking_start,
+            "probe_only": '--sgr-probe' in sys.argv,
+            "dry_queue": dq,
+            "dry_queue_ver": dq_ver,
+            "last_config": cfg_last,
+            "custom_profiles": profiles,
+            "lang": self._lang,
+            "theme": self._theme,
+            "ui_mode": self._ui_mode,
+            "layout11": self._config_data.get("layout11", {}),
+        }
+
+    def _compute_window_title(self) -> str:
+        admin_tag = _tr(self._lang, "Správce", "Administrator") if self._admin_mode else _tr(self._lang, "Standardní uživatel", "Standard user")
+        return f"SSD Gentle Refresh v{VERSION} [{admin_tag}]"
+
+    def set_language(self, lang: str) -> Dict[str, Any]:
+        norm = normalize_lang(lang)
+        old_title = self._win_title
+        with self._lock:
+            self._lang = norm
+            self._config_data["lang"] = norm
+            self._save_config_file_locked()
+            if not self._running and self._status in ("Připraveno.", "Ready."):
+                self._status = _tr(norm, "Připraveno.", "Ready.")
+            new_title = self._compute_window_title()
+            self._win_title = new_title
+        if self._window is not None:
+            try:
+                if hasattr(self._window, "set_title"):
+                    self._window.set_title(new_title)
+            except Exception:
+                pass
+        if user32 is not None and old_title and old_title != new_title:
+            try:
+                hwnd = _find_own_hwnd(old_title)
+                if hwnd:
+                    user32.SetWindowTextW(wt.HWND(hwnd), new_title)
+            except Exception:
+                pass
+        return {"ok": True, "lang": norm, "title": new_title}
+
+    def save_config(self, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
+        if not isinstance(raw_cfg, dict):
+            return {"ok": False}
+        allowed = (
+            *GAME_SCOPE_KEYS, "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
+            "include_system", "full_refresh", "avg_only", "verify_move_sha",
+            "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
+            "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
+        )
+        with self._lock:
+            last = self._config_data.setdefault("last", {})
+            for k in allowed:
+                if k in raw_cfg:
+                    last[k] = raw_cfg[k]
+            self._save_config_file_locked()
+        return {"ok": True}
+
+    def save_custom_profile(self, name: str, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
+        clean_name = str(name or "").strip()[:36]
+        if not clean_name or clean_name in ("__proto__", "constructor", "prototype", "toString", "valueOf"):
+            return {"ok": False, "error": _tr(self._lang, "Zadej platný název profilu.", "Enter a valid profile name.")}
+        keys = (
+            *GAME_SCOPE_KEYS, "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
+            "include_system", "full_refresh", "avg_only", "verify_move_sha",
+            "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
+            "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
+        )
+        if not isinstance(raw_cfg, dict):
+            return {"ok": False, "error": _tr(self._lang, "Neplatná konfigurace profilu.", "Invalid profile configuration.")}
+        prof = {k: raw_cfg.get(k) for k in keys if k in raw_cfg}
+        with self._lock:
+            profs = self._config_data.setdefault("profiles", {})
+            profs[clean_name] = prof
+            self._save_config_file_locked()
+            out_profs = {k: dict(v) for k, v in profs.items()}
+        return {"ok": True, "profiles": out_profs, "name": clean_name}
+
+    def delete_custom_profile(self, name: str) -> Dict[str, Any]:
+        clean_name = str(name or "").strip()[:36]
+        with self._lock:
+            profs = self._config_data.setdefault("profiles", {})
+            if clean_name in profs:
+                del profs[clean_name]
+                self._save_config_file_locked()
+            out_profs = {k: dict(v) for k, v in profs.items()}
+        return {"ok": True, "profiles": out_profs}
+
+    def reveal_in_explorer(self, path: str) -> Dict[str, Any]:
+        clean = display_path(str(path or "").strip())
+        if not clean:
+            return {"ok": False, "error": _tr(self._lang, "Prázdná cesta.", "Empty path.")}
+        win_p = to_win32_path(clean)
+        try:
+            if os.path.exists(win_p):
+                subprocess.Popen(["explorer.exe", f"/select,{clean}"])
+                return {"ok": True}
+            parent = os.path.dirname(clean)
+            if parent and os.path.isdir(to_win32_path(parent)):
+                os.startfile(parent)
+                return {"ok": True}
+            return {"ok": False, "error": _tr(self._lang, "Soubor ani jeho složka už neexistují.", "Neither the file nor its folder exists anymore.")}
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
+
+    def probe_drive_threshold(self, target_path: str, block_mb: int = 16) -> Dict[str, Any]:
+        with self._lock:
+            if self._running or self._starting or self._closing or self._probing:
+                return dict(ok=False,error='Busy')
+            self._probing=True
+        try:
+            return self._probe_threshold(target_path,block_mb)
+        finally:
+            with self._lock:self._probing=False
+
+    def _probe_threshold(self, target_path, block_mb):
+        with self._lock:
+            if self._running:
+                return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze měřit práh.", "Cannot probe threshold while a job is running.")}
+        target = str(target_path or "").strip()
+        if not target or not os.path.exists(target):
+            return {"ok": False, "error": _tr(self._lang, f"Cesta neexistuje: {target}", f"Path does not exist: {target}")}
+        if _inside_refresh_backup(target):
+            return {"ok": False, "error": _tr(self._lang, "Záložní složka je chráněná.", "Backup directory is protected.")}
+        try:
+            blk_mb = max(1, min(MAX_BLOCK_MB, int(str(block_mb).strip())))
+        except ValueError:
+            blk_mb = 16
+        blk_sz = blk_mb * 1024 * 1024
+        letter = get_local_drive_letter(target)
+        bus_type = ""
+        if letter:
+            tel = query_drive_telemetry(letter + "\\")
+            bus_type = str(tel.get("bus_type", ""))
+
+        candidates: List[Tuple[int, str]] = []
+        skip_dirs = set(ALWAYS_SKIP_DIR_NAMES) | {"onedrive"}
+        stack = [(to_win32_path(target), 0)]
+        visited = 0
+        while stack and visited < 400 and len(candidates) < 20:
+            cur, depth = stack.pop()
+            try:
+                with os.scandir(cur) as it:
+                    for entry in it:
+                        visited += 1
+                        if visited > 450:
+                            break
+                        nl = entry.name.lower()
+                        if _REFRESH_BACKUP_DIR.fullmatch(nl):
+                            continue
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                if depth < 2 and nl not in skip_dirs and not nl.startswith("onedrive - "):
+                                    stack.append((entry.path, depth + 1))
+                                continue
+                            st = entry.stat(follow_symlinks=False)
+                            attrs = getattr(st, "st_file_attributes", 0)
+                            rtag = getattr(st, "st_reparse_tag", 0)
+                            if is_cloud_entry(attrs, rtag) or (attrs & UNSUPPORTED_ATTR_MASK) or (attrs & FILE_ATTRIBUTE_REPARSE_POINT):
+                                continue
+                            if nl in SKIP_FILE_NAMES or nl.endswith(".ssdrefresh.tmp"):
+                                continue
+                            if 16 * 1024 * 1024 <= st.st_size <= 512 * 1024 * 1024:
+                                candidates.append((st.st_size, entry.path))
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+
+        candidates.sort(key=lambda x: -x[0])
+        chosen = candidates[:3]
+        speeds: List[float] = []
+        if chosen:
+            try:
+                with AlignedBuffer(blk_sz) as buf:
+                    for fsz, wp in chosen:
+                        flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL | FILE_FLAG_OPEN_REPARSE_POINT
+                        if self._privs.get("SeBackupPrivilege"):
+                            flags |= FILE_FLAG_BACKUP_SEMANTICS
+                        h = kernel32.CreateFileW(wp, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, flags, None)
+                        if not is_valid_handle(h):
+                            continue
+                        try:
+                            max_read = min(fsz, 128 * 1024 * 1024)
+                            got = 0
+                            t_sum = 0.0
+                            br = wt.DWORD(0)
+                            while got < max_read:
+                                t0 = time.perf_counter()
+                                ok = kernel32.ReadFile(h, buf.ptr, blk_sz, ctypes.byref(br), None)
+                                dt = max(time.perf_counter() - t0, 1e-9)
+                                if not ok or br.value == 0:
+                                    break
+                                got += br.value
+                                t_sum += dt
+                                if br.value < blk_sz:
+                                    break
+                            if got >= 8 * 1024 * 1024 and t_sum > 0:
+                                speeds.append((got / 1_000_000.0) / t_sum)
+                        finally:
+                            kernel32.CloseHandle(h)
+            except Exception:
+                pass
+
+        if speeds:
+            speeds.sort()
+            med = speeds[len(speeds) // 2]
+            suggested = max(150, int(round((med * 0.45) / 100.0) * 100))
+            return {
+                "ok": True,
+                "measured_mb_s": round(med, 0),
+                "suggested_mb_s": suggested, "block_hint":diag_block(suggested)//1048576,
+                "files_used": len(speeds),
+                "bus_type": bus_type,
+                "estimated": False,
+            }
+        fallback = 2000 if bus_type == "NVMe" else (250 if bus_type == "SATA" else 300)
+        return {
+            "ok": True,
+            "measured_mb_s": None,
+            "suggested_mb_s": fallback, "block_hint":diag_block(fallback)//1048576,
+            "files_used": 0,
+            "bus_type": bus_type,
+            "estimated": True,
+        }
+
+    def load_compare_csv(self, csv_path_override: str = "") -> Dict[str, Any]:
+        dest = str(csv_path_override or "").strip()
+        if not dest:
+            if self._window is None:
+                return {"ok": False, "error": _tr(self._lang, "Okno není připraveno.", "Window is not ready.")}
+            try:
+                import webview
+                dlg_type = getattr(webview, "FileDialog", None)
+                open_const = dlg_type.OPEN if dlg_type is not None else webview.OPEN_DIALOG
+                res = self._window.create_file_dialog(
+                    open_const,
+                    file_types=(_tr(self._lang, "CSV tabulka (*.csv)", "CSV spreadsheet (*.csv)"), _tr(self._lang, "Všechny soubory (*.*)", "All files (*.*)")),
+                )
+                if not res:
+                    return {"ok": False, "cancelled": True}
+                dest = res if isinstance(res, str) else res[0]
+            except Exception as e:
+                return {"ok": False, "error": str(e)}
+
+        if not os.path.exists(dest):
+            return {"ok": False, "error": _tr(self._lang, f"CSV soubor neexistuje: {dest}", f"CSV file does not exist: {dest}")}
+
+        base_pts: List[Dict[str, Any]] = []
+        base_map: Dict[str, float] = {}
+        try:
+            with open(dest, "r", encoding="utf-8-sig", newline="") as f:
+                reader = csv.DictReader(f, delimiter=";")
+                pid = 1
+                for row in reader:
+                    p = (row.get("path") or "").strip()
+                    raw_avg = (row.get("avg_mb_s") or "").strip().replace(",", ".")
+                    raw_gib = (row.get("cum_gib") or "0").strip().replace(",", ".")
+                    if not p or not raw_avg:
+                        continue
+                    try:
+                        avg_v = float(raw_avg)
+                        gib_v = float(raw_gib)
+                        if not (math.isfinite(avg_v) and math.isfinite(gib_v)):
+                            continue
+                    except ValueError:
+                        continue
+                    key = os.path.normcase(p)
+                    base_map[key] = avg_v
+                    base_pts.append({"id": pid, "cum_gib": gib_v, "avg": avg_v, "p5": None, "status": "ok", "path": p})
+                    pid += 1
+        except (OSError, UnicodeDecodeError, csv.Error) as e:
+            return {"ok": False, "error": str(e)}
+
+        if not base_pts:
+            return {"ok": False, "error": _tr(self._lang, "Vybraný CSV neobsahuje žádné platné řádky s avg_mb_s.", "Selected CSV contains no valid rows with avg_mb_s.")}
+
+        if len(base_pts) > MAX_GRAPH_POINTS:
+            base_pts = decimate_points_preserve_dips(base_pts, MAX_GRAPH_POINTS // 2)
+
+        with self._lock:
+            cur_pts = [dict(p) for p in self._graph_points]
+
+        deltas: List[float] = []
+        sum_base = 0.0
+        sum_cur = 0.0
+        improved = 0
+        regressed = 0
+        for cp in cur_pts:
+            c_avg = cp.get("avg")
+            if c_avg is None:
+                continue
+            b_avg = base_map.get(os.path.normcase(str(cp.get("path", ""))))
+            if b_avg is None or b_avg <= 0:
+                continue
+            sum_base += b_avg
+            sum_cur += float(c_avg)
+            d = float(c_avg) - b_avg
+            deltas.append(d)
+            if d > 25.0:
+                improved += 1
+            elif d < -25.0:
+                regressed += 1
+
+        matched = len(deltas)
+        mean_b = round(sum_base / matched, 0) if matched else None
+        mean_c = round(sum_cur / matched, 0) if matched else None
+        mean_d = round((sum_cur - sum_base) / matched, 0) if matched else None
+        mean_pct = round(((sum_cur - sum_base) / sum_base) * 100.0, 1) if matched and sum_base > 0 else None
+
+        return {
+            "ok": True,
+            "file_name": os.path.basename(dest),
+            "total_base_rows": len(base_map),
+            "points": base_pts,
+            "matched": matched,
+            "mean_base_avg": mean_b,
+            "mean_cur_avg": mean_c,
+            "mean_delta_mb": mean_d,
+            "mean_delta_pct": mean_pct,
+            "improved": improved,
+            "regressed": regressed,
+        }
+
+    def save_layout(self, expanded):
+        allowed = ("measure", "refresh", "protect", "exclude", "extra", "groups")
+        if not isinstance(expanded, list):
+            return False
+        with self._lock:
+            self._config_data["layout11"] = {"open": [k for k in allowed if k in expanded]}
+            self._save_config_file_locked()
+        return True
+
+    def set_ui_mode(self, mode: str) -> Dict[str, Any]:
+        m = "ez" if str(mode or "").strip().lower() == "ez" else "advanced"
+        with self._lock:
+            self._ui_mode = m
+            self._config_data["ui_mode"] = m
+            self._save_config_file_locked()
+        return {"ok": True, "ui_mode": m}
+
+    def set_theme(self, theme: str) -> Dict[str, Any]:
+        t = "light" if theme == "light" else "dark"
+        with self._lock:
+            self._theme = t
+            self._config_data["theme"] = t
+            self._save_config_file_locked()
+        threading.Thread(
+            target=apply_win11_frame_theme, args=(self._win_title, t, False), daemon=True
+        ).start()
+        return {"ok": True, "theme": t}
+
+    def copy_to_clipboard(self, text: str) -> Dict[str, Any]:
+        """Native Win32 Unicode clipboard write (works on opaque WebView2 about:blank origin)."""
+        if os.name != "nt" or user32 is None or kernel32 is None:
+            return {"ok": False, "error": _tr(self._lang, "Schránka je podporována jen ve Windows.", "Clipboard is only supported on Windows.")}
+        payload = str(text or "").encode("utf-16-le", errors="replace") + b"\x00\x00"
+        CF_UNICODETEXT = 13
+        GMEM_MOVEABLE = 0x0002
+        opened = False
+        for _ in range(5):
+            if user32.OpenClipboard(None):
+                opened = True
+                break
+            time.sleep(0.03)
+        if not opened:
+            return {"ok": False, "error": _tr(self._lang, "Schránka je dočasně obsazena jinou aplikací.", "Clipboard is temporarily locked by another app.")}
+        h_mem = None
+        try:
+            if not user32.EmptyClipboard():
+                return {"ok": False, "error": _tr(self._lang, "Nepodařilo se vyprázdnit schránku.", "Failed to empty clipboard.")}
+            h_mem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(payload))
+            if not h_mem:
+                return {"ok": False, "error": _tr(self._lang, "Nedostatek paměti pro schránku.", "Out of memory for clipboard.")}
+            ptr = kernel32.GlobalLock(h_mem)
+            if not ptr:
+                kernel32.GlobalFree(h_mem)
+                h_mem = None
+                return {"ok": False, "error": _tr(self._lang, "Nelze uzamknout paměť schránky.", "Failed to lock clipboard memory.")}
+            try:
+                ctypes.memmove(ptr, payload, len(payload))
+            finally:
+                kernel32.GlobalUnlock(h_mem)
+            if not user32.SetClipboardData(CF_UNICODETEXT, h_mem):
+                kernel32.GlobalFree(h_mem)
+                h_mem = None
+                return {"ok": False, "error": _tr(self._lang, "Zápis do schránky selhal.", "Failed to set clipboard data.")}
+            h_mem = None  # ownership transferred to OS
+            return {"ok": True}
+        except Exception as e:
+            if h_mem:
+                kernel32.GlobalFree(h_mem)
+            return {"ok": False, "error": str(e)}
+        finally:
+            user32.CloseClipboard()
+
+    def get_drive_diagnostics(self) -> Dict[str, Any]:
+        lang = self._lang
+        pcie_map = get_pcie_link_map()
+        drives: List[Dict[str, Any]] = []
+        if kernel32 is not None:
+            mask = kernel32.GetLogicalDrives()
+            for i in range(26):
+                if mask & (1 << i):
+                    letter = f"{chr(65 + i)}:\\"
+                    if kernel32.GetDriveTypeW(letter) in (DRIVE_FIXED, DRIVE_REMOVABLE):
+                        drives.append(query_drive_telemetry(letter, pcie_map=pcie_map, collect_diag=True))
+        lines = [
+            f"SSD Gentle Refresh v{VERSION} — " + _tr(lang, "Diagnostika disků", "Drive Diagnostics"),
+            _tr(lang, f"Práva: {'Správce' if self._admin_mode else 'Standardní uživatel'}", f"Privileges: {'Administrator' if self._admin_mode else 'Standard user'}"),
+            "=" * 64,
+        ]
+        for d in drives:
+            if d.get("pcie_cur_gen") or d.get("pcie_max_gen"):
+                cur_g = f"Gen{d['pcie_cur_gen'] or d['pcie_max_gen']}" + (f" x{d['pcie_cur_width']}" if d.get("pcie_cur_width") else "")
+                max_g = f"Gen{d['pcie_max_gen']}" + (f" x{d['pcie_max_width']}" if d.get("pcie_max_width") else "") if d.get("pcie_max_gen") else ""
+                pcie_s = f"{cur_g} (max {max_g})" if max_g else cur_g
+            else:
+                pcie_s = "—"
+            lines.append(f"[{d['drive']}] {d['model'] or '?'} | Disk {d['phys_num']} | {d['bus_type'] or '?'} | {d['media_type'] or '?'} | {d['sector_fmt'] or '?'}")
+            lines.append(f"  PCIe: {pcie_s} | Temp: {d['temp_c']} C (src={d['temp_source'] or 'none'}, sensors={d['sensors_c']}, warn={d['warn_temp_c']}, crit={d['crit_temp_c']})")
+            if any(d.get(k) is not None for k in ("health_pct", "pct_used", "tb_read", "tb_written", "power_on_hours", "power_cycles")):
+                lines.append(
+                    f"  Health: {d['health_pct']}% | used={d['pct_used']}% | spare={d['avail_spare']}% (thr={d['avail_spare_thresh']}%) | TBR={d['tb_read']} TB | TBW={d['tb_written']} TB | cycles={d['power_cycles']} | unsafe={d['unsafe_shutdowns']} | media_err={d['media_errors']} | err_log={d['error_log_entries']} | POH={d['power_on_hours']} h | crit_warn={d['crit_warning']}"
+                )
+            for pl in d.get("diag_probes", []):
+                lines.append(f"    - {pl}")
+            lines.append("-" * 64)
+        return {"ok": True, "report": "\n".join(lines), "drives": drives}
+
+    def refresh_telemetry(self, path_or_drive: str) -> Dict[str, Any]:
+        drives = get_local_drives_info()
+        active = None
+        letter = get_local_drive_letter(path_or_drive) if path_or_drive else None
+        if letter:
+            target_root = letter + "\\"
+            for d in drives:
+                if d["drive"].upper() == target_root:
+                    active = d
+                    break
+        if active is None and drives:
+            active = drives[0]
+        return {"drives": drives, "active": active}
+
+    def browse_folder(self, current_path: str) -> Optional[str]:
+        if self._window is None:
+            return None
+        try:
+            import webview
+            dlg_type = getattr(webview, "FileDialog", None)
+            folder_const = dlg_type.FOLDER if dlg_type is not None else webview.FOLDER_DIALOG
+            init_dir = current_path if (current_path and os.path.exists(current_path)) else "C:\\"
+            res = self._window.create_file_dialog(folder_const, directory=init_dir)
+            if res and len(res) > 0:
+                return os.path.normpath(res if isinstance(res, str) else res[0])
+        except Exception:
+            pass
+        return None
+
+    def open_app_folder(self) -> Dict[str, Any]:
+        try:
+            os.startfile(self._data_dir)
+            return {"ok": True}
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
+
+    def _allow_without_point113(self):
+        token=os.urandom(16).hex()
+        with self._lock:
+            self._point_question=token
+            self._point_answer=None
+        deadline=time.monotonic()+300
+        try:
+            while not self._stop_event.wait(.2) and time.monotonic()<deadline:
+                with self._lock:
+                    if self._closing:return False
+                    if self._point_answer is not None:return self._point_answer
+            return False
+        finally:
+            with self._lock:self._point_question=None
+
+    def point_decision(self,token,proceed):
+        with self._lock:
+            if not token or token!=getattr(self,'_point_question',None) or self._point_answer is not None:return False
+            self._point_answer=proceed is True
+            return True
+
+    def protection_target(self,target):
+        try:
+            if not os.path.isdir(target):raise ValueError('Target')
+            vol=resolve_volume_info(os.path.abspath(target))
+            info=self._ez_volume_info(vol)
+            letter=get_local_drive_letter(vol.get('real_root') or target)
+            sample=x_smart(letter)
+            return dict(info,admin=self._admin_mode,health=wear113(sample),critical=x_health(sample))
+        except Exception:return dict(error='Windows / SMART')
+
+    def windows_check(self,mode='info',deep=False):
+        if mode not in ('info','check','properties','restore'):return dict(error='Mode')
+        with self._lock:
+            if self._running or self._starting or self._closing or self._probing:return dict(error='Busy')
+            if mode in ('properties','restore') and self._opt20['diagnostic']:return dict(error='Diagnostics only')
+            if not self._admin_mode:return dict(error=_tr(self._lang,'Spusť jako správce.','Run as administrator.'))
+            self._starting=True
+        try:
+            if mode in ('properties','restore'):
+                name='SystemPropertiesProtection.exe' if mode=='properties' else 'rstrui.exe'
+                root=system32_113()
+                subprocess.Popen([os.path.join(root,name)],cwd=root)
+                return dict(opened=True)
+            out={}
+            if mode=='check':
+                checks113(dict(deep=deep is True),lambda k:None,out)
+            else:
+                meta=safe113(info113)
+                if isinstance(meta,dict):out.update(meta)
+                else:out['points']=None
+            out['WinRE']=safe113(re113)
+            return out
+        except Exception as exc:return dict(error=str(exc))
+        finally:
+            with self._lock:self._starting=False
+
+    def ez_volume(self, target):
+        path = str(target or '').strip()
+        if re.fullmatch(r'[A-Za-z]:', path):
+            path += '\\'
+        if not path or not os.path.isdir(path):
+            return {'error': _tr(self._lang,'Vyber existující složku.','Select an existing folder.')}
+        volume=resolve_volume_info(os.path.abspath(path))
+        info=self._ez_volume_info(volume)
+        if not info.get('error'):
+            info['calibration']=profile12(self,volume,16)
+        return info
+
+    def _ez_volume_info(self, volume):
+        windows = resolve_volume_info(os.environ.get('SystemRoot', 'C:\\Windows'))
+        guid = str(volume.get('vol_guid') or '').upper()
+        system_guid = str(windows.get('vol_guid') or '').upper()
+        if not guid or not system_guid:
+            return {'error': _tr(self._lang,'EZ nedokáže určit svazek. Zkontroluj cíl v Pro.',
+                                 'EZ cannot identify this volume. Check the target in Pro.')}
+        return {'system': guid == system_guid, 'guid': guid, 'root': volume.get('real_root','')}
+
+    def toggle_pause(self,lba_only=False) -> Dict[str, Any]:
+        with self._lock:
+            if lba_only and self._job_kind!=("sample" if lba_only=="sample" else "lba"):return dict(ok=False)
+            if not self._running or self._job_kind == "trim":
+                return {"ok": False, "paused": False}
+            if self._pause_event.is_set():
+                self._pause_event.clear()
+                if self._pause_started_at is not None:
+                    self._paused_accum_s += max(0.0, time.perf_counter() - self._pause_started_at)
+                    self._pause_started_at = None
+                self._status = _tr(self._lang, "Pokračuji v operaci...", "Resuming operation...")
+                paused_now = False
+            else:
+                self._pause_event.set()
+                self._pause_started_at = time.perf_counter()
+                self._status = _tr(self._lang, "Pozastaveno uživatelem...", "Paused by user...")
+                paused_now = True
+        if paused_now:
+            self._emit_log(_tr(self._lang, "[PAUZA] Operace pozastavena (stiskni Pokračovat).\n", "[PAUSED] Operation paused (click Resume).\n"), "warn")
+        else:
+            self._emit_log(_tr(self._lang, "[POKRAČOVÁNÍ] Operace obnovena.\n", "[RESUMED] Operation resumed.\n"), "info")
+        return {"ok": True, "paused": paused_now}
+
+    def stop_job(self,lba_only=False) -> Dict[str, Any]:
+        with self._lock:
+            if lba_only and self._job_kind!=("sample" if lba_only=="sample" else "lba"):return dict(ok=False)
+            if not self._running:
+                return {"ok": False}
+            if self._pause_started_at is not None:
+                self._paused_accum_s += max(0.0, time.perf_counter() - self._pause_started_at)
+                self._pause_started_at = None
+            if self._job_kind == "trim":
+                self._status = _tr(self._lang, "Zastavuji TRIM (čekám na odpověď systému)...", "Stopping TRIM (waiting for OS response)...")
+            else:
+                self._status = _tr(self._lang, "Zastavuji bezpečně po dokončení aktuální operace...", "Stopping safely after current operation...")
+        self._stop_event.set()
+        self._pause_event.clear()
+        self._terminate_active_trim(force_kill=False)
+        return {"ok": True}
+
+    def run_trim(self, target_path: str) -> Dict[str, Any]:
+        if self._opt20['diagnostic']:return {'ok':False,'error':_tr(self._lang,'Jen diagnostika','Diagnostics only')}
+        with self._lock:
+            if self._opt20['diagnostic']:return {'ok':False,'error':'Diagnostics only'}
+            if self._running or self._starting or self._closing:
+                return {"ok": False, "error": _tr(self._lang, "Jiná operace už běží.", "Another operation is already running.")}
+            self._starting = True
+        try:
+            return self._run_trim_inner(target_path)
+        finally:
+            with self._lock:
+                self._starting = False
+
+    def _run_trim_inner(self, target_path: str) -> Dict[str, Any]:
+        clean_t = str(target_path or "").strip()
+        if re.match(r"^[A-Za-z]:$", clean_t):
+            clean_t += "\\"
+        vol_info = resolve_volume_info(clean_t) if clean_t else {}
+        real_r_t = str(vol_info.get("real_root") or "")
+        drive = get_local_drive_letter(real_r_t or clean_t) if clean_t else None
+        if drive and real_r_t and os.path.normpath(real_r_t).rstrip("\\").upper() != drive.upper():
+            drive = None
+        if not drive or vol_info.get("drive_type") == 4:
+            return {
+                "ok": False,
+                "error": _tr(self._lang, "TRIM (defrag /L) vyžaduje lokální oddíl s písmenem disku (např. C:\\, nikoli UNC cestu).", "TRIM (defrag /L) requires a local volume with a drive letter (e.g. C:\\, not a UNC path)."),
+            }
+        fs_t = (vol_info.get("fs_type") or "").upper()
+        if fs_t and fs_t != "NTFS":
+            return {
+                "ok": False,
+                "error": _tr(self._lang, f"TRIM (defrag /L) vyžaduje souborový systém NTFS (zjištěno {fs_t}).", f"TRIM (defrag /L) requires NTFS filesystem (detected {fs_t})."),
+            }
+        if not self._admin_mode:
+            return {
+                "ok": False,
+                "error": _tr(self._lang, "Příkaz defrag /L vyžaduje spuštění programu jako Správce.", "defrag /L requires running the program as Administrator."),
+            }
+        phys_nums = vol_info.get("phys_nums") or ([get_physical_drive_number(drive + "\\")] if drive else [])
+        phys_nums = [p for p in phys_nums if p is not None]
+        phys_num = phys_nums[0] if phys_nums else None
+        h_disk_mutex, lock_ok, _busy_p = acquire_physical_disk_mutexes(phys_nums)
+        if not lock_ok:
+            return {
+                "ok": False,
+                "error": _tr(self._lang, f"Na fyzickém disku Disk {phys_num} ({drive}\\) už běží jiná instance SSD Gentle Refresh.", f"Another SSD Gentle Refresh instance is already running on physical Disk {phys_num} ({drive}\\)."),
+            }
+        aborted_closing = False
+        trim_start_err: Optional[BaseException] = None
+        with self._lock:
+            if self._closing:
+                aborted_closing = True
+            else:
+                self._running = True
+                self._active_disk_mutex = h_disk_mutex
+                self._active_disk_phys = phys_num
+                self._job_kind = "trim"
+                self._status = _tr(self._lang, f"Spouštím TRIM na jednotce {drive}...", f"Starting TRIM on volume {drive}...")
+                self._current_file = f"defrag {drive} /L /U /V"
+                self._progress = self._empty_progress()
+                self._progress["mode"] = "indeterminate"
+                self._stop_event.clear()
+                self._pause_event.clear()
+                try:
+                    t = threading.Thread(target=self._worker_trim, args=(drive,), daemon=True)
+                    self._worker_thread = t
+                    t.start()
+                except BaseException as e_trim:
+                    trim_start_err = e_trim
+                    self._worker_thread = None
+                    self._running = False
+                    self._job_kind = ""
+                    self._current_file = ""
+                    self._active_disk_mutex = None
+                    self._active_disk_phys = None
+                    self._status = _tr(self._lang, f"Chyba spuštění TRIM: {e_trim}", f"Failed to start TRIM: {e_trim}")
+        if aborted_closing:
+            release_physical_disk_mutex(h_disk_mutex)
+            return {"ok": False, "error": _tr(self._lang, "Aplikace se právě ukončuje.", "Application is shutting down.")}
+        if trim_start_err is not None:
+            release_physical_disk_mutex(h_disk_mutex)
+            set_prevent_sleep(False)
+            if not isinstance(trim_start_err, Exception):
+                raise trim_start_err
+            return {
+                "ok": False,
+                "error": _tr(
+                    self._lang,
+                    f"Nepodařilo se spustit vlákno TRIM: {trim_start_err}",
+                    f"Failed to start TRIM thread: {trim_start_err}",
+                ),
+            }
+        return {"ok": True, "drive": drive}
+
+    def poll_state(self, last_graph_ver: int = -1) -> Dict[str, Any]:
+        with self._lock:
+            logs = self._pending_logs
+            self._pending_logs = []
+            send_graph = self._graph_ver != last_graph_ver
+            summary = {
+                "total_pts": self._stat_total_pts,
+                "in_graph": len(self._graph_points),
+                "min_avg": round(self._stat_avg_min, 0) if self._stat_avg_min is not None else None,
+                "mean_avg": round(self._stat_avg_sum / self._stat_avg_cnt, 0) if self._stat_avg_cnt > 0 else None,
+                "max_avg": round(self._stat_avg_max, 0) if self._stat_avg_max is not None else None,
+                "min_p5": round(self._stat_p5_min, 0) if self._stat_p5_min is not None else None,
+                "mean_after": round(self._stat_after_sum / self._stat_after_cnt, 0) if self._stat_after_cnt > 0 else None,
+                "after_cnt": self._stat_after_cnt,
+            }
+            payload: Dict[str, Any] = {
+                "running": self._running,
+                "paused": self._pause_event.is_set(),
+                "point_question":getattr(self,'_point_question',None),
+                "job_kind": self._job_kind,
+                "status": self._status,
+                "current_file": self._current_file,
+                "stats": dict(self._stats),
+                "logs": logs,
+                "graph_ver": self._graph_ver,
+                "threshold": self._threshold,
+                "target_label": self._target_label,
+                "summary": summary,
+                "csv_rows": self._csv_row_count,
+                "dry_queue": self._dry_queue_summary_locked(),
+                "dry_queue_ver": self._dry_queue_ver,
+                "avg_only": self._avg_only,
+                "progress": dict(self._progress),
+            }
+            if send_graph:
+                payload["points"] = [dict(p) for p in self._graph_points]
+        return payload
+
+    def get_history(self, limit: int = 400) -> Dict[str, Any]:
+        total = 0
+        if not os.path.exists(self._log_path):
+            return {"ok": True, "rows": [], "total": 0, "exists": False}
+        try:
+            lim = max(1, min(5000, int(limit)))
+        except (ValueError, TypeError):
+            lim = 400
+        tail: "deque[Dict[str, Any]]" = deque(maxlen=lim)
+        try:
+            with open(self._log_path, "r", encoding="utf-8-sig") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                        if not isinstance(rec, dict):
+                            continue
+                        total += 1
+                        tail.append(rec)
+                    except (ValueError, TypeError):
+                        continue
+            rows = list(tail)
+            rows.reverse()
+            return {"ok": True, "rows": rows, "total": total, "exists": True}
+        except OSError as e:
+            return {"ok": False, "error": str(e), "rows": [], "total": 0, "exists": True}
+
+    def delete_history(self) -> Dict[str, Any]:
+        with self._lock:
+            if self._running or self._starting:
+                return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze smazat historii.", "Cannot delete history while a job is running.")}
+            if not os.path.exists(self._log_path):
+                return {"ok": True, "message": _tr(self._lang, "Žádný .jsonl log neexistuje.", "No .jsonl log file exists.")}
+            try:
+                os.remove(self._log_path)
+            except OSError as e:
+                return {"ok": False, "error": str(e)}
+        self._emit_log(_tr(self._lang, f"[LOG] Smazán soubor historie: {self._log_path}\n", f"[LOG] Deleted history file: {self._log_path}\n"), "warn")
+        return {"ok": True, "message": _tr(self._lang, "Historie obnovy byla smazána.", "Refresh history deleted.")}
+
+    def export_csv(self) -> Dict[str, Any]:
+        with self._csv_lock:
+            has_stream = os.path.exists(self._tmp_csv_path) and self._csv_row_count > 0
+        if not has_stream:
+            return {"ok": False, "error": _tr(self._lang, "Zatím nejsou k dispozici žádná naměřená data.", "No measurement data available yet.")}
+        if self._window is None:
+            return {"ok": False, "error": _tr(self._lang, "Okno není připraveno.", "Window is not ready.")}
+        try:
+            import webview
+            dlg_type = getattr(webview, "FileDialog", None)
+            save_const = dlg_type.SAVE if dlg_type is not None else webview.SAVE_DIALOG
+            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            res = self._window.create_file_dialog(
+                save_const,
+                save_filename=f"ssd_mereni_{ts}.csv",
+                file_types=(_tr(self._lang, "CSV tabulka (*.csv)", "CSV spreadsheet (*.csv)"), _tr(self._lang, "Všechny soubory (*.*)", "All files (*.*)")),
+            )
+            if not res:
+                return {"ok": False, "cancelled": True}
+            dest = res if isinstance(res, str) else res[0]
+            if not dest.lower().endswith(".csv"):
+                dest += ".csv"
+            with self._csv_lock:
+                if self._active_csv_file is not None:
+                    try:
+                        self._active_csv_file.flush()
+                    except OSError:
+                        pass
+                shutil.copyfile(self._tmp_csv_path, dest)
+            return {"ok": True, "path": dest}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def save_png_data(self, data_url: str) -> Dict[str, Any]:
+        if not isinstance(data_url, str) or len(data_url) > 50 * 1024 * 1024 or not data_url.startswith("data:image/png;base64,"):
+            return {"ok": False, "error": _tr(self._lang, "Neplatná data obrázku.", "Invalid image data.")}
+        try:
+            png_bytes = base64.b64decode(data_url.split(",", 1)[1], validate=True)
+        except Exception:
+            return {"ok": False, "error": _tr(self._lang, "Neplatná data obrázku.", "Invalid image data.")}
+        if len(png_bytes) < 8 or png_bytes[:8] != b"\x89PNG\r\n\x1a\n":
+            return {"ok": False, "error": _tr(self._lang, "Neplatná data obrázku.", "Invalid image data.")}
+        if self._window is None:
+            return {"ok": False, "error": _tr(self._lang, "Okno není připraveno.", "Window is not ready.")}
+        try:
+            import webview
+            dlg_type = getattr(webview, "FileDialog", None)
+            save_const = dlg_type.SAVE if dlg_type is not None else webview.SAVE_DIALOG
+            ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            res = self._window.create_file_dialog(
+                save_const,
+                save_filename=f"ssd_graf_{ts}.png",
+                file_types=(_tr(self._lang, "PNG obrázek (*.png)", "PNG image (*.png)"),),
+            )
+            if not res:
+                return {"ok": False, "cancelled": True}
+            dest = res if isinstance(res, str) else res[0]
+            if not dest.lower().endswith(".png"):
+                dest += ".png"
+            with open(dest, "wb") as f:
+                f.write(png_bytes)
+            return {"ok": True, "path": dest}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    # ---------------- Worker vlákna ----------------
+
+    def _worker_trim(self, drive: str) -> None:
+        self._emit_log("\n" + "=" * 86 + "\n", "header")
+        lang = self._lang
+        final_txt = ""
+        rc: Optional[int] = None
+        proc: Optional[subprocess.Popen] = None
+        if self._stop_event.is_set() or self._closing:
+            with self._lock:
+                self._running = False
+                self._job_kind = ""
+                self._status = _tr(lang, "TRIM přerušen.", "TRIM cancelled.")
+            self._release_active_disk_mutex()
+            return
+        sys_root = os.environ.get("SystemRoot", "C:\\Windows")
+        defrag_exe = os.path.join(sys_root, "Sysnative", "defrag.exe")
+        if not os.path.exists(defrag_exe):
+            defrag_exe = os.path.join(sys_root, "System32", "defrag.exe")
+        if not os.path.exists(defrag_exe):
+            defrag_exe = shutil.which("defrag") or "defrag"
+        self._emit_log(_tr(lang, f"Spouštím TRIM: {defrag_exe} {drive} /L /U /V\n", f"Running TRIM: {defrag_exe} {drive} /L /U /V\n"), "header")
+        set_prevent_sleep(True)
+        try:
+            oem_cp_num = kernel32.GetOEMCP() if kernel32 is not None else 65001
+            oem_cp = "utf-8" if oem_cp_num == 65001 else f"cp{oem_cp_num}"
+            try:
+                codecs.lookup(oem_cp)
+            except LookupError:
+                oem_cp = "utf-8"
+            proc = subprocess.Popen(
+                [defrag_exe, drive, "/L", "/U", "/V"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL,
+                creationflags=CREATE_NO_WINDOW,
+            )
+            with self._trim_lock:
+                self._active_trim_proc = proc
+            if self._stop_event.is_set():
+                self._terminate_active_trim()
+            assert proc.stdout is not None
+            for raw_line in proc.stdout:
+                line = raw_line.decode(oem_cp, errors="replace")
+                self._emit_log(line, "info")
+            rc = proc.wait()
+            if self._stop_event.is_set():
+                self._emit_log(_tr(lang, f"[TRIM PŘERUŠEN] defrag na {drive} byl ukončen uživatelem.\n", f"[TRIM CANCELLED] defrag on {drive} was terminated by user.\n"), "warn")
+                final_txt = _tr(lang, f"TRIM na {drive} přerušen.", f"TRIM on {drive} cancelled.")
+            elif rc == 0:
+                self._emit_log(_tr(lang, f"[TRIM DOKONČEN] Jednotka {drive} byla úspěšně oříznuta.\n", f"[TRIM COMPLETE] Volume {drive} trimmed successfully.\n"), "ok")
+                final_txt = _tr(lang, f"TRIM na {drive} dokončen.", f"TRIM on {drive} complete.")
+            else:
+                self._emit_log(_tr(lang, f"[TRIM CHYBA] defrag skončil s kódem {rc}.\n", f"[TRIM ERROR] defrag exited with code {rc}.\n"), "err")
+                final_txt = _tr(lang, f"TRIM na {drive} skončil s chybou ({rc}).", f"TRIM on {drive} failed ({rc}).")
+        except Exception as e:
+            self._emit_log(_tr(lang, f"[TRIM CHYBA] {e}\n", f"[TRIM ERROR] {e}\n"), "err")
+            final_txt = _tr(lang, f"Chyba TRIM: {e}", f"TRIM error: {e}")
+        finally:
+            if proc is not None:
+                try:
+                    if proc.poll() is None:
+                        proc.terminate()
+                        proc.wait(timeout=2.0)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                try:
+                    if proc.stdout is not None:
+                        proc.stdout.close()
+                except Exception:
+                    pass
+            with self._trim_lock:
+                self._active_trim_proc = None
+            set_prevent_sleep(False)
+            self._release_active_disk_mutex()
+            with self._lock:
+                self._running = False
+                self._job_kind = ""
+                self._status = final_txt
+                self._current_file = ""
+                if (not self._stop_event.is_set()) and (('rc' in locals()) and rc == 0):
+                    self._progress["mode"] = "done"
+                    self._progress["pct"] = 100.0
+                    self._progress["cur_phase"] = _tr(lang, "Dokončeno", "Done")
+                else:
+                    self._progress["mode"] = "done"
+                    self._progress["pct"] = 0.0
+                    self._progress["cur_phase"] = _tr(lang, "Přerušeno", "Stopped")
+                self._progress["cur_file_pct"] = None
+                self._progress["eta_s"] = None
+
+
+
 # ======================================================================================
 # Moderní Windows 11 Fluent WebView2 rozhraní (Dark / Light režim, 100 % offline)
 # ======================================================================================
+
 
 HTML_UI = r"""<!DOCTYPE html>
 <html lang="cs" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v11.3.2</title>
+<title>SSD Gentle Refresh v12.0</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -11162,6 +11722,7 @@ HTML_UI = r"""<!DOCTYPE html>
     --green: #059669;
     --green-soft: rgba(5, 150, 105, 0.11);
     --amber: #d97706;
+    --scope-warning: #894600;
     --amber-soft: rgba(217, 119, 6, 0.12);
     --red: #dc2626;
     --red-strong: #dc2626;
@@ -11718,6 +12279,16 @@ HTML_UI = r"""<!DOCTYPE html>
     body.ui-ez .workspace > aside {grid-template-columns:1fr;gap:8px}
   }
   @media(max-width:600px){body.ui-ez .sidebar-scroll{grid-template-columns:1fr}}
+#cal12{font-size:11px;color:var(--text-dim);margin:3px 0}
+#cal12:empty{display:none}
+.effect12{margin:10px 0;padding:13px;border:1px solid #6f92ac55;border-radius:10px;background:#4898ca09}
+.score12,#paired12{display:grid;grid-template-columns:repeat(auto-fit,minmax(106px,1fr));gap:7px;margin:10px 0}
+.score12>div{padding:9px;background:#6896bb17;border-radius:7px;font-size:12px}
+.score12 b{display:block;font-size:16px;margin-top:6px;font-variant-numeric:tabular-nums}
+.strip12{display:flex;height:7px;overflow:hidden;border-radius:8px;margin:9px 0}
+#paired12{grid-template-columns:repeat(auto-fit,minmax(185px,1fr))}
+#paired12 canvas{width:100%;display:block;cursor:crosshair;margin-top:6px}
+.effect12 details{overflow:auto;max-height:250px}
 </style>
 </head>
 <body>
@@ -11732,7 +12303,7 @@ HTML_UI = r"""<!DOCTYPE html>
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v11.3.2</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v12.0</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno GPT-6.3 Astra</div>
       </div>
     </div>
@@ -12616,8 +13187,8 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Scan všech souborů · jen čtení</h3><p>V Pro pod režimem běhu zvol samostatné tlačítko. Čte dostupné soubory bez běžných filtrů. Pevné odkazy měří jednou. Přeskočené položky najdeš v Export CSV. Stav dokončení neznamená úplné pokrytí. Nepřepisuje frontu. Pro obnovu spusť běžný Scan.</p><h3>Scan a rozsah měření</h3><p>Scan měří soubory po filtrech. Poměr porovnává změřené bajty s obsazeným místem při startu. Nejde o procento dokončení. V SSD Lab → Latence a LBA vyber Celý oddíl pro čtení všech logických bloků zvolené jednotky včetně volného místa. Celý disk zahrne i jiné oddíly. Oba testy vyžadují správce a nevytvářejí frontu obnovy.</p><h3>Pro v11.3.2</h3><p>V Aktualizacích můžeš vytvořit stálou kopii a zástupce. Před instalací zavři ostatní instance a spusť bez oprávnění správce. Záloha se ukládá do sgr20.update-… vedle EXE. Vlevo vyber metodu V1–V4. Pro V4 ji zvol už před Scanem. Rozbalovací skupiny si pamatují stav, zámky označují pevné volby. Tlačítko Aktualizace vedle Výchozí otevře SSD Lab a ověří dostupnost nové verze na GitHubu. Stažení potvrzuješ zvlášť.</p>
-<h3>Novinky v9.6–v11.3.2 WebView</h3>
+        <h3>Scan všech souborů · jen čtení</h3><p>V Pro pod režimem běhu zvol samostatné tlačítko. Čte dostupné soubory bez běžných filtrů. Pevné odkazy měří jednou. Přeskočené položky najdeš v Export CSV. Stav dokončení neznamená úplné pokrytí. Nepřepisuje frontu. Pro obnovu spusť běžný Scan.</p><h3>Scan a rozsah měření</h3><p>Scan měří soubory po filtrech. Poměr porovnává změřené bajty s obsazeným místem při startu. Nejde o procento dokončení. V SSD Lab → Latence a LBA vyber Celý oddíl pro čtení všech logických bloků zvolené jednotky včetně volného místa. Celý disk zahrne i jiné oddíly. Oba testy vyžadují správce a nevytvářejí frontu obnovy.</p><h3>Pro v12.0</h3><p>V Aktualizacích můžeš vytvořit stálou kopii a zástupce. Před instalací zavři ostatní instance a spusť bez oprávnění správce. Záloha se ukládá do sgr20.update-… vedle EXE. Vlevo vyber metodu V1–V4. Pro V4 ji zvol už před Scanem. Rozbalovací skupiny si pamatují stav, zámky označují pevné volby. Tlačítko Aktualizace vedle Výchozí otevře SSD Lab a ověří dostupnost nové verze na GitHubu. Stažení potvrzuješ zvlášť.</p>
+<h3>Novinky v9.6–v12.0 WebView</h3>
         <ul>
           <li><strong>10.3</strong> EZ používá aktuální generaci a šířku PCIe i pro systémový svazek s V4. Scan i Quick Scan rozpoznají disk podle složky. Gen1–5 ×4 mají základ 400, 800, 1500, 2500 a 3500 MB/s. Užší linky mohou práh snížit. SATA, ATA a USB mají 250 MB/s. Bez generace se použije 1500 MB/s, bez šířky základ generace. Náhradní práh ověř v Pro.</li>
           <li><strong>10.2</strong> SSD Lab → Latence a LBA. Test celého zařízení je pouze pro čtení.</li>
@@ -12648,7 +13219,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v11.3.2</h3>
+        <h3>Co na živém C:\\ nepřesune ani v12.0</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -13001,8 +13572,8 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Scan all files · read only</h3><p>Use the separate button under Run mode in Pro. It reads accessible files without regular filters. Hard links are counted once. Export CSV lists skipped entries. Finishing does not guarantee full coverage. The queue stays unchanged. Run a regular Scan before Refresh.</p><h3>Scan scope</h3><p>Scan measures eligible files. The ratio compares measured bytes with space used at startup, not job progress. SSD Lab → Latency and LBA → Whole partition reads all logical blocks in the selected partition including free space. Whole disk also includes other partitions. Both require administrator rights and leave the refresh queue untouched.</p><h3>Pro v11.3.2</h3><p>Updates can create a stable copy and shortcuts. Close other instances and run without elevation before installing. Backups are stored under sgr20.update-… next to the EXE. Select V1–V4 on the left. Choose V4 before scanning. Sections remember their state and locks mark fixed settings. Updates next to Defaults opens SSD Lab and checks GitHub. Downloading requires a separate click.</p>
-<h3>New in v9.6–v11.3.2 WebView</h3>
+        <h3>Scan all files · read only</h3><p>Use the separate button under Run mode in Pro. It reads accessible files without regular filters. Hard links are counted once. Export CSV lists skipped entries. Finishing does not guarantee full coverage. The queue stays unchanged. Run a regular Scan before Refresh.</p><h3>Scan scope</h3><p>Scan measures eligible files. The ratio compares measured bytes with space used at startup, not job progress. SSD Lab → Latency and LBA → Whole partition reads all logical blocks in the selected partition including free space. Whole disk also includes other partitions. Both require administrator rights and leave the refresh queue untouched.</p><h3>Pro v12.0</h3><p>Updates can create a stable copy and shortcuts. Close other instances and run without elevation before installing. Backups are stored under sgr20.update-… next to the EXE. Select V1–V4 on the left. Choose V4 before scanning. Sections remember their state and locks mark fixed settings. Updates next to Defaults opens SSD Lab and checks GitHub. Downloading requires a separate click.</p>
+<h3>New in v9.6–v12.0 WebView</h3>
         <ul>
           <li><strong>10.3</strong> EZ uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1–5 ×4 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.</li>
           <li><strong>10.2</strong> SSD Lab → Latency and LBA. Whole-device testing is read only.</li>
@@ -13033,7 +13604,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v11.3.2 cannot move on live C:\\</h3>
+        <h3>What even v12.0 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -13201,7 +13772,12 @@ function updateEzSummary() {
   ].filter(Boolean).join(' · ');
 }
 // EZ uses the resolved volume even when the target is a folder.
+async function updateEzDrives12(){
+ const target=$('targetInput').value.trim();
+ try{const info=await api12().ez_volume(target);if($('targetInput').value.trim()===target){state.ezVolume={...info,target};updateEzSummary()}}catch{}
+}
 function ezProfile(volume){
+ if(xo.calibrate12&&volume?.calibration?.avg)return {threshold:volume.calibration.avg,label:lx('Kalibrace','Calibrated')+' · P5 '+volume.calibration.p5};
  const drive=(state.lastDrives||[]).find(d=>volume?.root&&normDriveVal(d.drive)===normDriveVal(volume.root));
  const bus=drive?.bus_type;
  if(['SATA','ATA','USB'].includes(bus))return {threshold:250,label:bus};
@@ -14238,6 +14814,7 @@ function collectConfig(forSave = false) {
       ez_defaults: true,
       ez_guid:volume?.guid,
       threshold:ezProfile(volume).threshold,
+      calibrated12:!!(xo.calibrate12&&volume?.calibration?.avg),
       smart_guard:isOs || qMethod==='safe' || !!xo.selective,
       method: isOs || qMethod==="safe" ? "safe" : (qMethod || "replace"),
       min_size_mb: isOs ? "4" : "8",
@@ -14332,6 +14909,7 @@ async function onStartClick() {
       const selBytes = q.selected_bytes !== undefined ? q.selected_bytes : q.total_bytes;
       const gib = (selBytes / (1024 ** 3)).toFixed(2);
       const warns = [];
+      if(q.retry12)warns.push(lx('Bez potvrzeného zrychlení při poslední kontrole. Zvaž vyřazení souborů','No confirmed improvement in last check. Consider deselecting files')+' · '+q.retry12);
 
       if (q.reloaded) warns.push(lx("Fronta byla načtena z disku. Ověř uložený výběr. Pokud se poslední uložení nezdařilo, zruš obnovu a zopakuj Scan.", "Queue loaded from disk. Check the saved selection. If the last save failed, cancel and repeat Scan."));
       if (q.stopped) warns.push(t("qWarnStopped"));
@@ -14886,7 +15464,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "11.3.2 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "12.0 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -15272,7 +15850,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "11.3.2 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "12.0 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   restore11(info.layout11);
@@ -15312,6 +15890,7 @@ async function initApp() {
   highlightActiveDrive();autoProfile(true);
   for(const id of ['thresholdInput','minSizeInput'])$(id).addEventListener('input',()=>{manualProfile=true;showProfile()});
   $('targetInput').addEventListener('change',()=>{manualProfile=false;autoProfile(true)});
+  $('blockMbInput').addEventListener('change',calibratedHint12);
   pollLoop();
   state.telemetryTimer = setInterval(refreshDrives, 6000);
 }
@@ -15553,14 +16132,128 @@ async function labEstimate(c){
  const r=await window.pywebview.api.lab_estimate();
  return s+'\n'+lx('Odhad zápisu','Estimated writes')+' ≈ '+(r.bytes/1073741824).toFixed(3)+' GiB · '+lx('čas','time')+' ≈ '+(r.seconds?Math.ceil(r.seconds/60)+' min':'—')
 }
-let mapKind='speed',mapSize=512,mapZoom=1;
+let mapKind='share12',mapSize=512,mapZoom=1;
+let calSeq12=0, verifiedRun12='';
+function openMaps12(id,checked){
+ xr=id; mapKind='share12';xc=-1;xq='';verifiedRun12=checked?id:'';
+ if(state.uiMode==='ez')setUiMode('advanced');
+ switchTab('heatmap');
+}
+$('blockMbInput').addEventListener('change',calibratedHint12);
+function shareColor12(v){
+ return ['#36c995','#81c868','#e2c34b','#ed8e44','#e45058','#a672e2'][[1,5,15,40,75].filter(x=>v>=x).length]
+}
+function diffColor12(v){return v>0?'#35bf97':v<0?'#f06770':'#8c99aa'}
+function calibratedHint12(){
+ const box=$('cal12'),api=window.pywebview?.api,seq=++calSeq12;
+ if(!box)return;
+ box.replaceChildren();
+ if(!xo.calibrate12||!api?.calibration||state.running||full4Active())return;
+ const target=$('targetInput').value.trim(),block=+$('blockMbInput').value;
+ api.calibration(target,block).then(p=>{
+   if(seq!==calSeq12||target!==$('targetInput').value.trim()||block!==+$('blockMbInput').value)return;
+   if(!p?.avg){
+     box.textContent=lx('Kalibrace · čeká na stabilní Scan','Calibration · awaiting stable Scan');
+     return
+   }
+   const btn=document.createElement('button');btn.className='btn btn-sm';
+   btn.textContent=lx('Použít','Apply')+' '+p.avg+' MB/s';
+   btn.title='P90 '+p.reference+' · '+lx('Medián','Median')+' '+p.median+' MB/s · n='+p.count;
+   btn.onclick=()=>{
+     if(state.running||target!==$('targetInput').value.trim()||block!==+$('blockMbInput').value||full4Active())return;
+     manualProfile=true;$('thresholdInput').value=String(p.avg);updateP5();scheduleSaveConfig();showProfile()
+   };
+   box.append(btn,document.createTextNode('  P5 '+p.p5+' · '+p.count+' '+lx('vzorků','samples')))
+ }).catch(()=>{})
+}
+function panel12(e){
+ if(!e)return '';
+ const counts=[['recovered','Splněno','Recovered','#36c995'],['improved','Zrychleno','Improved','#dfbc4c'],
+ ['slow','Stále pomalé','Still slow','#f06770'],['regressed','Zhoršení','Regressed','#b698e7'],['unknown','Neověřeno','Unknown','#8998ac']];
+ const rows=e.details||[];
+ const yes=e.verified>0;
+ return '<section class="effect12"><div class="xline"><strong>'+lx('Účinnost obnovy','Refresh effectiveness')+'</strong> '+
+ (e.eligible?xbtn(lx('Přeměřit obnovené','Verify refreshed files')+' · '+gib12(e.bytes)+' GiB','startVerification12(this.dataset.run)','btn btn-primary btn-sm',state.running).replace('<button ','<button data-run="'+xe(e.id)+'" '):'')+'</div>'+
+ '<div class="score12">'+[[lx('Obnoveno','Refreshed'),e.total],['SHA-256',e.sha+' / '+e.total],[lx('Alokace','Allocation'),e.mapped?e.allocation+' / '+e.mapped:'—'],
+ [lx('Ihned po','Immediate'),e.gain==null?'—':(e.gain>0?'+':'')+e.gain+' %'],[lx('Přeměřeno','Rechecked'),e.verified+' / '+e.total],
+ [lx('Kontroly ≥30 dní','Checks ≥30 days'),e.longterm||'—']].map(([name,value])=>'<div>'+name+'<b>'+value+'</b></div>').join('')+'</div>'+
+ (yes?'<div class="strip12">'+counts.map(([k,a,b,col])=>'<i style="background:'+col+';flex:'+e[k]+'"></i>').join('')+'</div>':'<p>'+lx('Trvalé zrychlení zatím nebylo potvrzeno.','Lasting improvement has not yet been confirmed.')+'</p>')+
+ '<div class="xline">'+counts.map(([k,a,b,c])=>'<span><i style="color:'+c+'">●</i> '+lx(a,b)+' '+e[k]+'</span>').join(' · ')+'</div>'+
+ (e.failed?'<p style="color:#ed955d">'+lx('Neúspěšné kontroly, zkontroluj log','Failed checks, inspect log')+' · '+e.failed+'</p>':'')+
+ (e.changed_id?'<p>'+lx('Nové ID po výměně','New ID after replacement')+' · '+e.changed_id+'</p>':'')+
+ (rows.length?'<details><summary>'+lx('Výsledky souborů · prvních 200','File results · first 200')+'</summary>'+xtable([lx('Soubor','File'),lx('Před','Before'),lx('Po','After'),lx('Kontrola','Recheck'),lx('Stav','Status')],rows.map(r=>[xe(r[0]),...r.slice(1,4).map(n=>n==null?'—':xn(n)),lx(...counts.find(x=>x[0]===r[4]).slice(1,3))]))+'</details>':'')+'</section>'
+}
+async function startVerification12(id){
+ if(state.running||!id)return;
+ if(!confirm(lx('Přečíst a znovu ověřit SHA-256 obnovených souborů? Tato kontrola nezapisuje do hry.','Read refreshed files and verify SHA-256 again? This check will not write to the game.')))return;
+ try{
+  const r=await api12().verify_refresh(id);
+  if(!r.ok)return showToast(r.error||'Busy','err');
+  if($('review6').open)$('review6').close();
+  showToast(lx('Kontrolní čtení spuštěno','Verification started'),'ok')
+ }catch(e){showToast(String(e),'err')}
+}
+function mapCanvas12(canvas,cells,delta,selected){
+ const cols=Math.sqrt(cells.length*2), rows=cols/2, step=Math.max(6,Math.floor(896/cols));
+ canvas.width=cols*step;canvas.height=rows*step;
+ const g=canvas.getContext('2d');
+ cells.forEach((v,i)=>{
+   const x=i%cols*step,y=Math.floor(i/cols)*step;
+   g.fillStyle=v?(delta?diffColor12(v[0]):shareColor12(v[0])):'#52617645';g.fillRect(x,y,step-1,step-1);
+   if(i===selected){g.strokeStyle='white';g.strokeRect(x,y,step-1,step-1)}
+ })
+}
+function drawPanels12(v){
+ const canvases=document.querySelectorAll('#paired12 canvas');
+ canvases.forEach((c,j)=>{
+   const a=v.panels[j],cols=Math.sqrt(a.length*2);
+   mapCanvas12(c,a,j===2,xc);
+   const pick=e=>Math.floor(e.offsetY/c.clientHeight*cols/2)*cols+Math.floor(e.offsetX/c.clientWidth*cols);
+   c.onmousemove=e=>{
+     const i=pick(e);
+     c.title='#'+i+' · '+v.panels.map((p,k)=>p[i]?p[i][0]+(k===2?' pp':' %'):'—').join(' / ')
+   };
+   c.onclick=e=>{const i=pick(e);if(a[i]){mapKind=['share12','after12','delta12'][j];xfilter(i)}}
+ })
+}
+function exportPanels12(){
+ const list=[...document.querySelectorAll('#paired12 canvas')];
+ if(!list.length)return;
+ const out=document.createElement('canvas'),g=out.getContext('2d');
+ out.width=1980;out.height=460;g.fillStyle='#101926';g.fillRect(0,0,out.width,out.height);
+ g.fillStyle='#ecf4ff';g.font='bold 22px Segoe UI';g.fillText('SSD Gentle Refresh 12.0   /   '+lx('Pomalá data podle původního umístění','Slow data by original position'),24,34);
+ list.forEach((c,i)=>{g.fillText(c.previousElementSibling.textContent,24+655*i,76);g.drawImage(c,24+655*i,90,630,315)});
+ g.font='18px Segoe UI';g.fillText(lx('Změna v procentních bodech · zelená zlepšení · červená zhoršení · tmavá bez měření','Percentage points · green improved · red regressed · dark unmeasured'),24,440);
+ api12().save_png_data(out.toDataURL('image/png')).then(r=>hmNote(r.error||r.path||'PNG'))
+}
+async function historical12(other){
+ const rid=xr;
+ if(!other){$('history12').replaceChildren();return}
+ const v=await api12().comparison12(rid,other,mapSize);
+ if(xr!==rid||!$('history12')||$('other12').value!==other)return;
+ $('history12').innerHTML=v.error?xe(v.error):'<p>'+lx('Shodné soubory','Comparable files')+' · '+v.matched+'</p>'+xtable([lx('Soubor','File'),lx('Dříve','Earlier'),lx('Vybráno','Selected'),'Δ %'],v.changes.map(r=>r.map(xe)))
+}
+function comparisonHtml12(v,d){
+ const e=d?.effect;
+ const history=v.runs.filter(r=>r.id!==xr&&r.disk===v.run.disk&&r.mode==='DRY-RUN'&&r.ts<v.run.ts);
+ let html=e?panel12({...e,id:xr}):'';
+ if(e?.verified)html+='<p>'+xbtn(lx('Ihned po obnově','Immediately after'),"openMaps12(xr,false)",'btn btn-sm',verifiedRun12!==xr)+' '+xbtn(lx('Po kontrolním čtení','After recheck'),"openMaps12(xr,true)",'btn btn-sm',verifiedRun12===xr)+'</p>';
+ if(d?.panels?.[2].some(Boolean)){
+   html+='<div class="xline"><b>'+lx('Pomalá data · původní poloha souborů','Slow data · original file positions')+'</b>'+xbtn('PNG','exportPanels12()')+'</div><div id="paired12">'+[lx('Před','Before')+' %',(verifiedRun12===xr?lx('Kontrola','Recheck'):lx('Po','After'))+' %',lx('Změna','Change')+' · pp'].map(label=>'<div><b>'+label+'</b><canvas></canvas></div>').join('')+'</div><p>'+lx('Pouze spárovaná data. Zelená značí pokles podílu pomalých dat, červená nárůst.','Matched data only. Green means a lower share of slow bytes, red means a higher share.')+'</p>'
+ }
+ if(!e&&v.run.mode==='DRY-RUN'&&history.length)html+='<select class="input" id="other12" onchange="historical12(this.value)"><option value="">'+lx('Porovnat s dřívějším Scanem…','Compare with an earlier Scan…')+'</option>'+history.map(r=>'<option value="'+xe(r.id)+'">'+xd(r.ts)+' · '+xe(r.target)+'</option>').join('')+'</select><div id="history12"></div>';
+ return html
+}
+
+
 function mapHtml(cells) {
- const modes={speed:['Minimum','Minimum','MB/s'],latency:['Latence','Latency','ms'],
+ const modes={share12:['Pomalá data','Slow bytes','%'],after12:['Po obnově','After refresh','%'],delta12:['Změna','Change','pp'],avg12:['Průměr','Average','MB/s'],p512:['P5 souborů','File P5','MB/s'],speed:['Minimum','Minimum','MB/s'],latency:['Latence','Latency','ms'],
  age:['Stáří souboru','File age',lx('dní','days')],slow:['Pomalé bloky','Slow blocks','%'],
  refresh:['Obnovené','Refreshed',''],errors:['Chyby čtení','Read errors',''],gain:['Změna AVG','AVG change','%']};
  const menu=Object.entries(modes).map(([k,v])=>'<option value="'+k+'" '+(mapKind===k?'selected':'')+'>'+lx(v[0],v[1])+'</option>').join('');
  const sizes=[512,2048,8192].map(n=>'<option '+(mapSize===n?'selected':'')+'>'+n+'</option>').join('');
- const legend={speed:'<60% · <100% · ≥100%',latency:'≥20 · ≥5 · <5 ms',age:'≥365 · ≥90 · <90 d',slow:'≥50 · ≥10 · <10 %',gain:'<−5 · ±5 · >5 %',errors:lx('Chyba','Error'),refresh:lx('Obnoveno','Refreshed')};
+ const band=[0,1,5,15,40,75].map(k=>'<span style="color:'+shareColor12(k)+'">■ '+k+'%</span>').join(' ');
+ const legend={share12:band,after12:band,delta12:lx('zelená zlepšení · červená zhoršení','green improved · red regressed'),avg12:'MB/s',p512:lx('Nejnižší P5 souboru','Lowest file P5'),speed:'<60% · <100% · ≥100%',latency:'≥20 · ≥5 · <5 ms',age:'≥365 · ≥90 · <90 d',slow:'≥50 · ≥10 · <10 %',gain:'<−5 · ±5 · >5 %',errors:lx('Chyba','Error'),refresh:lx('Obnoveno','Refreshed')};
  const cols=Math.sqrt(mapSize*2);
  const buttons=cells.map((c,i)=>{
    let color='#8193a338';
@@ -15569,9 +16262,11 @@ function mapHtml(cells) {
      const rating={speed:value<limit*.6?0:value<limit?1:2,latency:value>=20?0:value>=5?1:2,
        age:value>=365?0:value>=90?1:2,slow:value>=50?0:value>=10?1:2,
        gain:value< -5?0:value<=5?1:2,errors:0,refresh:2};
-     color=['#ef675c','#e6ac46','#22ae93'][rating[mapKind]];
+     color=mapKind==='delta12'?diffColor12(value):['share12','after12'].includes(mapKind)?shareColor12(value):
+       mapKind==='avg12'?'hsl(199 72% '+(24+Math.min(49,Math.log2(1+value)*3.3))+'%)':
+       mapKind==='p512'?(value<limit*.6?'#ed775c':'#20b99a'):['#ef675c','#e6ac46','#22ae93'][rating[mapKind]];
    }
-   return '<button title="#'+i+' · '+(c?c[0]+' '+modes[mapKind][2]:'—')+'" style="background:'+color+';height:'+Math.max(6,Math.round(430/cols*mapZoom))+'px;'+(i===xc?'outline:2px solid currentColor':'')+'" '+(c?'onclick="xfilter('+i+')"':'disabled')+'></button>';
+   return '<button title="#'+i+' · '+(c?c[0]+' '+modes[mapKind][2]+(c[2]?' · '+(c[2]/1048576).toFixed(2)+' MiB':''):'—')+'" style="background:'+color+';height:'+Math.max(6,Math.round(430/cols*mapZoom))+'px;'+(i===xc?'outline:2px solid currentColor':'')+'" '+(c?'onclick="xfilter('+i+')"':'disabled')+'></button>';
  }).join('');
  return '<div class="xline"><select class="input" style="width:auto" onchange="mapKind=this.value;xfilter(-1)">'+menu+'</select><select class="input" style="width:auto" onchange="mapSize=Number(this.value);xfilter(-1)">'+sizes+'</select>'+xbtn('−','zoomMap(-1)')+Math.round(mapZoom*100)+'%'+xbtn('+','zoomMap(1)')+' · '+legend[mapKind]+' · '+lx('šedá bez dat','grey unknown')+'</div><div id="mapViewport" style="overflow:auto;max-height:42vh"><div id="xgrid" style="width:'+mapZoom*100+'%;grid-template-columns:repeat('+cols+',minmax(0,1fr));gap:2px">'+buttons+'</div></div>';
 }
@@ -15607,11 +16302,25 @@ async function showReview(){
  const r=await window.pywebview.api.review_result();
  if(!r.mode||state.lastReview===r.id)return;
  state.lastReview=r.id;
+ if(r.mode==='CHECK12'){openMaps12(r.origin,true);return}
+ if(r.mode==='DRY-RUN'){calibratedHint12();if(state.uiMode==='ez')updateEzDrives12()}
+
  if(r.mode==='DRY-RUN'&&full4Active()&&r.queue?.full4&&!r.queue.stopped)return review4(r.queue,null,null,r.warning?lx('Varování SMART. Prověř disk.','SMART warning. Check the drive.'):'');
  const box=$('review6');
  let html='';
  if(r.mode==='APPLY'){
    html='<p>'+xe(r.data.status)+'</p>'+outcomeHtml(r.data);
+   if(api12().comparison12){
+     const result=await api12().comparison12(r.id,'',512);
+     if(result.effect){
+       xr=r.id;mapKind='share12';xc=-1;
+       html+=panel12({...result.effect,id:r.id})+xbtn(lx('Porovnat mapy','Compare maps'),"$('review6').close();openMaps12(xr,false)");
+     }
+   }
+   if(r.data.adaptive12)html+='<p>'+lx('Medián zisku','Median gain')+' '+r.data.adaptive12.gain+' % · '+(r.data.adaptive12.action==='pause'?lx('Před dalším zápisem přeměřit','Recheck before further writes'):lx('Přínos nad limitem','Gain above limit'))+'</p>';
+   if(r.data.launcher_warning12)html+='<p>'+xe(r.data.launcher_warning12)+'</p>';
+   if(r.data.launcher12)html+='<p>'+lx('Ochrana her · kontrolované manifesty','Game guard · checked markers')+' '+r.data.launcher12.markers+' · SHA-256 '+(r.data.game_verified12||0)+'</p>';
+
    if(r.data.windows113){
     const pre=r.data.windows113.before||{},post=r.data.windows113.after||{};
     html+=xtable(['Windows',lx('Před','Before'),lx('Po','After')],[...new Set([...Object.keys(pre),...Object.keys(post)])].map(k=>[xe(k),xe(pre[k]),xe(post[k])]));
@@ -15693,7 +16402,7 @@ function firstSetup111(){
 }
 function renderUpdates(b){
  const info=state.lastInitInfo,stable=!!(info?.stable&&info?.can_install);
- b.innerHTML='<h3>GitHub Releases · v'+xe(info?.version||'11.3.2')+'</h3><p>'+
+ b.innerHTML='<h3>GitHub Releases · v'+xe(info?.version||'12.0')+'</h3><p>'+
  lx('Bez účtu. Kontrola načte údaje z GitHubu. Stažení i instalace ověří SHA-256. Instalace vyžaduje internet i při ukončení.','No account needed. Checks read GitHub metadata. Download and installation verify SHA-256. Installation requires internet even on exit.')+'</p>'+
  updateOption('checkStartup',lx('Kontrolovat při spuštění','Check at startup'),xo.check_updates)+
  updateOption('autoDownload111',lx('Automaticky stáhnout po kontrole při spuštění','Automatically download after the startup check'),xo.auto_download)+
@@ -15782,6 +16491,8 @@ async function checkRelease(tag='',digest=''){
 }
 
 function xfields(){return [
+ ['calibrate12',lx('Kalibrace SSD','SSD calibration'),lx('Po dokončeném Scanu s historií použije EZ polovinu stabilního mediánu. Pro nabídne doporučení. Stejný svazek a blok, alespoň 7 větších souborů.','After a complete Scan with history, EZ uses half the stable median. Pro suggests it. Same volume and block, at least 7 large files.')],
+ ['pause12',lx('Pauza při malém zrychlení','Pause on low gain'),lx('Jednou mezi soubory při mediánu zisku pod 10 % od třetí ověřené obnovy.','Pause once between files below 10% median gain after at least three verified results.')],
  ['auto_profile',lx('Profil podle generace','Profile by generation'),lx('Po výběru disku v Pro nastaví práh a minimum. Metoda a ochrany zůstávají.','Selecting a drive in Pro sets threshold and minimum size. Preserves method and safeguards.')],
  ['auto_block',lx('Adaptivní velikost bloku','Adaptive block size'),lx('Tlačítko Auto u prahu nastaví i blok 1–16 MiB podle rychlosti. Po změně bloku zopakuj Scan.','Auto next to the threshold also selects a 1–16 MiB block based on speed. Rescan after changing it.')],
  ['repeat_blocks',lx('Opakovat pomalé bloky','Retest slow blocks'),lx('Pod ručním prahem MB/s čte celý blok ještě dvakrát a použije medián. Selektivní režim má vlastní kontrolu.','Below the manual MB/s threshold a full block is read twice more and the median is used. Selective mode uses its own checks.')],
@@ -15809,7 +16520,7 @@ async function xsave(){
  for(const k in opt){let el=$('xx'+k);if(el)opt[k]=el.type==='checkbox'?el.checked:el.value}
  opt.safe=false;
  try{const res=await window.pywebview.api.lab_save(opt,collectConfig());if(!res.ok)return xnote(res.error);
- const enabled=!xo.auto_profile&&res.options.auto_profile;xo=res.options;labLabel();highlightActiveDrive();if(enabled)autoProfile(true);await xrender(xt);xnote(lx('Uloženo','Saved'))}catch(e){xnote(e)}
+ const enabled=!xo.auto_profile&&res.options.auto_profile;xo=res.options;calibratedHint12();updateEzDrives12();labLabel();highlightActiveDrive();if(enabled)autoProfile(true);await xrender(xt);xnote(lx('Uloženo','Saved'))}catch(e){xnote(e)}
 }
 function xtable(h,rows){return '<table><thead><tr>'+h.map(v=>'<th>'+xe(v)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
 function labOpen(){xr='';xc=-1;xq='';$('lab20').showModal();xrender(0)}
@@ -15833,17 +16544,21 @@ async function loadHeatmapTab(){
  const gen=++hmGen;hmNote('');
  if(!b.innerHTML.trim())b.innerHTML='<div class="hm-empty">…</div>';
  try{
- const v=await window.pywebview.api.lab_view(xr,xq,xc,mapSize,mapKind);if(gen!==hmGen)return;
+ const v=await window.pywebview.api.lab_view(xr,xq,xc,mapSize,mapKind,!!xr&&xr===verifiedRun12);if(gen!==hmGen)return;
  if(!v.run){b.innerHTML='<div class="hm-empty">'+lx('Nejprve spusť Scan se zapnutou historií (SSD Lab → Nastavení → Historie a mapa).','Run Scan with history enabled first (SSD Lab → Settings → History and map).')+'</div>';return}
  xr=v.run.id;const d=v.run.data;
  let s=xrunToolbar(v,d,'loadHeatmapTab()','hmNote');
 
 
+ const more=api12().comparison12?await api12().comparison12(xr,'',mapSize,xr===verifiedRun12):null;
+ if(gen!==hmGen)return;
+ s+=comparisonHtml12(v,more);
+ if(!v.cells.some(Boolean))s+='<p>'+lx('Bez srovnatelných oblastí. Pro historické záznamy zvol Minimum.','No comparable regions. Select Minimum for legacy records.')+'</p>';
  s+=mapHtml(v.cells);
  s+='<div class="xline"><input class="input" id="xquery" value="'+xe(xq)+'" placeholder="'+xe(lx('Filtrovat soubory podle cesty...','Filter files by path...'))+'" onkeydown="if(event.key===&quot;Enter&quot;)xfilter(xc)">'+xbtn(lx('Filtrovat','Filter')+(xc>=0?' #'+xc:''),'xfilter(xc)')+xbtn(lx('Všechny oblasti','All regions'),'xfilter(-1)')+'<span style="font-size:11.5px;color:var(--text-dim);">· max. 300</span></div><div id="xtrend"></div>';
- s+=xtable([lx('Soubor → vývoj','File → trend'),'AVG','P5','Min',lx('Práh','Limit'),lx('Pomalé','Slow'),'Score',lx('Po','After'),'Δ %'],v.items.map(f=>[xbtn(f.path,'xtrend('+f.id+')','xlink')+'<br><span style="color:var(--text-dim);font-size:11px;">'+xe(f.status)+'</span>',xn(f.avg),xn(f.p5),xn(f.worst),xn(f.lim),(f.slow??'—')+'/'+(f.count??'—'),xn(f.score),xn(f.after),f.avg&&f.after?xn((f.after/f.avg-1)*100)+(f.after<=f.avg?' ⚠':''):'—']));
+ s+=xtable([lx('Soubor → vývoj','File → trend'),'AVG','P5','Min',lx('Práh','Limit'),lx('Pomalé','Slow'),'Score',lx('Po','After'),'Δ %'],v.items.map(f=>[xbtn(f.path,'xtrend('+f.id+')','xlink')+'<br><span style="color:var(--text-dim);font-size:11px;">'+xe(f.status)+(f.retry12?' ⚠':'')+'</span>',xn(f.avg),xn(f.p5),xn(f.worst),xn(f.lim),(f.slow??'—')+'/'+(f.count??'—'),xn(f.score),xn(f.after),f.avg&&f.after?xn((f.after/f.avg-1)*100)+(f.after<=f.avg?' ⚠':''):'—']));
  b.innerHTML=s;
- bindMap();
+ bindMap();if(more?.panels)drawPanels12(more);
  }catch(e){if(gen===hmGen)hmNote(e)}
 }
 
@@ -15915,6 +16630,7 @@ function showProfile(){
  }
 }
 function autoProfile(force=false,resolved=''){
+ if(force)setTimeout(calibratedHint12,120);
  const target=normDriveVal($('targetInput').value);
  const d=(state.lastDrives||[]).find(x=>normDriveVal(x.drive)===(resolved||target));
  if(!d&&!resolved&&target.length>3&&xo.auto_profile&&!state.running&&!manualProfile&&force){
@@ -16258,9 +16974,10 @@ async function xrender(tab){
  }catch(e){xnote(e)}
 }
 async function xtrend(id){
+ const trend=api12().decline12?await api12().decline12(id):null;
  const a=await window.pywebview.api.lab_trend(id),max=Math.max(1,...a.map(f=>f.avg||0));
  const t=$('xtrend');if(!t)return;
- t.innerHTML=xtable([lx('Čas','Time'),'AVG MB/s','P5','Score',lx('Po','After'),'Status'],a.map(f=>[xd(f.ts),'<meter max="'+max+'" value="'+(f.avg||0)+'"></meter> '+xn(f.avg),xn(f.p5),xn(f.score),xn(f.after),xe(f.status)]));t.scrollIntoView()
+ t.innerHTML=(trend?'<p>'+trend.reference+' → '+trend.current+' MB/s · '+trend.days+' d · Δ '+(-trend.pct)+' % '+(trend.repeated?lx('Opakovaný pokles','Repeated decline'):trend.pct>=30?lx('Zopakuj měření','Repeat Scan'):'')+'</p>':'')+xtable([lx('Čas','Time'),'AVG MB/s','P5','Score',lx('Po','After'),'Status'],a.map(f=>[xd(f.ts),'<meter max="'+max+'" value="'+(f.avg||0)+'"></meter> '+xn(f.avg),xn(f.p5),xn(f.score),xn(f.after),xe(f.status)]));t.scrollIntoView()
 }
 async function xexport(noteTarget='xnote'){
  const out=(noteTarget==='hmNote'?hmNote:xnote);
@@ -16280,7 +16997,13 @@ async function xrecover(id,a){
  if(a==='dismiss'||(a==='verify_v2'&&r.ok))await xrender(3);
  xnote(r.error||r.out||(r.copies?JSON.stringify(r.copies,null,2):'OK'))}catch(e){xnote(e)}
 }
-function help12(){return '<h3>Windows · 11.3.2</h3><p>'+lx('Na systémovém svazku nabízí Pro kontroly SFC a DISM bez opravy. Bod obnovení je dobrovolný a nechrání osobní soubory. Před obnovou ověř zálohu. Výsledek UNKNOWN znamená neověřeno. Při hlášení ISSUE prověř Windows před obnovou. Samotné opotřebení neblokuje čtení. Pod 30 % vyžaduje zápis další potvrzení, pod 10 % je obnova zablokovaná.','On the system volume Pro offers SFC and DISM without repair. A restore point is optional and does not protect personal files. Verify your backup first. UNKNOWN means unverified. Investigate ISSUE before refresh. Wear alone does not block reading. Refresh requires confirmation below 30% and is blocked below 10%.')+'</p>'+'<div style="white-space:pre-wrap">'+xe(lx("SSD Gentle Refresh 11.3.2 \u2013 pr\u016fvodce\n\nHern\u00ed re\u017eim: Hry \u2192 P\u0159idat slo\u017eku nebo za\u0161krtni instalace na stejn\u00e9m svazku \u2192 Pou\u017e\u00edt v\u00fdb\u011br. Hern\u00ed Scan spus\u0165 v hlavn\u00edm okn\u011b. Po zm\u011bn\u011b filtr\u016f zopakuj Scan. Obnova pou\u017e\u00edv\u00e1 pouze odpov\u00eddaj\u00edc\u00ed frontu. \u00d7 ukon\u010d\u00ed re\u017eim.\n\nEZ pou\u017e\u00edv\u00e1 aktu\u00e1ln\u00ed generaci a \u0161\u00ed\u0159ku PCIe i pro syst\u00e9mov\u00fd svazek s V4. Scan i Quick Scan rozpoznaj\u00ed disk podle slo\u017eky. Gen1\u20135 \u00d74 maj\u00ed z\u00e1klad 400, 800, 1500, 2500 a 3500 MB/s. U\u017e\u0161\u00ed linky mohou pr\u00e1h sn\u00ed\u017eit. SATA, ATA a USB maj\u00ed 250 MB/s. Bez generace se pou\u017eije 1500 MB/s, bez \u0161\u00ed\u0159ky z\u00e1klad generace. N\u00e1hradn\u00ed pr\u00e1h ov\u011b\u0159 v Pro.\n\nNejd\u0159\u00edv vyber za\u0159\u00edzen\u00ed. Na d\u016fle\u017eit\u00fdch datech m\u011bj aktu\u00e1ln\u00ed z\u00e1lohu. Pokud se objev\u00ed chyby \u010dten\u00ed nebo varov\u00e1n\u00ed SMART, ukon\u010di z\u00e1t\u011b\u017e a dej p\u0159ednost z\u00e1chran\u011b dat. Quick Scan ani \u017e\u00e1dn\u00e1 mapa nepotvrzuj\u00ed bezvadnost cel\u00e9ho SSD.\n\nAutomatick\u00fd profil\nV Pro re\u017eimu klikni na kartu disku. Zna\u010dka \u2713 ukazuje shodu prahu a minima s p\u0159edvolbou. Gen5 pou\u017e\u00edv\u00e1 3 500 MB/s, Gen4 2 500, Gen3 1 500, v\u017edy s minimem 8 MiB. SATA/ATA m\u00e1 250 MB/s a 4 MiB. P\u0159ednost m\u00e1 aktu\u00e1ln\u00ed generace NVMe. Pokud ji syst\u00e9m nehl\u00e1s\u00ed, pou\u017eije se maxim\u00e1ln\u00ed. U nezn\u00e1m\u00e9 generace nebo USB se p\u0159edvolba nenastav\u00ed. Zkontroluj hodnoty ru\u010dn\u011b. Velikost linky \u00d72 \u010di \u00d74 automatika nem\u011bn\u00ed.\nVolba disku nem\u011bn\u00ed metodu V1\u2013V4 ani jej\u00ed ochrany. Ru\u010dn\u00ed hodnoty plat\u00ed do nov\u00e9ho v\u00fdb\u011bru za\u0159\u00edzen\u00ed. Pokud je chce\u0161 zachovat i po restartu, vypni Profil podle generace v Nastaven\u00ed a ulo\u017e. Kliknut\u00ed na samotn\u00fd rychl\u00fd profil st\u00e1le nastavuje i metodu. EZ m\u00e1 samostatn\u00e1 pravidla v\u010detn\u011b V4 pro syst\u00e9m.\n\n1. St\u00e1\u0159\u00ed a soubory\nZapni Historii a mapu, ulo\u017e a spus\u0165 b\u011b\u017en\u00fd Scan. V SSD Lab vyber St\u00e1\u0159\u00ed a soubory a po\u017eadovan\u00fd b\u011bh. Klikni na v\u011bkovou skupinu nebo hledej \u010d\u00e1st cesty. Barva odpov\u00edd\u00e1 pod\u00edlu bajt\u016f v souborech pod prahem AVG. \u0160ed\u00e1 znamen\u00e1 bez m\u011b\u0159en\u00ed. Souhrn pou\u017e\u00edv\u00e1 \u0161est v\u011bkov\u00fdch t\u0159\u00edd a zvl\u00e1\u0161tn\u00ed skupinu pro nezn\u00e1m\u00e9 st\u00e1\u0159\u00ed. AVG vych\u00e1z\u00ed z celkov\u00e9ho objemu a doby \u010dten\u00ed, P5 je pr\u016fm\u011br souborov\u00fdch P5.\nSt\u00e1\u0159\u00ed po\u010d\u00edt\u00e1me od posledn\u00ed zm\u011bny souboru, skute\u010dn\u00fd okam\u017eik z\u00e1pisu do NAND nezn\u00e1me. Posledn\u00ed zn\u00e1m\u00e1 obnova vych\u00e1z\u00ed z historie stejn\u00e9 cesty, velikosti a \u010dasu zm\u011bny. V Nastaven\u00ed m\u016f\u017ee\u0161 zadat minim\u00e1ln\u00ed st\u00e1\u0159\u00ed ve dnech. Nula filtr vyp\u00edn\u00e1. Po zm\u011bn\u011b ulo\u017e a zopakuj Scan. Aktivn\u00ed filtr vy\u017eaduje obnovu z odpov\u00eddaj\u00edc\u00ed fronty. Pouh\u00e9 st\u00e1\u0159\u00ed nevyvol\u00e1 z\u00e1pis.\n\n2. Quick Scan\nV EZ nebo SSD Lab otev\u0159i Quick Scan a vyber 0,25 %, 2 % nebo 10 %. Aplikace projde seznam zp\u016fsobil\u00fdch soubor\u016f od 4 MiB a odebere vzorek z ka\u017ed\u00e9 skupiny st\u00e1\u0159\u00ed a velikosti. Zaokrouhluje nahoru, nejv\u00fd\u0161e 512 soubor\u016f na skupinu. V ka\u017ed\u00e9m p\u0159e\u010dte jeden 4MiB blok. Pokud je pomal\u00fd, zm\u011b\u0159\u00ed jej je\u0161t\u011b dvakr\u00e1t a pou\u017eije medi\u00e1n. Uvid\u00ed\u0161 a\u017e 100 nejpomalej\u0161\u00edch vzork\u016f. Procento zde ozna\u010duje pod\u00edl soubor\u016f ve skupin\u011b. Zobrazen\u00fd objem zahrnuje opakov\u00e1n\u00ed. Quick Scan nevytv\u00e1\u0159\u00ed ani nem\u011bn\u00ed frontu. Pro obnovu spus\u0165 b\u011b\u017en\u00fd Scan.\nPro kontrolu cel\u00e9ho za\u0159\u00edzen\u00ed vyber ko\u0159en jednotky a otev\u0159i Latence a LBA \u2192 Cel\u00fd disk. Vy\u017eaduje spr\u00e1vce. Zvol 0,25 %, 2 %, 10 % nebo Full. Tady jde o pod\u00edl adresn\u00edho prostoru cel\u00e9ho za\u0159\u00edzen\u00ed v\u010detn\u011b ostatn\u00edch odd\u00edl\u016f. Vzorky jsou rovnom\u011brn\u011b rozlo\u017een\u00e9 a zaokrouhlen\u00e9 na sektory. Zkontroluj \u010d\u00edslo disku a kapacitu. Kalibra\u010dn\u00ed a opakovan\u00e1 \u010dten\u00ed se do pokryt\u00ed nepo\u010d\u00edtaj\u00ed. Test neprov\u00e1d\u00ed p\u0159\u00edm\u00fd z\u00e1pis do sektor\u016f.\n\n3. Pokryt\u00ed a pokra\u010dov\u00e1n\u00ed\nV Pokryt\u00ed vyber pr\u016fchod a klikni na jednu z 512 oblast\u00ed. Procento vych\u00e1z\u00ed z po\u010dtu skute\u010dn\u011b zm\u011b\u0159en\u00fdch bajt\u016f. Modr\u00e1 ozna\u010duje \u010d\u00e1ste\u010dn\u00e9 pokryt\u00ed, zelen\u00e1 cel\u00e9, oran\u017eov\u00e1 p\u0159ekro\u010den\u00ed limitu, \u010derven\u00e1 opakovan\u00e9 p\u0159ekro\u010den\u00ed v historii. Barva zachycuje i velikost m\u011b\u0159ic\u00edho bloku a zvolen\u00fd \u010dasov\u00fd limit. Porovn\u00e1vej podobn\u00e9 podm\u00ednky. Kliknut\u00ed uk\u00e1\u017ee rozsah LBA, maximum, datum a po\u010det n\u00e1v\u0161t\u011bv. Mapa je logick\u00e1, polohu v NAND neur\u010duje.\nUkl\u00e1d\u00e1 se posledn\u00edch 30 pr\u016fchod\u016f pro shodn\u00e9 za\u0159\u00edzen\u00ed a rozlo\u017een\u00ed v m\u00edstn\u00ed datab\u00e1zi, i p\u0159i vypnut\u00e9 historii soubor\u016f. P\u0159i \u0159\u00e1dn\u00e9m zastaven\u00ed Full vyber p\u0159eru\u0161en\u00fd z\u00e1znam a Pokra\u010dovat. Po p\u00e1du m\u016f\u017ee b\u00fdt pot\u0159eba zopakovat posledn\u00edch p\u0159ibli\u017en\u011b 10 sekund. P\u0159i chyb\u011b \u010dten\u00ed, zm\u011bn\u011b identity nebo nedostupn\u00e9m identifik\u00e1toru rozlo\u017een\u00ed se pokra\u010dov\u00e1n\u00ed nenab\u00edz\u00ed. Po p\u0159esunu soubor\u016f obnov jejich mapu nov\u00fdm Scanem.\n\n4. P\u0159\u00ed\u010diny zpomalen\u00ed\nV \u010d\u00e1sti St\u00e1\u0159\u00ed a soubory sleduj upozorn\u011bn\u00ed na chyby, teplotu od 65 \u00b0C, soub\u011b\u017enou z\u00e1t\u011b\u017e a zm\u011bny p\u0159i opakov\u00e1n\u00ed. Srovn\u00e1n\u00ed mlad\u00fdch a star\u0161\u00edch t\u0159\u00edd vy\u017eaduje aspo\u0148 t\u0159i soubory v pou\u017eit\u00e9 t\u0159\u00edd\u011b. Zobraz\u00ed se, pokud star\u0161\u00ed t\u0159\u00eddy dosahuj\u00ed m\u00e9n\u011b ne\u017e 65 % rychlosti mlad\u00fdch. Jde o indicie. Pokud v\u0161e zpomalilo, zkontroluj P\u0159ipojen\u00ed. P\u0159i \u0161pi\u010dk\u00e1ch zopakuj Scan po vychladnut\u00ed a v klidu.\n\n5. Rozpo\u010det\nPo Scanu si ve front\u011b vyber kandid\u00e1ty a otev\u0159i Rozpo\u010det. Zadej GiB. \u0158adit lze podle sekund na GiB, nejv\u011bt\u0161\u00ed \u010dasov\u00e9 \u00faspory nebo nejmen\u0161\u00edho z\u00e1pisu. Odhad p\u0159edpokl\u00e1d\u00e1, \u017ee se rychlost dostane na pr\u00e1h dan\u00e9ho souboru. Vynech\u00e1 zanepr\u00e1zdn\u011bn\u00e9 polo\u017eky, mal\u00fd historick\u00fd p\u0159\u00ednos a polo\u017eky bez kladn\u00e9ho odhadu. U selektivn\u00edho re\u017eimu vych\u00e1z\u00ed cena z d\u00e9lek potvrzen\u00fdch rozsah\u016f. Zobrazuje se prvn\u00edch 200 n\u00e1vrh\u016f, celkov\u00fd po\u010det a sou\u010det zahrnuje v\u0161echny.\nPonechat za\u0161krtnut\u00fd jen tento v\u00fdb\u011br uprav\u00ed aktu\u00e1ln\u00ed frontu. Samotn\u00e9 pl\u00e1nov\u00e1n\u00ed obnovu nespust\u00ed. V\u00fdb\u011br je postupn\u00fd od nejlep\u0161\u00ed polo\u017eky, nemus\u00ed b\u00fdt matematicky optim\u00e1ln\u00ed. Samostatn\u00fd limit TBW p\u0159i z\u00e1pisu plat\u00ed d\u00e1l. Odhad z\u00e1pis\u016f programu se m\u016f\u017ee li\u0161it od intern\u00edch z\u00e1pis\u016f NAND.\n\n6. Dlouhodob\u00e9 v\u00fdsledky\nV Pl\u00e1nov\u00e1n\u00ed zapni kontroly po 30, 90 a 180 dnech. Nez\u00e1visle lze zapnout 24 hodin, 7 dn\u00ed a ov\u011b\u0159en\u00ed po restartu. Term\u00edny se p\u0159idaj\u00ed budouc\u00edm obnov\u00e1m s ov\u011b\u0159en\u00fdm SHA-256. Aplikace mus\u00ed b\u011b\u017eet a disk mus\u00ed b\u00fdt p\u0159ipojen. Zpo\u017ed\u011bn\u00fd v\u00fdsledek m\u00e1 skute\u010dn\u00e9 datum m\u011b\u0159en\u00ed. Zm\u011bn\u011bn\u00fd nebo nedostupn\u00fd soubor se nepo\u010d\u00edt\u00e1 jako \u00fasp\u011b\u0161n\u011b ov\u011b\u0159en\u00fd. V\u00fdsledky V1\u2013V4 zobraz\u00ed medi\u00e1ny i konkr\u00e9tn\u00ed z\u00e1znamy. T\u0159i te\u010dky znamenaj\u00ed \u010dek\u00e1n\u00ed a v\u00fdstraha ne\u00fasp\u011b\u0161nou kontrolu.\n\n7. Hry\nV hlavn\u00edm okn\u011b klikni na Hern\u00ed re\u017eim nebo otev\u0159i SSD Lab \u2192 Hry. Za\u0161krtni instalace, p\u0159idej dal\u0161\u00ed slo\u017eky nebo aktu\u00e1ln\u00ed c\u00edl a klikni na Pou\u017e\u00edt v\u00fdb\u011br. Hledaj\u00ed se obvykl\u00e9 cesty Steam, Epic, GOG, Ubisoft, EA a Battle.net. Seznam nemus\u00ed b\u00fdt \u00fapln\u00fd.\nJeden v\u00fdb\u011br mus\u00ed b\u00fdt na stejn\u00e9m svazku. U v\u00edce slo\u017eek se v c\u00edli zobrazuje spole\u010dn\u00e1 cesta. Hern\u00ed Scan i Quick Scan \u010dtou jen vybran\u00e9 v\u011btve. Nad\u0159azen\u00e1 slo\u017eka zahrnuje podslo\u017eky. V\u00fdb\u011br se ukl\u00e1d\u00e1 lok\u00e1ln\u011b. Zav\u0159en\u00edm dialogu bez potvrzen\u00ed zm\u011bny zahod\u00ed\u0161. Tla\u010d\u00edtko \u00d7 v hlavn\u00edm okn\u011b ukon\u010d\u00ed hern\u00ed re\u017eim.\nPro jednu slo\u017eku nebo disk m\u016f\u017ee\u0161 rovnou zapnout Jen archivy. Filtr pracuje podle p\u0159\u00edpony v\u010detn\u011b .bin a .dat. Pro cel\u00fd disk je povinn\u00fd. M\u00edsto syst\u00e9mov\u00e9ho disku vyber adres\u00e1\u0159 hry. Zn\u00e1m\u00e9 cesty ulo\u017een\u00fdch pozic, nastaven\u00ed a mod\u016f se ve v\u00fdchoz\u00edm stavu vynech\u00e1vaj\u00ed. V4 v\u00fdluky zachov\u00e1 v\u017edy. Nestandardn\u00ed cesty zkontroluj ru\u010dn\u011b.\nZav\u0159i hry, klienty a aktualizace. Spus\u0165 Hern\u00ed Scan v hlavn\u00edm okn\u011b. Kontrolu proces\u016f lze vypnout pro m\u011b\u0159en\u00ed. P\u0159ed obnovou je v\u017edy povinn\u00e1 a dostupn\u00e9 \u00fadaje nemus\u00ed b\u00fdt \u00fapln\u00e9. Po zm\u011bn\u011b v\u00fdb\u011bru zopakuj b\u011b\u017en\u00fd Scan. Pro Refresh zkontroluj frontu a zvol Obnovit ze Scanu. Quick Scan tuto frontu nevytvo\u0159\u00ed.\n\n8. Detail souboru\nVe St\u00e1\u0159\u00ed a soubory klikni na soubor. Pruh ukazuje maxima latence podle pozice. Tabulka obsahuje a\u017e 32 nejpomalej\u0161\u00edch blok\u016f s offsetem, rychlost\u00ed, latenc\u00ed a p\u0159\u00edpadn\u011b LBA za\u010d\u00e1tku bloku. P99 se uk\u00e1\u017ee od 100 \u010dten\u00ed. P\u0159i zapnut\u00e9m opakov\u00e1n\u00ed mohou b\u00fdt dostupn\u00e9 hodnoty jednotliv\u00fdch pokus\u016f. Klikni na offset pro t\u0159i nov\u00e1 \u010dten\u00ed. Vy\u017eaduje nezm\u011bn\u011bnou identitu souboru a svazku. Opakov\u00e1n\u00ed neupravuje frontu.\n\n9. P\u0159ipojen\u00ed\nPorovnej sou\u010dasnou a maxim\u00e1ln\u00ed generaci PCIe a \u0161\u00ed\u0159ku linky. Hodnoty poch\u00e1zej\u00ed z \u00fadaj\u016f Windows. Uvid\u00ed\u0161 dostupn\u00fd model, revizi firmwaru, typ sb\u011brnice, sektor, cluster, podporu TRIM a v\u00fdstup BitLockeru. Most USB a ovlada\u010de mohou n\u011bkter\u00e9 \u00fadaje skr\u00fdt. Nezn\u00e1m\u00e1 hodnota neznamen\u00e1 chybu. Stav TRIM nepotvrzuje proveden\u00ed posledn\u00edho p\u0159\u00edkazu.\n\n10. V\u00fdsledky V1\u2013V4 a \u010das\nVyber svazek a otev\u0159i V\u00fdsledky V1\u2013V4. Porovn\u00e1n\u00ed vyu\u017e\u00edv\u00e1 \u00fasp\u011b\u0161n\u00e9 skute\u010dn\u00e9 obnovy od 10.2 s ov\u011b\u0159en\u00edm SHA a m\u011b\u0159en\u00edm p\u0159ed i po. Pro f\u00e9rov\u011bj\u0161\u00ed srovn\u00e1n\u00ed pou\u017eij r\u016fzn\u00e9 podobn\u00e9 soubory p\u0159i stejn\u00e9 z\u00e1t\u011b\u017ei. Experiment\u00e1ln\u00ed tabulka bere posledn\u00ed obnovu ka\u017ed\u00e9 cesty, stejn\u00fd blok, t\u0159\u00eddu velikosti a p\u00e1smo p\u016fvodn\u00ed rychlosti po 250 MB/s. V r\u00e1mci skupiny vezme shodn\u00fd po\u010det z\u00e1znam\u016f pro dostupn\u00e9 metody. Nep\u0159episuje soubory pro \u00fa\u010dely benchmarku. V4 m\u00e1 st\u00e1le vlastn\u00ed povinn\u00e9 kontroly.\n\u010cas v sekund\u00e1ch odhadujeme jako sou\u010det velikost\u00ed v desetinn\u00fdch MB d\u011blen\u00fdch p\u0159\u00edslu\u0161nou rychlost\u00ed MB/s. Rozd\u00edl p\u0159ed a po odpov\u00edd\u00e1 jednomu sekven\u010dn\u00edmu \u010dten\u00ed. Z\u00e1porn\u00e1 \u00faspora znamen\u00e1 zpomalen\u00ed. V\u00fdsledek mohou ovlivnit cache a rozd\u00edly v datech. Re\u00e1ln\u00fd \u010das na\u010d\u00edt\u00e1n\u00ed hry z\u00e1vis\u00ed tak\u00e9 na CPU a dekompresi.\n","SSD Gentle Refresh 11.3.2 \u2013 user guide\n\nGame mode: Games \u2192 Add folder or check installations on one volume \u2192 Apply selection. Start Game Scan from the main window. Rescan after filter changes. Refresh requires the matching queue. \u00d7 exits game mode.\n\nEZ uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1\u20135 \u00d74 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.\n\nBack up important data first. Stop testing a drive with read errors or critical SMART warnings and prioritize data recovery. Neither a sample nor a completed scan proves that an SSD is healthy.\n\nAutomatic profile\nSelect a drive card in Pro. The check mark shows a matching speed threshold and minimum file size. Gen5 uses 3500 MB/s, Gen4 2500, Gen3 1500, each with 8 MiB minimum. SATA/ATA uses 250 MB/s and 4 MiB. Current NVMe generation takes precedence over the maximum. Unknown generations and USB leave settings unchanged. Check the threshold manually for a narrower link or USB bridge.\nDrive selection preserves the method and safeguards. Manual edits stay until another drive selection. Disable Profile by generation in Settings and save to keep manual settings across restarts. Clicking an actual preset still changes the method. EZ uses its own defaults, including V4 for Windows.\n\n1. Age and files\nEnable History and map, save and run a regular Scan. Open Age and files in SSD Lab, choose a run and click a bucket or search by path. Colour represents the share of bytes in files below their AVG threshold. Grey means unmeasured. AVG divides total bytes by estimated read time. P5 is the average file P5.\nAge uses modification time. It cannot date physical NAND writes. Last known refresh matches path, size and timestamp. Set a minimum age in days under Settings, save and rescan. Zero disables the filter. With filtering enabled, Refresh requires a matching queue. Age alone never triggers writes.\n\n2. Quick Scan\nOpen Quick Scan in EZ or SSD Lab. Choose 0.25%, 2% or 10%. The sampler enumerates eligible files of 4 MiB or more. It samples each age and size class, rounding up to at most 512 files per class. It reads a 4 MiB block per sampled file and repeats slow reads twice, using the median. Up to 100 slowest samples are displayed. Percentages refer to file counts. Byte totals include rereads. A regular Scan is required to build a refresh queue.\nFor device sampling, choose a drive root and open Latency and LBA \u2192 Whole disk as administrator. Select 0.25%, 2%, 10% or Full. Confirm the disk number and size. The percentage now applies to the whole device, including other partitions. Samples are evenly distributed and sector aligned. Calibration and retries do not increase coverage. This test never writes raw sectors.\n\n3. Coverage and resume\nChoose a pass under Coverage. Each of the 512 cells tracks measured bytes. Blue indicates partial coverage, green complete, orange a latency over the limit and red repeated exceedances in the retained history. Click a cell for LBAs, peak latency, last time and visit count. Compare like block sizes and time limits. LBAs do not show physical NAND placement.\nThe local database retains 30 passes per device and layout, independently of file history. After stopping a Full read, select that pass and Resume. A crash may require rereading about ten seconds of work. Resume requires matching device and layout information and is unavailable for read errors. Rescan files after moves to rebuild file mappings.\n\n4. Interpreting slowdowns\nAge and files flags I/O or health problems, temperatures of at least 65 \u00b0C, concurrent load, transient and persistent slow reads. For age comparisons we require three files per included bucket. The age hint appears when older buckets achieve less than 65% of the speed of younger ones. These are clues. Recheck under low load after cooling. If everything is slower, check Connection.\n\n5. Budget\nSelect files in the queue, open Budget and set GiB. Rank by seconds saved per GiB, largest time saving or smallest write. Savings assume reaching each file's AVG threshold. Busy files, repeated low gains and non-positive estimates are omitted. Selective mode uses confirmed ranges to estimate cost. Only the first 200 suggestions are displayed. Totals and selection include all proposals.\nKeep only these files selected changes the queue without starting Refresh. The greedy plan is approximate. The separate write cap still applies. Logical write volume differs from physical NAND activity.\n\n6. Long-term results\nEnable checks after 30, 90 and 180 days in Schedule. Checks after 24 hours, seven days and reboot remain separate. Only future SHA-verified refreshes are scheduled. The app must be running with the drive connected. Results use actual measurement dates. Changed or unavailable files do not count as successful checks. Results V1\u2013V4 lists medians and individual records. Dots indicate pending work and a warning indicates a failed check.\n\n7. Games\nOpen Game mode or SSD Lab \u2192 Games. Check detected installations, add folders or the current target, then Apply selection. Detection looks for Steam, Epic, GOG, Ubisoft, EA and Battle.net. Some locations may require manual selection.\nChoose folders on one volume. The target shows their common path. Game Scan and Quick Scan only visit selected trees. Parents include nested folders. Your selection is saved locally. Close the dialog without applying to discard changes. \u00d7 exits game mode.\nFor one folder or drive enable Archives only on the main screen. This extension filter includes .bin and .dat and is mandatory for whole drives. Choose a game folder instead of an entire system volume. Known saves, settings and mods are excluded by default and always in V4. Review custom locations manually.\nClose games, launchers and updates. Start Game Scan from the main window. Process checks are optional for scans and mandatory for refresh. Detection is best effort. Rescan after changes and review the queue before refreshing. Quick Scan does not create a queue.\n\n8. File explorer\nClick a file under Age and files. The strip shows peak latency by position. Up to 32 slowest blocks include offset, throughput, latency, starting LBA when available and captured retry speeds. P99 requires 100 reads. Click an offset for three new reads. File and volume identity must still match. This does not change the queue.\n\n9. Connection\nCompare active and maximum PCIe generation and width. Windows may expose model, firmware revision, bus, sector and cluster sizes, device TRIM support and BitLocker status. Drivers and USB bridges can hide information. Missing values are inconclusive. Device support does not prove a specific TRIM ran.\n\n10. Comparing methods and estimating time\nSelect a volume and open Results V1\u2013V4. The comparison uses successful SHA-verified refreshes from 10.2 onward with measured before and after speeds. Compare different similar files under similar load. Experimental groups take the latest refresh per path, using the same read block size, file size class and 250 MB/s starting speed band. Equal sample counts are used across represented methods in a group. No benchmark writes are performed. V4 still requires its protected workflow.\nThe estimated time is the sum of each file's decimal MB divided by its measured MB/s. Savings compare one sequential read before and after. Negative values mean slower reads. Caching, CPU and decompression can affect actual game loading times.\n"))+'</div>'}
+function help12(){return '<h3>'+lx('Jak číst výsledky','Reading results')+'</h3><p>'+lx(
+ 'V Heatmapě zvol běh Refresh. Před a Po zobrazují podíl pomalých bajtů ve stejné původní oblasti. Po kontrolním čtení můžeš přepnout zdroj z okamžitého výsledku na přeměření. Zelená v rozdílu znamená zlepšení. Klikni na dlaždici pro soubory nebo na PNG pro obrázek. Při prohlížení Scanu lze porovnat starší Scan shodného svazku a velikosti bloku.',
+ 'Select a Refresh in Heatmap. Before and After show slow byte shares at the same original locations. After verification, switch between the immediate reading and the recheck. Green in Change means improvement. Click a tile for files or PNG for an image. While viewing a Scan you can compare earlier scans on the same volume with the same block size.')+'</p><p>'+lx(
+ 'Splněno znamená překročení prahu AVG a případně P5. Zrychleno je zisk přes 5 % pod limitem. Zhoršení značí propad přes 5 % pod limitem. Bez ověření dat zůstane stav neověřený. Plánovač v Rozpočtu navrhuje výběr podle úspory času na GiB. Volitelná pauza při nízkém přínosu se aktivuje nejdříve po třech párech mezi soubory. Nepřidává další soubory.',
+ 'Recovered meets AVG and, where required, P5. Improved gains over 5% below target. Regressed loses over 5% below target. Insufficient evidence stays unknown. Budget can rank estimated seconds saved per GiB. Optional low-gain pause works between files after at least three measured pairs. It never expands your selection.')+'</p>'+'<h3>12.0 · '+lx('Kalibrace a kontrola','Calibration and verification')+'</h3><p>'+lx(
+ 'EZ využije stabilní měření stejného svazku s blokem 16 MiB po dobu 30 dní. Při změně připojení nebo nestabilním měření platí původní profil. V Pro klikni na doporučený práh pro jeho převzetí. Obojí lze vypnout v SSD Lab. U her zavři klienty a vyber herní režim. Po Refresh zvol Přeměřit obnovené. Původní ID se po V1 může změnit, ověřujeme obsah pomocí SHA-256. Kontrola nemůže potvrdit shodu se servery hry. V mapě je změna podílu pomalých bajtů podle původní polohy v procentních bodech. Šedá znamená bez měření. Klikni na oblast a potom na soubor pro historii.',
+ 'EZ reuses a stable 16 MiB Scan of the same volume for 30 days. Link changes or unstable readings retain the drive profile. Pro offers a recommendation. Turn calibration off in SSD Lab. Close clients and use Game mode. After Refresh choose Verify refreshed files. V1 can change file IDs. SHA-256 confirms content against the original, not the game server. Maps show changes in slow bytes by original position in percentage points. Grey is unmeasured. Select a region and click a file for history.')+'</p>'+'<h3>Windows · 12.0</h3><p>'+lx('Na systémovém svazku nabízí Pro kontroly SFC a DISM bez opravy. Bod obnovení je dobrovolný a nechrání osobní soubory. Před obnovou ověř zálohu. Výsledek UNKNOWN znamená neověřeno. Při hlášení ISSUE prověř Windows před obnovou. Samotné opotřebení neblokuje čtení. Pod 30 % vyžaduje zápis další potvrzení, pod 10 % je obnova zablokovaná.','On the system volume Pro offers SFC and DISM without repair. A restore point is optional and does not protect personal files. Verify your backup first. UNKNOWN means unverified. Investigate ISSUE before refresh. Wear alone does not block reading. Refresh requires confirmation below 30% and is blocked below 10%.')+'</p>'+'<div style="white-space:pre-wrap">'+xe(lx("SSD Gentle Refresh 12.0 \u2013 pr\u016fvodce\n\nHern\u00ed re\u017eim: Hry \u2192 P\u0159idat slo\u017eku nebo za\u0161krtni instalace na stejn\u00e9m svazku \u2192 Pou\u017e\u00edt v\u00fdb\u011br. Hern\u00ed Scan spus\u0165 v hlavn\u00edm okn\u011b. Po zm\u011bn\u011b filtr\u016f zopakuj Scan. Obnova pou\u017e\u00edv\u00e1 pouze odpov\u00eddaj\u00edc\u00ed frontu. \u00d7 ukon\u010d\u00ed re\u017eim.\n\nEZ pou\u017e\u00edv\u00e1 aktu\u00e1ln\u00ed generaci a \u0161\u00ed\u0159ku PCIe i pro syst\u00e9mov\u00fd svazek s V4. Scan i Quick Scan rozpoznaj\u00ed disk podle slo\u017eky. Gen1\u20135 \u00d74 maj\u00ed z\u00e1klad 400, 800, 1500, 2500 a 3500 MB/s. U\u017e\u0161\u00ed linky mohou pr\u00e1h sn\u00ed\u017eit. SATA, ATA a USB maj\u00ed 250 MB/s. Bez generace se pou\u017eije 1500 MB/s, bez \u0161\u00ed\u0159ky z\u00e1klad generace. N\u00e1hradn\u00ed pr\u00e1h ov\u011b\u0159 v Pro.\n\nNejd\u0159\u00edv vyber za\u0159\u00edzen\u00ed. Na d\u016fle\u017eit\u00fdch datech m\u011bj aktu\u00e1ln\u00ed z\u00e1lohu. Pokud se objev\u00ed chyby \u010dten\u00ed nebo varov\u00e1n\u00ed SMART, ukon\u010di z\u00e1t\u011b\u017e a dej p\u0159ednost z\u00e1chran\u011b dat. Quick Scan ani \u017e\u00e1dn\u00e1 mapa nepotvrzuj\u00ed bezvadnost cel\u00e9ho SSD.\n\nAutomatick\u00fd profil\nV Pro re\u017eimu klikni na kartu disku. Zna\u010dka \u2713 ukazuje shodu prahu a minima s p\u0159edvolbou. Gen5 pou\u017e\u00edv\u00e1 3 500 MB/s, Gen4 2 500, Gen3 1 500, v\u017edy s minimem 8 MiB. SATA/ATA m\u00e1 250 MB/s a 4 MiB. P\u0159ednost m\u00e1 aktu\u00e1ln\u00ed generace NVMe. Pokud ji syst\u00e9m nehl\u00e1s\u00ed, pou\u017eije se maxim\u00e1ln\u00ed. U nezn\u00e1m\u00e9 generace nebo USB se p\u0159edvolba nenastav\u00ed. Zkontroluj hodnoty ru\u010dn\u011b. Velikost linky \u00d72 \u010di \u00d74 automatika nem\u011bn\u00ed.\nVolba disku nem\u011bn\u00ed metodu V1\u2013V4 ani jej\u00ed ochrany. Ru\u010dn\u00ed hodnoty plat\u00ed do nov\u00e9ho v\u00fdb\u011bru za\u0159\u00edzen\u00ed. Pokud je chce\u0161 zachovat i po restartu, vypni Profil podle generace v Nastaven\u00ed a ulo\u017e. Kliknut\u00ed na samotn\u00fd rychl\u00fd profil st\u00e1le nastavuje i metodu. EZ m\u00e1 samostatn\u00e1 pravidla v\u010detn\u011b V4 pro syst\u00e9m.\n\n1. St\u00e1\u0159\u00ed a soubory\nZapni Historii a mapu, ulo\u017e a spus\u0165 b\u011b\u017en\u00fd Scan. V SSD Lab vyber St\u00e1\u0159\u00ed a soubory a po\u017eadovan\u00fd b\u011bh. Klikni na v\u011bkovou skupinu nebo hledej \u010d\u00e1st cesty. Barva odpov\u00edd\u00e1 pod\u00edlu bajt\u016f v souborech pod prahem AVG. \u0160ed\u00e1 znamen\u00e1 bez m\u011b\u0159en\u00ed. Souhrn pou\u017e\u00edv\u00e1 \u0161est v\u011bkov\u00fdch t\u0159\u00edd a zvl\u00e1\u0161tn\u00ed skupinu pro nezn\u00e1m\u00e9 st\u00e1\u0159\u00ed. AVG vych\u00e1z\u00ed z celkov\u00e9ho objemu a doby \u010dten\u00ed, P5 je pr\u016fm\u011br souborov\u00fdch P5.\nSt\u00e1\u0159\u00ed po\u010d\u00edt\u00e1me od posledn\u00ed zm\u011bny souboru, skute\u010dn\u00fd okam\u017eik z\u00e1pisu do NAND nezn\u00e1me. Posledn\u00ed zn\u00e1m\u00e1 obnova vych\u00e1z\u00ed z historie stejn\u00e9 cesty, velikosti a \u010dasu zm\u011bny. V Nastaven\u00ed m\u016f\u017ee\u0161 zadat minim\u00e1ln\u00ed st\u00e1\u0159\u00ed ve dnech. Nula filtr vyp\u00edn\u00e1. Po zm\u011bn\u011b ulo\u017e a zopakuj Scan. Aktivn\u00ed filtr vy\u017eaduje obnovu z odpov\u00eddaj\u00edc\u00ed fronty. Pouh\u00e9 st\u00e1\u0159\u00ed nevyvol\u00e1 z\u00e1pis.\n\n2. Quick Scan\nV EZ nebo SSD Lab otev\u0159i Quick Scan a vyber 0,25 %, 2 % nebo 10 %. Aplikace projde seznam zp\u016fsobil\u00fdch soubor\u016f od 4 MiB a odebere vzorek z ka\u017ed\u00e9 skupiny st\u00e1\u0159\u00ed a velikosti. Zaokrouhluje nahoru, nejv\u00fd\u0161e 512 soubor\u016f na skupinu. V ka\u017ed\u00e9m p\u0159e\u010dte jeden 4MiB blok. Pokud je pomal\u00fd, zm\u011b\u0159\u00ed jej je\u0161t\u011b dvakr\u00e1t a pou\u017eije medi\u00e1n. Uvid\u00ed\u0161 a\u017e 100 nejpomalej\u0161\u00edch vzork\u016f. Procento zde ozna\u010duje pod\u00edl soubor\u016f ve skupin\u011b. Zobrazen\u00fd objem zahrnuje opakov\u00e1n\u00ed. Quick Scan nevytv\u00e1\u0159\u00ed ani nem\u011bn\u00ed frontu. Pro obnovu spus\u0165 b\u011b\u017en\u00fd Scan.\nPro kontrolu cel\u00e9ho za\u0159\u00edzen\u00ed vyber ko\u0159en jednotky a otev\u0159i Latence a LBA \u2192 Cel\u00fd disk. Vy\u017eaduje spr\u00e1vce. Zvol 0,25 %, 2 %, 10 % nebo Full. Tady jde o pod\u00edl adresn\u00edho prostoru cel\u00e9ho za\u0159\u00edzen\u00ed v\u010detn\u011b ostatn\u00edch odd\u00edl\u016f. Vzorky jsou rovnom\u011brn\u011b rozlo\u017een\u00e9 a zaokrouhlen\u00e9 na sektory. Zkontroluj \u010d\u00edslo disku a kapacitu. Kalibra\u010dn\u00ed a opakovan\u00e1 \u010dten\u00ed se do pokryt\u00ed nepo\u010d\u00edtaj\u00ed. Test neprov\u00e1d\u00ed p\u0159\u00edm\u00fd z\u00e1pis do sektor\u016f.\n\n3. Pokryt\u00ed a pokra\u010dov\u00e1n\u00ed\nV Pokryt\u00ed vyber pr\u016fchod a klikni na jednu z 512 oblast\u00ed. Procento vych\u00e1z\u00ed z po\u010dtu skute\u010dn\u011b zm\u011b\u0159en\u00fdch bajt\u016f. Modr\u00e1 ozna\u010duje \u010d\u00e1ste\u010dn\u00e9 pokryt\u00ed, zelen\u00e1 cel\u00e9, oran\u017eov\u00e1 p\u0159ekro\u010den\u00ed limitu, \u010derven\u00e1 opakovan\u00e9 p\u0159ekro\u010den\u00ed v historii. Barva zachycuje i velikost m\u011b\u0159ic\u00edho bloku a zvolen\u00fd \u010dasov\u00fd limit. Porovn\u00e1vej podobn\u00e9 podm\u00ednky. Kliknut\u00ed uk\u00e1\u017ee rozsah LBA, maximum, datum a po\u010det n\u00e1v\u0161t\u011bv. Mapa je logick\u00e1, polohu v NAND neur\u010duje.\nUkl\u00e1d\u00e1 se posledn\u00edch 30 pr\u016fchod\u016f pro shodn\u00e9 za\u0159\u00edzen\u00ed a rozlo\u017een\u00ed v m\u00edstn\u00ed datab\u00e1zi, i p\u0159i vypnut\u00e9 historii soubor\u016f. P\u0159i \u0159\u00e1dn\u00e9m zastaven\u00ed Full vyber p\u0159eru\u0161en\u00fd z\u00e1znam a Pokra\u010dovat. Po p\u00e1du m\u016f\u017ee b\u00fdt pot\u0159eba zopakovat posledn\u00edch p\u0159ibli\u017en\u011b 10 sekund. P\u0159i chyb\u011b \u010dten\u00ed, zm\u011bn\u011b identity nebo nedostupn\u00e9m identifik\u00e1toru rozlo\u017een\u00ed se pokra\u010dov\u00e1n\u00ed nenab\u00edz\u00ed. Po p\u0159esunu soubor\u016f obnov jejich mapu nov\u00fdm Scanem.\n\n4. P\u0159\u00ed\u010diny zpomalen\u00ed\nV \u010d\u00e1sti St\u00e1\u0159\u00ed a soubory sleduj upozorn\u011bn\u00ed na chyby, teplotu od 65 \u00b0C, soub\u011b\u017enou z\u00e1t\u011b\u017e a zm\u011bny p\u0159i opakov\u00e1n\u00ed. Srovn\u00e1n\u00ed mlad\u00fdch a star\u0161\u00edch t\u0159\u00edd vy\u017eaduje aspo\u0148 t\u0159i soubory v pou\u017eit\u00e9 t\u0159\u00edd\u011b. Zobraz\u00ed se, pokud star\u0161\u00ed t\u0159\u00eddy dosahuj\u00ed m\u00e9n\u011b ne\u017e 65 % rychlosti mlad\u00fdch. Jde o indicie. Pokud v\u0161e zpomalilo, zkontroluj P\u0159ipojen\u00ed. P\u0159i \u0161pi\u010dk\u00e1ch zopakuj Scan po vychladnut\u00ed a v klidu.\n\n5. Rozpo\u010det\nPo Scanu si ve front\u011b vyber kandid\u00e1ty a otev\u0159i Rozpo\u010det. Zadej GiB. \u0158adit lze podle sekund na GiB, nejv\u011bt\u0161\u00ed \u010dasov\u00e9 \u00faspory nebo nejmen\u0161\u00edho z\u00e1pisu. Odhad p\u0159edpokl\u00e1d\u00e1, \u017ee se rychlost dostane na pr\u00e1h dan\u00e9ho souboru. Vynech\u00e1 zanepr\u00e1zdn\u011bn\u00e9 polo\u017eky, mal\u00fd historick\u00fd p\u0159\u00ednos a polo\u017eky bez kladn\u00e9ho odhadu. U selektivn\u00edho re\u017eimu vych\u00e1z\u00ed cena z d\u00e9lek potvrzen\u00fdch rozsah\u016f. Zobrazuje se prvn\u00edch 200 n\u00e1vrh\u016f, celkov\u00fd po\u010det a sou\u010det zahrnuje v\u0161echny.\nPonechat za\u0161krtnut\u00fd jen tento v\u00fdb\u011br uprav\u00ed aktu\u00e1ln\u00ed frontu. Samotn\u00e9 pl\u00e1nov\u00e1n\u00ed obnovu nespust\u00ed. V\u00fdb\u011br je postupn\u00fd od nejlep\u0161\u00ed polo\u017eky, nemus\u00ed b\u00fdt matematicky optim\u00e1ln\u00ed. Samostatn\u00fd limit TBW p\u0159i z\u00e1pisu plat\u00ed d\u00e1l. Odhad z\u00e1pis\u016f programu se m\u016f\u017ee li\u0161it od intern\u00edch z\u00e1pis\u016f NAND.\n\n6. Dlouhodob\u00e9 v\u00fdsledky\nV Pl\u00e1nov\u00e1n\u00ed zapni kontroly po 30, 90 a 180 dnech. Nez\u00e1visle lze zapnout 24 hodin, 7 dn\u00ed a ov\u011b\u0159en\u00ed po restartu. Term\u00edny se p\u0159idaj\u00ed budouc\u00edm obnov\u00e1m s ov\u011b\u0159en\u00fdm SHA-256. Aplikace mus\u00ed b\u011b\u017eet a disk mus\u00ed b\u00fdt p\u0159ipojen. Zpo\u017ed\u011bn\u00fd v\u00fdsledek m\u00e1 skute\u010dn\u00e9 datum m\u011b\u0159en\u00ed. Zm\u011bn\u011bn\u00fd nebo nedostupn\u00fd soubor se nepo\u010d\u00edt\u00e1 jako \u00fasp\u011b\u0161n\u011b ov\u011b\u0159en\u00fd. V\u00fdsledky V1\u2013V4 zobraz\u00ed medi\u00e1ny i konkr\u00e9tn\u00ed z\u00e1znamy. T\u0159i te\u010dky znamenaj\u00ed \u010dek\u00e1n\u00ed a v\u00fdstraha ne\u00fasp\u011b\u0161nou kontrolu.\n\n7. Hry\nV hlavn\u00edm okn\u011b klikni na Hern\u00ed re\u017eim nebo otev\u0159i SSD Lab \u2192 Hry. Za\u0161krtni instalace, p\u0159idej dal\u0161\u00ed slo\u017eky nebo aktu\u00e1ln\u00ed c\u00edl a klikni na Pou\u017e\u00edt v\u00fdb\u011br. Hledaj\u00ed se obvykl\u00e9 cesty Steam, Epic, GOG, Ubisoft, EA a Battle.net. Seznam nemus\u00ed b\u00fdt \u00fapln\u00fd.\nJeden v\u00fdb\u011br mus\u00ed b\u00fdt na stejn\u00e9m svazku. U v\u00edce slo\u017eek se v c\u00edli zobrazuje spole\u010dn\u00e1 cesta. Hern\u00ed Scan i Quick Scan \u010dtou jen vybran\u00e9 v\u011btve. Nad\u0159azen\u00e1 slo\u017eka zahrnuje podslo\u017eky. V\u00fdb\u011br se ukl\u00e1d\u00e1 lok\u00e1ln\u011b. Zav\u0159en\u00edm dialogu bez potvrzen\u00ed zm\u011bny zahod\u00ed\u0161. Tla\u010d\u00edtko \u00d7 v hlavn\u00edm okn\u011b ukon\u010d\u00ed hern\u00ed re\u017eim.\nPro jednu slo\u017eku nebo disk m\u016f\u017ee\u0161 rovnou zapnout Jen archivy. Filtr pracuje podle p\u0159\u00edpony v\u010detn\u011b .bin a .dat. Pro cel\u00fd disk je povinn\u00fd. M\u00edsto syst\u00e9mov\u00e9ho disku vyber adres\u00e1\u0159 hry. Zn\u00e1m\u00e9 cesty ulo\u017een\u00fdch pozic, nastaven\u00ed a mod\u016f se ve v\u00fdchoz\u00edm stavu vynech\u00e1vaj\u00ed. V4 v\u00fdluky zachov\u00e1 v\u017edy. Nestandardn\u00ed cesty zkontroluj ru\u010dn\u011b.\nZav\u0159i hry, klienty a aktualizace. Spus\u0165 Hern\u00ed Scan v hlavn\u00edm okn\u011b. Kontrolu proces\u016f lze vypnout pro m\u011b\u0159en\u00ed. P\u0159ed obnovou je v\u017edy povinn\u00e1 a dostupn\u00e9 \u00fadaje nemus\u00ed b\u00fdt \u00fapln\u00e9. Po zm\u011bn\u011b v\u00fdb\u011bru zopakuj b\u011b\u017en\u00fd Scan. Pro Refresh zkontroluj frontu a zvol Obnovit ze Scanu. Quick Scan tuto frontu nevytvo\u0159\u00ed.\n\n8. Detail souboru\nVe St\u00e1\u0159\u00ed a soubory klikni na soubor. Pruh ukazuje maxima latence podle pozice. Tabulka obsahuje a\u017e 32 nejpomalej\u0161\u00edch blok\u016f s offsetem, rychlost\u00ed, latenc\u00ed a p\u0159\u00edpadn\u011b LBA za\u010d\u00e1tku bloku. P99 se uk\u00e1\u017ee od 100 \u010dten\u00ed. P\u0159i zapnut\u00e9m opakov\u00e1n\u00ed mohou b\u00fdt dostupn\u00e9 hodnoty jednotliv\u00fdch pokus\u016f. Klikni na offset pro t\u0159i nov\u00e1 \u010dten\u00ed. Vy\u017eaduje nezm\u011bn\u011bnou identitu souboru a svazku. Opakov\u00e1n\u00ed neupravuje frontu.\n\n9. P\u0159ipojen\u00ed\nPorovnej sou\u010dasnou a maxim\u00e1ln\u00ed generaci PCIe a \u0161\u00ed\u0159ku linky. Hodnoty poch\u00e1zej\u00ed z \u00fadaj\u016f Windows. Uvid\u00ed\u0161 dostupn\u00fd model, revizi firmwaru, typ sb\u011brnice, sektor, cluster, podporu TRIM a v\u00fdstup BitLockeru. Most USB a ovlada\u010de mohou n\u011bkter\u00e9 \u00fadaje skr\u00fdt. Nezn\u00e1m\u00e1 hodnota neznamen\u00e1 chybu. Stav TRIM nepotvrzuje proveden\u00ed posledn\u00edho p\u0159\u00edkazu.\n\n10. V\u00fdsledky V1\u2013V4 a \u010das\nVyber svazek a otev\u0159i V\u00fdsledky V1\u2013V4. Porovn\u00e1n\u00ed vyu\u017e\u00edv\u00e1 \u00fasp\u011b\u0161n\u00e9 skute\u010dn\u00e9 obnovy od 10.2 s ov\u011b\u0159en\u00edm SHA a m\u011b\u0159en\u00edm p\u0159ed i po. Pro f\u00e9rov\u011bj\u0161\u00ed srovn\u00e1n\u00ed pou\u017eij r\u016fzn\u00e9 podobn\u00e9 soubory p\u0159i stejn\u00e9 z\u00e1t\u011b\u017ei. Experiment\u00e1ln\u00ed tabulka bere posledn\u00ed obnovu ka\u017ed\u00e9 cesty, stejn\u00fd blok, t\u0159\u00eddu velikosti a p\u00e1smo p\u016fvodn\u00ed rychlosti po 250 MB/s. V r\u00e1mci skupiny vezme shodn\u00fd po\u010det z\u00e1znam\u016f pro dostupn\u00e9 metody. Nep\u0159episuje soubory pro \u00fa\u010dely benchmarku. V4 m\u00e1 st\u00e1le vlastn\u00ed povinn\u00e9 kontroly.\n\u010cas v sekund\u00e1ch odhadujeme jako sou\u010det velikost\u00ed v desetinn\u00fdch MB d\u011blen\u00fdch p\u0159\u00edslu\u0161nou rychlost\u00ed MB/s. Rozd\u00edl p\u0159ed a po odpov\u00edd\u00e1 jednomu sekven\u010dn\u00edmu \u010dten\u00ed. Z\u00e1porn\u00e1 \u00faspora znamen\u00e1 zpomalen\u00ed. V\u00fdsledek mohou ovlivnit cache a rozd\u00edly v datech. Re\u00e1ln\u00fd \u010das na\u010d\u00edt\u00e1n\u00ed hry z\u00e1vis\u00ed tak\u00e9 na CPU a dekompresi.\n","SSD Gentle Refresh 12.0 \u2013 user guide\n\nGame mode: Games \u2192 Add folder or check installations on one volume \u2192 Apply selection. Start Game Scan from the main window. Rescan after filter changes. Refresh requires the matching queue. \u00d7 exits game mode.\n\nEZ uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1\u20135 \u00d74 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.\n\nBack up important data first. Stop testing a drive with read errors or critical SMART warnings and prioritize data recovery. Neither a sample nor a completed scan proves that an SSD is healthy.\n\nAutomatic profile\nSelect a drive card in Pro. The check mark shows a matching speed threshold and minimum file size. Gen5 uses 3500 MB/s, Gen4 2500, Gen3 1500, each with 8 MiB minimum. SATA/ATA uses 250 MB/s and 4 MiB. Current NVMe generation takes precedence over the maximum. Unknown generations and USB leave settings unchanged. Check the threshold manually for a narrower link or USB bridge.\nDrive selection preserves the method and safeguards. Manual edits stay until another drive selection. Disable Profile by generation in Settings and save to keep manual settings across restarts. Clicking an actual preset still changes the method. EZ uses its own defaults, including V4 for Windows.\n\n1. Age and files\nEnable History and map, save and run a regular Scan. Open Age and files in SSD Lab, choose a run and click a bucket or search by path. Colour represents the share of bytes in files below their AVG threshold. Grey means unmeasured. AVG divides total bytes by estimated read time. P5 is the average file P5.\nAge uses modification time. It cannot date physical NAND writes. Last known refresh matches path, size and timestamp. Set a minimum age in days under Settings, save and rescan. Zero disables the filter. With filtering enabled, Refresh requires a matching queue. Age alone never triggers writes.\n\n2. Quick Scan\nOpen Quick Scan in EZ or SSD Lab. Choose 0.25%, 2% or 10%. The sampler enumerates eligible files of 4 MiB or more. It samples each age and size class, rounding up to at most 512 files per class. It reads a 4 MiB block per sampled file and repeats slow reads twice, using the median. Up to 100 slowest samples are displayed. Percentages refer to file counts. Byte totals include rereads. A regular Scan is required to build a refresh queue.\nFor device sampling, choose a drive root and open Latency and LBA \u2192 Whole disk as administrator. Select 0.25%, 2%, 10% or Full. Confirm the disk number and size. The percentage now applies to the whole device, including other partitions. Samples are evenly distributed and sector aligned. Calibration and retries do not increase coverage. This test never writes raw sectors.\n\n3. Coverage and resume\nChoose a pass under Coverage. Each of the 512 cells tracks measured bytes. Blue indicates partial coverage, green complete, orange a latency over the limit and red repeated exceedances in the retained history. Click a cell for LBAs, peak latency, last time and visit count. Compare like block sizes and time limits. LBAs do not show physical NAND placement.\nThe local database retains 30 passes per device and layout, independently of file history. After stopping a Full read, select that pass and Resume. A crash may require rereading about ten seconds of work. Resume requires matching device and layout information and is unavailable for read errors. Rescan files after moves to rebuild file mappings.\n\n4. Interpreting slowdowns\nAge and files flags I/O or health problems, temperatures of at least 65 \u00b0C, concurrent load, transient and persistent slow reads. For age comparisons we require three files per included bucket. The age hint appears when older buckets achieve less than 65% of the speed of younger ones. These are clues. Recheck under low load after cooling. If everything is slower, check Connection.\n\n5. Budget\nSelect files in the queue, open Budget and set GiB. Rank by seconds saved per GiB, largest time saving or smallest write. Savings assume reaching each file's AVG threshold. Busy files, repeated low gains and non-positive estimates are omitted. Selective mode uses confirmed ranges to estimate cost. Only the first 200 suggestions are displayed. Totals and selection include all proposals.\nKeep only these files selected changes the queue without starting Refresh. The greedy plan is approximate. The separate write cap still applies. Logical write volume differs from physical NAND activity.\n\n6. Long-term results\nEnable checks after 30, 90 and 180 days in Schedule. Checks after 24 hours, seven days and reboot remain separate. Only future SHA-verified refreshes are scheduled. The app must be running with the drive connected. Results use actual measurement dates. Changed or unavailable files do not count as successful checks. Results V1\u2013V4 lists medians and individual records. Dots indicate pending work and a warning indicates a failed check.\n\n7. Games\nOpen Game mode or SSD Lab \u2192 Games. Check detected installations, add folders or the current target, then Apply selection. Detection looks for Steam, Epic, GOG, Ubisoft, EA and Battle.net. Some locations may require manual selection.\nChoose folders on one volume. The target shows their common path. Game Scan and Quick Scan only visit selected trees. Parents include nested folders. Your selection is saved locally. Close the dialog without applying to discard changes. \u00d7 exits game mode.\nFor one folder or drive enable Archives only on the main screen. This extension filter includes .bin and .dat and is mandatory for whole drives. Choose a game folder instead of an entire system volume. Known saves, settings and mods are excluded by default and always in V4. Review custom locations manually.\nClose games, launchers and updates. Start Game Scan from the main window. Process checks are optional for scans and mandatory for refresh. Detection is best effort. Rescan after changes and review the queue before refreshing. Quick Scan does not create a queue.\n\n8. File explorer\nClick a file under Age and files. The strip shows peak latency by position. Up to 32 slowest blocks include offset, throughput, latency, starting LBA when available and captured retry speeds. P99 requires 100 reads. Click an offset for three new reads. File and volume identity must still match. This does not change the queue.\n\n9. Connection\nCompare active and maximum PCIe generation and width. Windows may expose model, firmware revision, bus, sector and cluster sizes, device TRIM support and BitLocker status. Drivers and USB bridges can hide information. Missing values are inconclusive. Device support does not prove a specific TRIM ran.\n\n10. Comparing methods and estimating time\nSelect a volume and open Results V1\u2013V4. The comparison uses successful SHA-verified refreshes from 10.2 onward with measured before and after speeds. Compare different similar files under similar load. Experimental groups take the latest refresh per path, using the same read block size, file size class and 250 MB/s starting speed band. Equal sample counts are used across represented methods in a group. No benchmark writes are performed. V4 still requires its protected workflow.\nThe estimated time is the sum of each file's decimal MB divided by its measured MB/s. Savings compare one sequential read before and after. Negative values mean slower reads. Caching, CPU and decompression can affect actual game loading times.\n"))+'</div>'}
 function xhelp(){
  return [['safe','v4 System Safe',lx('Nyní přímo v hlavním seznamu Metoda obnovy jako v4 System Safe. Pro systémový disk: jen Move, povinné SHA-256, SMART, teplota, Anti-jitter a systémové výluky.','Now directly in the main Refresh method dropdown as v4 System Safe. For OS drives: Move only, mandatory SHA-256, SMART, temperature, Anti-jitter and system exclusions.')],...xfields(),...xplans(),['','Scan → Refresh',lx('Zálohuj. Ulož volby, vypni Full Refresh a spusť Scan. Pro System Safe a Selective použij jeho dokončenou frontu na témže místním NTFS se stejnou velikostí bloku. Přepínače mají přednost před hlavním panelem. Při chybějícím SMART se chráněný zápis zablokuje.','Back up first. Save settings, turn off Full Refresh and run Scan. Protected modes require its complete queue on the same local NTFS with identical block size. Switches override main settings. Missing SMART blocks protected writes.')],
  ['','Score · 0–100',lx('Vyšší skóre značí větší zpomalení. Zohledňuje AVG, P5, nejhorší blok, podíl pomalých bloků, historii, teplotu, zátěž a opakování. O zápisu rozhodují prahy. Velikostní hranice jsou 16, 64, 256 a 1024 MiB.','Higher scores mean more slowdown. Uses AVG, P5, worst block, slow fraction, history, temperature, load and retest. Thresholds control writes. Size boundaries are 16, 64, 256 and 1024 MiB.')],
@@ -16409,6 +17132,7 @@ async function prepare113(cfg,target){
 
 function full4Active(){return state.uiMode!=='ez'&&$('methodSelect').value==='safe'&&!!$('full4')?.checked}
 function syncScope4(){
+ if($('cal12'))$('cal12').hidden=full4Active();
  if(!$('scope4'))return;
  const safe=state.uiMode!=='ez'&&$('methodSelect').value==='safe';
  if(!safe)$('slow4').checked=true;
@@ -16472,14 +17196,14 @@ function review4(q,p,cfg,warning=''){
 function build11(){
  $('methodNotice').insertAdjacentHTML('beforebegin','<div id="methodCard"><button class="mini-link" id="learn11" onclick="methodHelp11()"></button><b id="methodName"></b><div id="methodDesc"></div></div>');
  $('methodCard').append($('methodNotice'));
- $('methodCard').insertAdjacentHTML('afterend',`<div id="scope4" hidden style="background:#192233;border:1px solid #35445c;padding:8px;border-radius:7px;line-height:1.55;font-size:12px">
+ $('methodCard').insertAdjacentHTML('afterend',`<div id="scope4" hidden style="background:var(--surface-2);color:var(--text);border:1px solid var(--border-strong);padding:8px;border-radius:7px;line-height:1.55;font-size:12px">
  <b id="scopeTitle4"></b>
  <label style="display:block"><input type="radio" name="scope4" id="slow4" checked> <span id="slowLabel4"></span></label>
  <label style="display:block"><input type="radio" name="scope4" id="full4"> <span id="fullLabel4"></span></label>
  <div id="extra4"><label><input id="measure4" type="checkbox" checked> <span id="measureLabel4"></span></label>
- <div id="risk4" style="color:#ffca73"></div></div></div>`);
+ <div id="risk4" style="color:var(--scope-warning,#ffca73)"></div></div></div>`);
  $('scope4').onchange=()=>{syncMethodLocks();updateStartButton()};
- $('customProfBar').insertAdjacentHTML('afterend','<div class="adv-only" id="profile11"></div>');
+ $('customProfBar').insertAdjacentHTML('afterend','<div class="adv-only" id="profile11"></div><div class="adv-only" id="cal12"></div>');
  const old=['secWhat','secFilters'].map(k=>document.querySelector('[data-i18n="'+k+'"]').parentElement.parentElement);
  for(const [id,cs,en,keys] of folds11){
   const fold=document.createElement('details');fold.id='fold'+id;fold.className='adv-only fold11';
@@ -16596,7 +17320,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v11.3.2")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v12.0")
     except Exception:
         pass
 
@@ -16687,7 +17411,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v11.3.2",
+                    "SSD Gentle Refresh v12.0",
                     0x10,
                 )
             sys.exit(1)
@@ -16696,7 +17420,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v11.3.2",
+                "SSD Gentle Refresh v12.0",
                 0x10,
             )
         sys.exit(1)

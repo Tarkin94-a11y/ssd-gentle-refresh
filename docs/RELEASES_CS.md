@@ -2,6 +2,16 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v12.0 · Od Scanu k ověřenému výsledku
+
+- **Kalibrace disku.** Volitelné učení z dokončených Scanů, kontrola bloku, aktivního připojení, rozptylu, teploty, vytížení a platnosti. EZ převezme vhodný profil, Pro zobrazí doporučení.
+- **Heatmapa.** Podíl pomalých bajtů, AVG, P5 a původní Minimum. Trojice před, po a rozdíl zůstává srovnatelná i po přesunu. Výsledek lze přepnout na pozdější přeměření a uložit do PNG.
+- **Účinnost obnovy.** Kontrolní čtení ověří identitu, čas, velikost a SHA-256. Panel odděluje výsledek operace, přenosovou rychlost a potvrzený přínos. Trend porovnává vhodná měření téhož souboru.
+- **Rozpočet a hry.** Plánování zohledňuje překryv clusterů a předchozí neúspěšné zrychlení. Volitelná pauza vyhodnocuje poslední výsledky. Herní režim kontroluje procesy, manifesty a výluky. Výběr rozsahu V4 je čitelný i ve světlém režimu.
+- **Sestavení.** Rozdělené zdroje, přenosné EXE, metadata, SBOM, podklady pro podepisování a regrese v CI. Podpis není aktivní.
+
+[Obrázkový návod](GUIDE_12_CS.md) · [Rozsah testů](TESTS_12.md)
+
 ## v11.3.2 · Spolehlivější fronta a tepelná ochrana Scanu
 
 **Před obnovou zkontroluj výběr souborů.** Pokud po Scanu změníš volbu **Systémové složky** nebo **Min. velikost**, vrať původní hodnoty nebo spusť nový Scan. Aplikace při neshodě zastaví spuštění před zápisem. Platí to i při změně metody, která přenastaví tyto volby. Například po zvýšení minima ze 4 na 2 048 MiB se soubor o velikosti 1 GiB ze staré fronty neobnoví.

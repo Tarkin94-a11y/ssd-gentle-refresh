@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-11.3.2_WebView-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-12.0-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -33,11 +33,17 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[v11.3.2 · Ochrana fronty a Scanu](docs/RELEASES_CS.md)** · Ukládání výběru v pořadí kliknutí, kontrola rozsahu, teplotní pauzy při Scanu a jasnější varování V4.
+**[v12.0 · Co se po obnově opravdu změnilo?](docs/GUIDE_12_CS.md)**
 
-**Novinky ve v11.3** · [Návod s obrázky](docs/GUIDE_11_3_CS.md) · [Podrobný changelog](docs/RELEASES_CS.md)
+Změř rychlost souborů, vyber zápisy podle odhadovaného přínosu a přeměř jen obnovené soubory. Trojice map ukáže, kde ubyla pomalá data. EZ využije kalibraci disku automaticky, Pro ponechá rozhodnutí na tobě.
 
-**[Stabilní verze pro Windows x64 · v11.3.2](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.3.2)** · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Výsledky testů](docs/RELEASES_CS.md)
+[![Mapy ve v12 se simulovanými hodnotami](docs/v12/maps-cs.png)](docs/GUIDE_12_CS.md)
+
+Přenosné EXE není podepsané. Ochranu Windows ponech zapnutou. [Testy](docs/TESTS_12.md) · [Odinstalování](docs/UNINSTALL.md) · [Soukromí](PRIVACY.md) · [Sestavení](docs/BUILD_12.md)
+
+**Ochrany Windows** · [Návod s obrázky](docs/GUIDE_11_3_CS.md) · [Podrobný changelog](docs/RELEASES_CS.md)
+
+**[Stabilní verze pro Windows x64 · v12.0](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v12.0)** · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Výsledky testů](docs/RELEASES_CS.md)
 
 Při 60 % odhadované životnosti už samotné opotřebení nezastaví scan. U systémového svazku lze ověřit Windows před obnovou i po ní. Vytvoření bodu obnovení je dobrovolné.
 
@@ -109,7 +115,7 @@ Po výběru disku nebo složky EZ ukáže připojení, práh a metodu. Běžný 
 
 ### Aktualizace a chybějící ikona
 
-Při potížích s přechodem z 10.2 stáhni 11.3.2 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v11.3.2.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
+Při potížích s přechodem z 10.2 stáhni 12.0 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v12.0.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
 
 Ve verzích 10.3 až 11.0 ukládá SSD Lab nové verze do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Po uložení znovu ověří velikost a SHA-256. Soubor nespouští ani nepřepisuje. Přenosná historie a nastavení zůstávají u původního EXE. Chceš-li je zachovat, ukonči starou verzi a umísti ověřené EXE do stejné místní složky jako dosud. Před stěhováním z OneDrivu zálohuj celou složku s daty programu.
 
@@ -177,10 +183,10 @@ V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v11.3.2_webview.py
+pythonw .\src\ssd_gentle_refresh_v12.0_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v11.3.2.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v12.0.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Spuštění testů
 
@@ -265,7 +271,7 @@ Pokud ti **SSD Gentle Refresh** pomohl nebo ušetřil čas:
   <br />
   <a href="https://ko-fi.com/tarkin94"><img src="https://img.shields.io/badge/Podpořit_na-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Podpořit na Ko-fi" /></a>
   <a href="https://paypal.me/Tarkin94"><img src="https://img.shields.io/badge/Podpořit_přes-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="Podpořit přes PayPal" /></a>
-- Dej repozitáři hvězdičku ⭐ a poděl se o zpětnou vazbu v [Issues](../../issues).
+- Dej repozitáři hvězdičku ⭐ a poděl se o zpětnou vazbu v [Issues](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/issues).
 
 ---
 

@@ -1,3 +1,11 @@
+## 12.0
+
+The calibration12 table keys profiles by volume and block. The baseline uses half the stable median and P5 at 60% of AVG. Expiration is 30 days. Missing identity falls back to a preset. Queue replay requires verifiable volume and file identities.
+
+Measured bytes project onto original NTFS extents at 8,192 cells, grouped into 512 or 2,048 for smaller views. Average uses summed bytes and durations. File P5 uses the lowest file P5 in each region. Verification matches post-refresh identity and SHA-256. A failed check is not credited as a gain. Paired maps may be unavailable for missing extents or files with more than 16,384 extents.
+
+41 source units share one namespace at build time. See docs/GUIDE_12_EN.md and docs/TESTS_12.md.
+
 ## 11.3
 
 Windows volume detection uses the volume GUID. SFC /verifyonly and DISM health checks request no repairs. Restore point creation is opt-in. SMART wear alone permits reading. File refresh requires confirmation below 30% remaining life and stops below 10%. See docs/GUIDE_11_3_EN.md and docs/TESTS_11_3_EN.md.

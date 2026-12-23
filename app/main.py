@@ -1,0 +1,157 @@
+def main() -> None:
+    if os.name != "nt":
+        print("Tento program je určen výhradně pro Windows. / This program runs on Windows only.")
+        sys.exit(1)
+
+    try:
+        kernel32.SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX)
+    except Exception:
+        pass
+
+    wv2_dir = ""
+    for _base in (tempfile.gettempdir(), os.environ.get("LOCALAPPDATA") or ""):
+        if not _base:
+            continue
+        try:
+            cand = os.path.join(_base, "SSDGentleRefresh_WebView2_v919", f"pid_{os.getpid()}")
+            os.makedirs(cand, exist_ok=True)
+            wv2_dir = cand
+            break
+        except OSError:
+            continue
+    if not wv2_dir:
+        try:
+            wv2_dir = tempfile.mkdtemp(prefix="SSDGentleRefresh_wv2_")
+        except OSError:
+            wv2_dir = ""
+
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        pass
+
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v12.0")
+    except Exception:
+        pass
+
+    try:
+        import webview
+    except ImportError:
+        print("Chybí knihovna pywebview! / Missing pywebview! Install: pip install pywebview")
+        sys.exit(1)
+
+    api = RefreshBackendAPI()
+    checking=len(sys.argv)==3 and sys.argv[1] in ('--sgr-restart','--sgr-probe')
+    probe=checking and sys.argv[1]=='--sgr-probe'
+    if checking:
+        if not re.fullmatch(r'sgr20\.update-[a-f0-9]{32}',sys.argv[2]):
+            raise ValueError('Update stage')
+        exe=_app_binary()
+        stage=exe.parent/sys.argv[2]
+        if exe.name.lower()!=STABLE_EXE.lower() or not stage.is_dir() or stage.resolve()!=stage:
+            raise ValueError('Invalid update destination')
+        api._checking_start=True
+        api._update_stage=stage
+    win_title = api._compute_window_title()
+    api._win_title = win_title
+
+    win_w, win_h = 1280, 860
+    if user32 is not None:
+        try:
+            wa = (ctypes.c_long * 4)()
+            if user32.SystemParametersInfoW(0x0030, 0, wa, 0):  # SPI_GETWORKAREA
+                avail_w = max(800, int(wa[2] - wa[0]))
+                avail_h = max(600, int(wa[3] - wa[1]))
+                win_w = min(win_w, max(1020, avail_w - 24))
+                win_h = min(win_h, max(640, avail_h - 24))
+        except Exception:
+            pass
+    start_bg = "#f3f6fb" if api._theme == "light" else "#0c111b"
+    window = webview.create_window(
+        win_title,
+        html=HTML_UI,
+        js_api=api,
+        width=win_w,
+        height=win_h,
+        min_size=(min(1020, win_w), min(640, win_h)),
+        background_color=start_bg,
+        hidden=probe,
+    )
+    api._window = window
+
+    def _watch_start():
+        if checking:
+            deadline=time.monotonic()+70
+            while api._checking_start and time.monotonic()<deadline:
+                time.sleep(.25)
+            if probe or api._checking_start:
+                window.destroy()
+                return
+            time.sleep(6)
+        if getattr(sys,'frozen',False) and not api._admin_mode and not api._opt20['diagnostic']:
+            if Path(sys.executable).name.lower()==STABLE_EXE.lower():
+                _prune_updates(Path(sys.executable))
+    threading.Thread(target=_watch_start,daemon=True).start()
+
+    def _on_closing():
+        if not api._before_exit():
+            return False
+
+    try:
+        window.events.closing += _on_closing
+    except Exception:
+        pass
+
+    threading.Thread(
+        target=apply_win11_frame_theme, args=(win_title, api._theme, True), daemon=True
+    ).start()
+
+    try:
+        if wv2_dir:
+            webview.start(gui="edgechromium", storage_path=wv2_dir, private_mode=False)
+        else:
+            webview.start(gui="edgechromium")
+    except TypeError:
+        try:
+            if wv2_dir:
+                os.environ["WEBVIEW2_USER_DATA_FOLDER"] = wv2_dir
+            webview.start(gui="edgechromium")
+        except Exception as e2:
+            if user32 is not None:
+                user32.MessageBoxW(
+                    None,
+                    f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
+                    "SSD Gentle Refresh v12.0",
+                    0x10,
+                )
+            sys.exit(1)
+    except Exception as e:
+        if user32 is not None:
+            user32.MessageBoxW(
+                None,
+                f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
+                "SSD Gentle Refresh v12.0",
+                0x10,
+            )
+        sys.exit(1)
+    finally:
+        api._shutdown_graceful(timeout_s=4.0)
+        try:
+            api._after_exit()
+        except Exception as exc:
+            user32.MessageBoxW(None,str(exc),"SSD Gentle Refresh · Update",0x10)
+        if wv2_dir and os.path.isdir(wv2_dir):
+            shutil.rmtree(wv2_dir, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2]==['--sgr-apply']:
+        try:
+            _update_worker(*sys.argv[2:])
+        except Exception as exc:
+            user32.MessageBoxW(None,'Aktualizace se nezdařila / Update failed.\\n'+str(exc)+'\\n'+sys.executable,
+                               "SSD Gentle Refresh",0x10)
+            sys.exit(1)
+    else:
+        main()

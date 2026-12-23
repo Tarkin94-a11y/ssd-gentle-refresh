@@ -23,3 +23,8 @@ Thumbs.db
 .vscode/
 .idea/
 .env
+
+!SSDGentleRefresh_v12.0.spec
+tools/run-*/
+.coverage*
+coverage12.json

@@ -1,16 +1,10 @@
 @echo off
 setlocal
-echo Building SSD Gentle Refresh v11.3.2 WebView...
-python -m pip install -r requirements.txt
-if errorlevel 1 exit /b 1
-
-pyinstaller --onefile --console --hide-console hide-early --clean ^
-  --icon="assets\ssd_felcar.ico" ^
-  --add-data "assets\ssd_felcar.ico;." ^
-  --name SSDGentleRefresh_v11.3.2 ^
-  "src\ssd_gentle_refresh_v11.3.2_webview.py"
-
-if errorlevel 1 exit /b 1
-echo.
-echo Build complete: dist\SSDGentleRefresh_v11.3.2.exe
+cd /d "%~dp0"
+python -m pip install -r requirements.txt || exit /b 1
+python tools\assemble.py --check || exit /b 1
+python tools\regression.py || exit /b 1
+python -m PyInstaller --clean --noconfirm SSDGentleRefresh_v12.0.spec || exit /b 1
+python tools\inventory.py || exit /b 1
+echo Build ready in dist
 endlocal

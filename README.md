@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-11.3.2_WebView-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-12.0-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -33,11 +33,17 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[v11.3.2 · Queue and scan safeguards](CHANGELOG.md)** · Ordered selection updates, scope checks, thermal pauses during Scan and clearer V4 warnings.
+**[v12.0 · Did the refresh help?](docs/GUIDE_12_EN.md)**
 
-**New in v11.3** · [Windows checks, optional restore point and SMART thresholds](docs/GUIDE_11_3_EN.md) · [Changelog](CHANGELOG.md)
+Measure file speeds, prioritize likely time savings under a write budget and recheck only the refreshed files. Compare the same bytes before and after the operation. EZ can use a calibrated threshold automatically. Pro keeps the decision with you.
 
-**[Download v11.3.2 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v11.3.2)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
+[![Before, recheck and change maps with synthetic readings](docs/v12/maps-en.png)](docs/GUIDE_12_EN.md)
+
+The portable EXE is unsigned. Keep Windows protections enabled. [Test report](docs/TESTS_12.md) · [Build](docs/BUILD_12.md) · [Privacy](PRIVACY.md) · [Code signing](CODE_SIGNING.md) · [Removal](docs/UNINSTALL.md)
+
+**Windows safeguards** · [Windows checks, optional restore point and SMART thresholds](docs/GUIDE_11_3_EN.md) · [Changelog](CHANGELOG.md)
+
+**[Download v12.0 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v12.0)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
 
 Scans can now continue at 60% estimated life if wear is the only issue. For the Windows volume, review integrity checks and an optional restore point before refresh. [Verification and limitations](docs/TESTS_11_3_EN.md)
 
