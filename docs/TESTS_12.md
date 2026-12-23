@@ -10,7 +10,7 @@
 | Statement coverage | 7,345 of 8,615 Python statements, 85.26%, zero exclusions. 1,270 statements remain untested |
 | Signed publisher policy | Matching, foreign signer and trust service failure simulated. No real signing certificate |
 | EXE upgrade | Passed. Isolated v11.3.2 updater code staged a copy of the old EXE, swapped to v12.0 and launched the hidden WebView2 readiness probe. Verified tag, old backup hash and retained SQLite history marker. No GitHub transaction or changes to installed shortcuts |
-| Packaging | Windows version resources and executable digest checked. Local inventory generated. CI workflow has not run on GitHub |
+| Packaging | Windows version resources and executable digest checked. Local inventory generated. [GitHub Actions](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml) reports hosted checks separately |
 
 ## What was measured
 

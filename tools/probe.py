@@ -17,7 +17,11 @@ else:
     assert run.resolve().parent==here and run.name.startswith('run-') and run.parent==here and root==Path(root.anchor) and root.drive.upper()!='C:'
 log=(run/'test.log').open('x',encoding='utf8')
 def out(*x):print(*x,file=log,flush=True);print(*x,flush=True)
-sys.stderr=log
+if local and os.getenv('GITHUB_ACTIONS')=='true':
+    import faulthandler
+    faulthandler.dump_traceback_later(120,exit=True)
+else:
+    sys.stderr=log
 repo=here.parent
 raw=next((repo/'src').glob('ssd*12.0*.py')).read_bytes()
 assert hashlib.sha256(raw).hexdigest() in (repo/'tests/test_v100.py').read_text('utf8')
@@ -273,7 +277,10 @@ fail=0
 for name,fn in cases:
     out('RUN',name)
     try:fn();out('END',name)
-    except Exception:traceback.print_exc(file=log);fail+=1;log.flush()
+    except Exception:
+        traceback.print_exc(file=sys.stderr if local else log)
+        fail+=1
+        log.flush()
 out('failures',fail)
 if local:
     sys.stderr=sys.__stderr__

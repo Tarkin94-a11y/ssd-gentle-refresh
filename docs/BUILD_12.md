@@ -1,6 +1,6 @@
 # Building and testing v12
 
-Windows 10/11 x64, Python 3.13 x64 and WebView2. Use a clean virtual environment and run build.bat from the repository root. The build checks the generated script, runs the Python suite, builds one portable executable with version resources and generates inventory and checksum files. Unsigned RC builds are intended for local validation.
+Windows 10/11 x64, Python 3.13 x64 and WebView2. Use a clean virtual environment and run build.bat from the repository root. The build checks the generated script, runs the Python suite, builds one portable executable with version resources and generates inventory and checksum files. The published v12.0 executable is unsigned.
 
 ## Source layout
 
