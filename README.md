@@ -29,6 +29,10 @@
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green" />
+  <img alt="Built with Codex · GPT-6.3 Astra" src="https://img.shields.io/badge/Built_with_Codex-GPT--6.3_Astra-0f766e" />
+</p>
+
+<p align="center">
   <a href="https://ko-fi.com/tarkin94"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support_me-ff5e5b?logo=ko-fi&logoColor=white" /></a>
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
