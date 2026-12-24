@@ -1,15 +1,15 @@
 VSVersionInfo(
- ffi=FixedFileInfo(filevers=(13,0,0,0),prodvers=(13,0,0,0),mask=0x3f,flags=0x0,OS=0x40004,fileType=0x1,subtype=0,date=(0,0)),
+ ffi=FixedFileInfo(filevers=(13,0,1,0),prodvers=(13,0,1,0),mask=0x3f,flags=0x0,OS=0x40004,fileType=0x1,subtype=0,date=(0,0)),
  kids=[
   StringFileInfo([StringTable('040904b0',[
     StringStruct('CompanyName','Tarkin94-a11y'),
     StringStruct('FileDescription','SSD Gentle Refresh for Windows x64'),
-    StringStruct('FileVersion','13.0.0.0'),
+    StringStruct('FileVersion','13.0.1.0'),
     StringStruct('InternalName','SSDGentleRefresh'),
     StringStruct('LegalCopyright','Copyright (c) SSD Gentle Refresh contributors. MIT License.'),
-    StringStruct('OriginalFilename','SSDGentleRefresh_v13.0.exe'),
+    StringStruct('OriginalFilename','SSDGentleRefresh_v13.0.1.exe'),
     StringStruct('ProductName','SSD Gentle Refresh'),
-    StringStruct('ProductVersion','13.0.0.0'),
+    StringStruct('ProductVersion','13.0.1.0'),
     StringStruct('Comments','Stable release. https://github.com/Tarkin94-a11y/ssd-gentle-refresh')
   ])]),
   VarFileInfo([VarStruct('Translation',[1033,1200])])

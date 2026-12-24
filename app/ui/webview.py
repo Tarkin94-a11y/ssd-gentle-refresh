@@ -3,7 +3,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v13.0 WebView</title>
+<title>SSD Gentle Refresh v13.0.1 WebView</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -696,7 +696,16 @@ body.ui-ez .top-actions>#holiday13{display:inline-flex!important}
 .festive13 .wSteps button.now{box-shadow:inset 0 -3px #d4ae68}
 .festive13 #guide13{background:radial-gradient(ellipse at 87% 90%,#16846817,transparent 58%)}
 #garland13{display:none;pointer-events:none}
-.festive13 #garland13{display:block;flex:1 1 0;min-width:0;height:32px;background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22126%22%20height%3D%2232%22%3E%3Cpath%20d%3D%22M0%203Q63%2030%20126%203%22%20stroke%3D%22%2371948b%22%20fill%3D%22none%22/%3E%3Cpath%20d%3D%22M10%207v5%22%20stroke%3D%22%23c8d6bb%22/%3E%3Ccircle%20cx%3D%2210%22%20cy%3D%2213%22%20r%3D%228%22%20fill%3D%22%23ffb346%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%2210%22%20cy%3D%2213%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%23ffb346%22/%3E%3Cpath%20d%3D%22M35%2014v5%22%20stroke%3D%22%23c8d6bb%22/%3E%3Ccircle%20cx%3D%2235%22%20cy%3D%2220%22%20r%3D%228%22%20fill%3D%22%23ff7585%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%2235%22%20cy%3D%2220%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%23ff7585%22/%3E%3Cpath%20d%3D%22M63%2016v5%22%20stroke%3D%22%23c8d6bb%22/%3E%3Ccircle%20cx%3D%2263%22%20cy%3D%2222%22%20r%3D%228%22%20fill%3D%22%23ffe9a8%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%2263%22%20cy%3D%2222%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%23ffe9a8%22/%3E%3Cpath%20d%3D%22M91%2014v5%22%20stroke%3D%22%23c8d6bb%22/%3E%3Ccircle%20cx%3D%2291%22%20cy%3D%2220%22%20r%3D%228%22%20fill%3D%22%236be8ca%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%2291%22%20cy%3D%2220%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%236be8ca%22/%3E%3Cpath%20d%3D%22M116%207v5%22%20stroke%3D%22%23c8d6bb%22/%3E%3Ccircle%20cx%3D%22116%22%20cy%3D%2213%22%20r%3D%228%22%20fill%3D%22%23ffc361%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%22116%22%20cy%3D%2213%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%23ffc361%22/%3E%3C/svg%3E") center top / 126px 32px repeat-x}
+.festive13 #garland13{display:block;position:relative;flex:1 1 0;min-width:0;height:32px;background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22126%22%20height%3D%2232%22%3E%3Cpath%20d%3D%22M0%203Q63%2030%20126%203%22%20stroke%3D%22%2371948b%22%20fill%3D%22none%22/%3E%3Cpath%20d%3D%22M10%207v5%22%20stroke%3D%22%23c8d6bb%22/%3E%3Cpath%20d%3D%22M35%2014v5%22%20stroke%3D%22%23c8d6bb%22/%3E%3Cpath%20d%3D%22M63%2016v5%22%20stroke%3D%22%23c8d6bb%22/%3E%3Cpath%20d%3D%22M91%2014v5%22%20stroke%3D%22%23c8d6bb%22/%3E%3Cpath%20d%3D%22M116%207v5%22%20stroke%3D%22%23c8d6bb%22/%3E%3C/svg%3E") left top repeat-x}
+/* Two five-bulb spans keep the alternating circuits aligned across seams. */
+#garland13::before,#garland13::after{content:"";position:absolute;inset:0}
+#garland13::before{background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22252%22%20height%3D%2232%22%3E%3Ccircle%20cx%3D%2210%22%20cy%3D%2213%22%20r%3D%228%22%20fill%3D%22%23ffb346%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%2210%22%20cy%3D%2213%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%23ffb346%22/%3E%3Ccircle%20cx%3D%2263%22%20cy%3D%2222%22%20r%3D%228%22%20fill%3D%22%23ffe9a8%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%2263%22%20cy%3D%2222%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%23ffe9a8%22/%3E%3Ccircle%20cx%3D%22116%22%20cy%3D%2213%22%20r%3D%228%22%20fill%3D%22%23ffc361%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%22116%22%20cy%3D%2213%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%23ffc361%22/%3E%3Cg%20transform%3D%22translate%28126%200%29%22%3E%3Ccircle%20cx%3D%2235%22%20cy%3D%2220%22%20r%3D%228%22%20fill%3D%22%23ff7585%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%2235%22%20cy%3D%2220%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%23ff7585%22/%3E%3Ccircle%20cx%3D%2291%22%20cy%3D%2220%22%20r%3D%228%22%20fill%3D%22%236be8ca%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%2291%22%20cy%3D%2220%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%236be8ca%22/%3E%3C/g%3E%3C/svg%3E") left top repeat-x}
+#garland13::after{background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22252%22%20height%3D%2232%22%3E%3Ccircle%20cx%3D%2235%22%20cy%3D%2220%22%20r%3D%228%22%20fill%3D%22%23ff7585%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%2235%22%20cy%3D%2220%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%23ff7585%22/%3E%3Ccircle%20cx%3D%2291%22%20cy%3D%2220%22%20r%3D%228%22%20fill%3D%22%236be8ca%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%2291%22%20cy%3D%2220%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%236be8ca%22/%3E%3Cg%20transform%3D%22translate%28126%200%29%22%3E%3Ccircle%20cx%3D%2210%22%20cy%3D%2213%22%20r%3D%228%22%20fill%3D%22%23ffb346%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%2210%22%20cy%3D%2213%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%23ffb346%22/%3E%3Ccircle%20cx%3D%2263%22%20cy%3D%2222%22%20r%3D%228%22%20fill%3D%22%23ffe9a8%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%2263%22%20cy%3D%2222%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%23ffe9a8%22/%3E%3Ccircle%20cx%3D%22116%22%20cy%3D%2213%22%20r%3D%228%22%20fill%3D%22%23ffc361%22%20opacity%3D%22.13%22/%3E%3Cellipse%20cx%3D%22116%22%20cy%3D%2213%22%20rx%3D%223%22%20ry%3D%224%22%20fill%3D%22%23ffc361%22/%3E%3C/g%3E%3C/svg%3E") left top repeat-x}
+@keyframes bulbs13{0%,43%{opacity:1}50%,93%{opacity:.22}100%{opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+ .festive13 #garland13::before,.festive13 #garland13::after{animation:bulbs13 1.6s ease-in-out infinite}
+ .festive13 #garland13::after{animation-delay:-.8s}
+}
 @media(max-width:1050px){.festive13 #garland13,.festive13 .wTitle:after{display:none}}
 </style>
 </head>
@@ -712,7 +721,7 @@ body.ui-ez .top-actions>#holiday13{display:inline-flex!important}
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v13.0</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v13.0.1</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno GPT-6.3 Astra</div>
       </div>
     </div>
@@ -1599,7 +1608,7 @@ const I18N = {
       </div>
       <div class="help-card">
         <h3>Scan všech souborů · jen čtení</h3><p>V Pro pod režimem běhu zvol samostatné tlačítko. Čte dostupné soubory bez běžných filtrů. Pevné odkazy měří jednou. Přeskočené položky najdeš v Export CSV. Stav dokončení neznamená úplné pokrytí. Nepřepisuje frontu. Pro obnovu spusť běžný Scan.</p><h3>Scan a rozsah měření</h3><p>Scan měří soubory po filtrech. Poměr porovnává změřené bajty s obsazeným místem při startu. Nejde o procento dokončení. V SSD Lab → Latence a LBA vyber Celý oddíl pro čtení všech logických bloků zvolené jednotky včetně volného místa. Celý disk zahrne i jiné oddíly. Oba testy vyžadují správce a nevytvářejí frontu obnovy.</p><h3>Pro v12.0</h3><p>V Aktualizacích můžeš vytvořit stálou kopii a zástupce. Před instalací zavři ostatní instance a spusť bez oprávnění správce. Záloha se ukládá do sgr20.update-… vedle EXE. Vlevo vyber metodu V1–V4. Pro V4 ji zvol už před Scanem. Rozbalovací skupiny si pamatují stav, zámky označují pevné volby. Tlačítko Aktualizace vedle Výchozí otevře SSD Lab a ověří dostupnost nové verze na GitHubu. Stažení potvrzuješ zvlášť.</p>
-<h3>Novinky v9.6–v13.0 WebView</h3>
+<h3>Novinky v9.6–v13.0.1 WebView</h3>
         <ul>
           <li><strong>10.3</strong> EZ používá aktuální generaci a šířku PCIe i pro systémový svazek s V4. Scan i Quick Scan rozpoznají disk podle složky. Gen1–5 ×4 mají základ 400, 800, 1500, 2500 a 3500 MB/s. Užší linky mohou práh snížit. SATA, ATA a USB mají 250 MB/s. Bez generace se použije 1500 MB/s, bez šířky základ generace. Náhradní práh ověř v Pro.</li>
           <li><strong>10.2</strong> SSD Lab → Latence a LBA. Test celého zařízení je pouze pro čtení.</li>
@@ -1984,7 +1993,7 @@ const I18N = {
       </div>
       <div class="help-card">
         <h3>Scan all files · read only</h3><p>Use the separate button under Run mode in Pro. It reads accessible files without regular filters. Hard links are counted once. Export CSV lists skipped entries. Finishing does not guarantee full coverage. The queue stays unchanged. Run a regular Scan before Refresh.</p><h3>Scan scope</h3><p>Scan measures eligible files. The ratio compares measured bytes with space used at startup, not job progress. SSD Lab → Latency and LBA → Whole partition reads all logical blocks in the selected partition including free space. Whole disk also includes other partitions. Both require administrator rights and leave the refresh queue untouched.</p><h3>Pro v12.0</h3><p>Updates can create a stable copy and shortcuts. Close other instances and run without elevation before installing. Backups are stored under sgr20.update-… next to the EXE. Select V1–V4 on the left. Choose V4 before scanning. Sections remember their state and locks mark fixed settings. Updates next to Defaults opens SSD Lab and checks GitHub. Downloading requires a separate click.</p>
-<h3>New in v9.6–v13.0 WebView</h3>
+<h3>New in v9.6–v13.0.1 WebView</h3>
         <ul>
           <li><strong>10.3</strong> The wizard uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1–5 ×4 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.</li>
           <li><strong>10.2</strong> SSD Lab → Latency and LBA. Whole-device testing is read only.</li>
@@ -4038,7 +4047,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "13.0 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "13.0.1 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -4425,7 +4434,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "13.0 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "13.0.1 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   restore11(info.layout11);
@@ -4796,7 +4805,7 @@ function exportPanels12(){
  if(!list.length)return;
  const out=document.createElement('canvas'),g=out.getContext('2d');
  out.width=1980;out.height=460;g.fillStyle='#101926';g.fillRect(0,0,out.width,out.height);
- g.fillStyle='#ecf4ff';g.font='bold 22px Segoe UI';g.fillText('SSD Gentle Refresh 13.0   /   '+lx('Pomalá data podle původního umístění','Slow data by original position'),24,34);
+ g.fillStyle='#ecf4ff';g.font='bold 22px Segoe UI';g.fillText('SSD Gentle Refresh 13.0.1   /   '+lx('Pomalá data podle původního umístění','Slow data by original position'),24,34);
  list.forEach((c,i)=>{g.fillText(c.previousElementSibling.textContent,24+655*i,76);g.drawImage(c,24+655*i,90,630,315)});
  g.font='18px Segoe UI';g.fillText(lx('Změna v procentních bodech · zelená zlepšení · červená zhoršení · tmavá bez měření','Percentage points · green improved · red regressed · dark unmeasured'),24,440);
  api12().save_png_data(out.toDataURL('image/png')).then(r=>hmNote(r.error||r.path||'PNG'))
@@ -4982,7 +4991,7 @@ function firstSetup111(){
 }
 function renderUpdates(b){
  const info=state.lastInitInfo,stable=!!(info?.stable&&info?.can_install);
- b.innerHTML='<h3>GitHub Releases · v'+xe(info?.version||'13.0')+'</h3><p>'+
+ b.innerHTML='<h3>GitHub Releases · v'+xe(info?.version||'13.0.1')+'</h3><p>'+
  lx('Bez účtu. Kontrola načte údaje z GitHubu. Stažení i instalace ověří SHA-256. Instalace vyžaduje internet i při ukončení.','No account needed. Checks read GitHub metadata. Download and installation verify SHA-256. Installation requires internet even on exit.')+'</p>'+
  updateOption('checkStartup',lx('Kontrolovat při spuštění','Check at startup'),xo.check_updates)+
  updateOption('autoDownload111',lx('Automaticky stáhnout po kontrole při spuštění','Automatically download after the startup check'),xo.auto_download)+

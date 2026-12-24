@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 s=(root/'tests/test_ui_100.py').read_text('utf-8-sig')
 exec(s[s.index('class MockUI'):s.index('w=webview.create_window')])
 m=MockUI()
-code=next((root/'src').glob('ssd*13.0*.py')).read_text('utf8')
+code=next((root/'src').glob('ssd*13.0.1*.py')).read_text('utf8')
 ui=next(ast.literal_eval(x.value) for x in ast.parse(code).body if isinstance(x,ast.Assign) and getattr(x.targets[0],'id',None)=='HTML_UI')
 out=root/'docs'/'v12'
 out.mkdir(exist_ok=True)
@@ -20,7 +20,7 @@ post=[None if not a else [a[0]*(.025 if i%7 else .7) if i%29 else 45,0,a[2]] for
 delta=[None if not a else [round(a[0]-b[0],1),0,a[2]] for a,b in zip(pre,post)]
 v['cells']=pre
 effect=dict(total=24,sha=24,mapped=24,allocation=24,verified=24,eligible=24,recovered=20,improved=2,slow=1,regressed=1,unknown=0,longterm=0,gain=46.2,bytes=6*2**30,details=[])
-data=dict(get_init_info=dict(m.get_init_info(),version='13.0 WebView',stable=True,can_install=True,admin=False),lab_options=m.lab_options(),lab_view=v,comparison12=dict(effect=effect,panels=[pre,post,delta]),calibration=dict(avg=4375,p5=2625,median=8750,count=39,reference=11240))
+data=dict(get_init_info=dict(m.get_init_info(),version='13.0.1 WebView',stable=True,can_install=True,admin=False),lab_options=m.lab_options(),lab_view=v,comparison12=dict(effect=effect,panels=[pre,post,delta]),calibration=dict(avg=4375,p5=2625,median=8750,count=39,reference=11240))
 errors=[]
 with sync_playwright() as pw:
  br=pw.chromium.launch(channel='msedge',headless=True)

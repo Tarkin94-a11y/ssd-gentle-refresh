@@ -1,3 +1,9 @@
+# Windows verification · v13.0.1
+
+498 Python tests passed under normal Windows permissions after two failures in the restricted sandbox. 428 WebView2 checks passed. Edge verified both alternating phases in light and dark modes and steady lights with reduced motion. The isolated v13.0 to v13.0.1 update verified the backup and database marker. No live SSD refresh was performed for this patch.
+
+Portable EXE SHA-256 be6eef3284baf6aea18a794145db62a9e62e7fe6b86ebfcb0a6672564befbe7d
+
 # Windows verification · v13.0
 
 - 498 Python regression tests and 428 WebView2 checks passed locally.

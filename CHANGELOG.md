@@ -2,6 +2,10 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v13.0.1 · Alternating Christmas lights
+
+The Christmas lights alternate every 0.8 seconds. Use the tree in the header to toggle decorations. The lights stay steady when the browser reports a preference for reduced motion. Scanning, thresholds and refresh methods are unchanged.
+
 ## [v13.0 · Guided refresh in five steps](docs/GUIDE_13_EN.md)
 
 The wizard replaces EZ. Compare recommended files with all slow files, review estimated writes and confirm your backup. Pro remains available. Toggle Christmas decorations with the tree in the header.

@@ -2,6 +2,10 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v13.0.1 · Vánoční světýlka
+
+Na vánočním řetězu se každých 0,8 sekundy střídají liché a sudé žárovky. Výzdobu přepneš stromkem v záhlaví. Pokud prohlížeč hlásí omezení pohybu, světýlka svítí trvale. Měření, prahy a metody obnovy zůstávají stejné.
+
 ## [v13.0 · Průvodce obnovou v pěti krocích](GUIDE_13_CS.md)
 
 Průvodce nahrazuje EZ. Po Scanu porovnej doporučené soubory se všemi pomalými, zkontroluj odhad zápisu a potvrď zálohu. Pro zůstává k dispozici. Stromkem v záhlaví přepneš vánoční motiv.

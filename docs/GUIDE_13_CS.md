@@ -1,4 +1,4 @@
-# SSD Gentle Refresh 13.0 · Průvodce obnovou
+# SSD Gentle Refresh 13.0.1 · Průvodce obnovou
 
 Průvodce nahrazuje EZ. Při prvním spuštění se otevře automaticky. Pokud máš uložený režim Pro, přepni se nahoře na Průvodce. Ukázkové snímky používají simulovaná data.
 
@@ -41,3 +41,5 @@ Zkontroluj počty obnovených a přeskočených souborů, chyby i případná up
 ## Vánoční motiv
 
 Klikni na stromek vedle přepínače světlého a tmavého vzhledu. Funguje v obou režimech. V prosinci se výzdoba zapne automaticky, uložená ruční volba má přednost. Barvy grafů a varování zůstávají stejné.
+
+Na vánočním řetězu se každých 0,8 sekundy střídají liché a sudé žárovky. Výzdobu přepneš stromkem v záhlaví. Pokud prohlížeč hlásí omezení pohybu, světýlka svítí trvale. Měření, prahy a metody obnovy zůstávají stejné.

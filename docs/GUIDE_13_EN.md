@@ -1,4 +1,4 @@
-# SSD Gentle Refresh 13.0 · Guided refresh
+# SSD Gentle Refresh 13.0.1 · Guided refresh
 
 The wizard replaces EZ. New users start here. If you saved Pro, select the wizard in the header. You can still use Pro for individual files, detailed plots and manual settings. Screenshots use simulated data.
 
@@ -31,3 +31,5 @@ Review completed, skipped and failed operations and any integrity alerts. Invest
 ## Christmas theme
 
 Use the tree beside the theme control in either mode. Decorations appear automatically in December unless you saved a manual choice. The lights and trees leave chart colours and warnings unchanged.
+
+The Christmas lights alternate every 0.8 seconds. Use the tree in the header to toggle decorations. The lights stay steady when the browser reports a preference for reduced motion. Scanning, thresholds and refresh methods are unchanged.

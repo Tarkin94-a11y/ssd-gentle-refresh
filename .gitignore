@@ -24,7 +24,7 @@ Thumbs.db
 .idea/
 .env
 
-!SSDGentleRefresh_v13.0.spec
+!SSDGentleRefresh_v13.0.1.spec
 tools/run-*/
 .coverage*
 coverage12.json

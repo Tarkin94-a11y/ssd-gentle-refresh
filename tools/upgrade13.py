@@ -1,12 +1,12 @@
-"""Use the v12.0 update transaction against two disposable copies. No network."""
+"""Use the v13.0 update transaction against two disposable copies. No network."""
 from pathlib import Path
 import tempfile,hashlib,types,shutil,sys,sqlite3
 old=Path(sys.argv[1]).resolve()
-new=Path('dist/SSDGentleRefresh_v13.0.exe').resolve()
-s=(old/'ssd_gentle_refresh_v12.0_webview.py').read_bytes()
-assert hashlib.sha256(s).hexdigest()=='41a64c44ff232cb33eff386e952c0ad656758a3d6119660935d1f7f0ef851fd9'
-exe=old/'SSDGentleRefresh_v12.0.exe'
-assert hashlib.sha256(exe.read_bytes()).hexdigest()=='71272ea7054f2f21fdba5ea32c7a8ae445bd9f92f2f0a021013ebd79b127f4d1'
+new=Path('dist/SSDGentleRefresh_v13.0.1.exe').resolve()
+s=(old/'ssd_gentle_refresh_v13.0_webview.py').read_bytes()
+assert hashlib.sha256(s).hexdigest()=='c08d8ac001ff15b69d167da145ecc2dfd7560d3651bd36a50d61fb53f9f32aa7'
+exe=old/'SSDGentleRefresh_v13.0.exe'
+assert hashlib.sha256(exe.read_bytes()).hexdigest()=='dcda36ae9b9bbdf6bcb32a9c381e6c17b3403065be66dc40ba5e1eb91ff1937a'
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)
     m=types.ModuleType('baseline')
@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as d:
     with m.closing(m.x_db(api)) as db:
         db.execute("insert into runs values('legacy',1,'test','test','DRY-RUN','{}')")
         db.commit()
-    info=dict(m._binary_info(new),tag='v13.0',name=new.name,newer=True)
+    info=dict(m._binary_info(new),tag='v13.0.1',name=new.name,newer=True)
     stage=m._stage_update(stable,info,new)
     m._replace_and_test(stable,stage,info,False)
     assert m._binary_info(stable)==m._binary_info(new)

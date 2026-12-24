@@ -1,6 +1,6 @@
 # Security Policy
 
-The v13.0 release is unsigned. [Signing policy](CODE_SIGNING.md) · [Privacy](PRIVACY.md) · [Test scope](docs/TESTS_13.md).
+The v13.0.1 release is unsigned. [Signing policy](CODE_SIGNING.md) · [Privacy](PRIVACY.md) · [Test scope](docs/TESTS_13.md).
 
 ## Self Update in v11.1
 
