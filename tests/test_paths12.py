@@ -49,15 +49,15 @@ class Paths(unittest.TestCase):
         exe.write_bytes(b'old')
         new=self.home/'candidate.exe'
         new.write_bytes(b'new')
-        info=dict(m._binary_info(new),newer=True,tag='v12.1')
+        info=dict(m._binary_info(new),newer=True,tag='v13.1')
         stage=m._stage_update(exe,info,new)
         with patch.object(m,'_app_binary',return_value=stage/'Previous.exe'),patch.object(m,'latest_release',return_value=info),patch.object(m,'_launch_checked',return_value=True):
-            self.assertRaises(ValueError,m._update_worker,'v12.1','bad','restart','keep')
-            self.assertRaises(ValueError,m._update_worker,'v12.1',info['sha256'],'bad','keep')
-            m._update_worker('v12.1',info['sha256'],'restart','keep')
+            self.assertRaises(ValueError,m._update_worker,'v13.1','bad','restart','keep')
+            self.assertRaises(ValueError,m._update_worker,'v13.1',info['sha256'],'bad','keep')
+            m._update_worker('v13.1',info['sha256'],'restart','keep')
             self.assertEqual(exe.read_bytes(),b'new')
             self.assertTrue((stage/'success.json').is_file())
-            self.assertRaises(ValueError,m._update_worker,'v12.1',info['sha256'],'restart','keep')
+            self.assertRaises(ValueError,m._update_worker,'v13.1',info['sha256'],'restart','keep')
     def test_files(self):
         f=str(self.home/'missing')
         with patch.object(os,'startfile') as start,patch.object(m.subprocess,'Popen') as launch:

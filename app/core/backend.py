@@ -288,7 +288,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
             "version": 1,
             "lang": DEFAULT_LANG,
             "theme": "dark",
-            "ui_mode": "advanced",
+            "ui_mode": "ez",
             "last": {
                 "target": "C:\\",
                 "method": "safe",

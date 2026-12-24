@@ -2,7 +2,7 @@
 from pathlib import Path
 import coverage, hashlib, json
 root=Path(__file__).resolve().parents[1]
-src=next((root/'src').glob('ssd*12.0*.py'))
+src=next((root/'src').glob('ssd*13.0*.py'))
 sha=hashlib.sha256(src.read_bytes()).hexdigest()
 cov=coverage.Coverage()
 cov.load()

@@ -2,7 +2,7 @@
 
 
 a = Analysis(
-    ['src/ssd_gentle_refresh_v12.0_webview.py'],
+    ['src/ssd_gentle_refresh_v13.0_webview.py'],
     pathex=[],
     binaries=[],
     datas=[('assets/ssd_felcar.ico', '.')],
@@ -25,11 +25,11 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='SSDGentleRefresh_v12.0',
+    name='SSDGentleRefresh_v13.0',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    version='assets/version12.txt',
+    version='assets/version13.txt',
     upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,

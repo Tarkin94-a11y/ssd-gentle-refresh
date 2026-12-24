@@ -3,7 +3,7 @@ import sys, os, tempfile, shutil, types, json
 from pathlib import Path
 from contextlib import closing
 repo=Path(__file__).resolve().parents[1]
-src=next((repo/'src').glob('ssd*12.0*.py'))
+src=next((repo/'src').glob('ssd*13.0*.py'))
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)
     m=types.ModuleType('scan')

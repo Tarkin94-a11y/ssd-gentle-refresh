@@ -44,7 +44,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.ntfs
         run: ./tools/ntfs.ps1
       - run: python tools/combined_coverage.py
-      - run: python -m PyInstaller --noconfirm --clean SSDGentleRefresh_v12.0.spec
+      - run: python -m PyInstaller --noconfirm --clean SSDGentleRefresh_v13.0.spec
       # Future protected signing job must consume the verified artifact and
       # return it before final publisher validation, SBOM and checksum.
       - name: Enforce signing policy when enrolled
@@ -52,7 +52,7 @@ jobs:
           SIGNER: ${{ vars.SGR_SIGNER_SHA256 }}
         run: |
           if ($env:SIGNER) {
-            $s=Get-AuthenticodeSignature -LiteralPath 'dist/SSDGentleRefresh_v12.0.exe'
+            $s=Get-AuthenticodeSignature -LiteralPath 'dist/SSDGentleRefresh_v13.0.exe'
             if ($s.Status -ne 'Valid' -or $s.SignerCertificate.GetCertHashString('SHA256') -ne $env:SIGNER) {throw 'Expected signed artifact'}
           }
       - run: python tools/inventory.py
@@ -61,7 +61,7 @@ jobs:
           name: SSDGentleRefresh-Windows-x64-build
           if-no-files-found: error
           path: |
-            dist/SSDGentleRefresh_v12.0.exe
+            dist/SSDGentleRefresh_v13.0.exe
             dist/*.sha256
             coverage12.json
             dist/SBOM.cdx.json
