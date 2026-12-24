@@ -1,6 +1,6 @@
-# Building and testing v12
+# Building and testing v13
 
-Windows 10/11 x64, Python 3.13 x64 and WebView2. Use a clean virtual environment and run build.bat from the repository root. The build checks the generated script, runs the Python suite, builds one portable executable with version resources and generates inventory and checksum files. The published v12.0 executable is unsigned.
+Windows 10/11 x64, Python 3.13 x64 and WebView2. Use a clean virtual environment and run build.bat from the repository root. The build checks the generated script, runs the Python suite, builds one portable executable with version resources and generates inventory and checksum files. The published v13.0 executable is unsigned.
 
 ## Source layout
 
@@ -23,7 +23,7 @@ python tools/combined_coverage.py
 
 The two probes use temporary data. For the extended storage suite run tools/ntfs.ps1 from an elevated PowerShell with Python 3.13 available. It creates a new disposable VHDX, initializes and formats that virtual disk, runs the isolated-volume tests, then removes the image. Keep 3 GiB free. Review the run log and run combined_coverage.py again. It includes successful VHD runs only when their source hash matches. The test scripts use assertions, so do not enable Python optimization.
 
-Install Playwright in the development environment with Edge available to run tools/screens12.py. It uses synthetic browser data and saves guide images under docs/v12. For the offline upgrade probe, run python tools/upgrade12.py followed by the directory containing the pinned original v11.3.2 source and EXE. The candidate must already be built.
+Install Playwright in the development environment with Edge available to run tools/screens13.py. It uses synthetic browser data and saves guide images under docs/v13. For the offline upgrade probe, run python tools/upgrade13.py followed by the directory containing the pinned original v12.0 source and EXE. The candidate must already be built.
 
 The GitHub workflow builds a candidate artifact under read-only permissions. The VHD job is optional on manual runs. Publishing requires a separate release step. See [signing policy](../CODE_SIGNING.md) and [dependency review](THIRD_PARTY.md).
 

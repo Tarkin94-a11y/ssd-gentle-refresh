@@ -2,6 +2,14 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## [v13.0 · Průvodce obnovou v pěti krocích](GUIDE_13_CS.md)
+
+Průvodce nahrazuje EZ. Po Scanu porovnej doporučené soubory se všemi pomalými, zkontroluj odhad zápisu a potvrď zálohu. Pro zůstává k dispozici. Stromkem v záhlaví přepneš vánoční motiv.
+
+[![Průvodce obnovou v pěti krocích](v13/start13.png)](GUIDE_13_CS.md)
+
+[Výsledky testů](TESTS_13.md)
+
 ## v12.0 · Od Scanu k ověřenému výsledku
 
 - **Kalibrace disku.** Volitelné učení z dokončených Scanů, kontrola bloku, aktivního připojení, rozptylu, teploty, vytížení a platnosti. EZ převezme vhodný profil, Pro zobrazí doporučení.

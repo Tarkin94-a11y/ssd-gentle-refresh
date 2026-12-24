@@ -1,5 +1,7 @@
 # SSD Gentle Refresh · User guide
 
+[Wizard v13](GUIDE_13_EN.md) · [Český průvodce](GUIDE_13_CS.md)
+
 [Version 12 step-by-step guide](GUIDE_12_EN.md) · [Český návod](GUIDE_12_CS.md)
 
 [Overview](../README.md) · [Czech documentation](../README_CS.md)

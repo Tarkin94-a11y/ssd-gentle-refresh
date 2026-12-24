@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-12.0-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-13.0-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -37,17 +37,17 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[v12.0 · Did the refresh help?](docs/GUIDE_12_EN.md)**
+**[v13.0 · Guided refresh in five steps](docs/GUIDE_13_EN.md)**
 
-Measure file speeds, prioritize likely time savings under a write budget and recheck only the refreshed files. Compare the same bytes before and after the operation. EZ can use a calibrated threshold automatically. Pro keeps the decision with you.
+The wizard replaces EZ. Compare recommended files with all slow files, review estimated writes and confirm your backup. Pro remains available. Toggle Christmas decorations with the tree in the header.
 
-[![Before, recheck and change maps with synthetic readings](docs/v12/maps-en.png)](docs/GUIDE_12_EN.md)
+[![Guided refresh in five steps](docs/v13/wizard-en.png)](docs/GUIDE_13_EN.md)
 
-The portable EXE is unsigned. Keep Windows protections enabled. [Test report](docs/TESTS_12.md) · [Build](docs/BUILD_12.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING.md) · [Removal](docs/UNINSTALL.md)
+The portable EXE is unsigned. Keep Windows protections enabled. [Test report](docs/TESTS_13.md) · [Build](docs/BUILD_12.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING.md) · [Removal](docs/UNINSTALL.md)
 
 **Windows safeguards** · [Windows checks, optional restore point and SMART thresholds](docs/GUIDE_11_3_EN.md) · [Changelog](CHANGELOG.md)
 
-**[Download v12.0 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v12.0)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
+**[Download v13.0 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v13.0)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
 
 Scans can now continue at 60% estimated life if wear is the only issue. For the Windows volume, review integrity checks and an optional restore point before refresh. [Verification and limitations](docs/TESTS_11_3_EN.md)
 
@@ -81,7 +81,7 @@ The v11.1 Pro workspace and SSD Lab use simulated data. Select an image for a la
 
 ## Choosing a method
 
-**EZ** detects the Windows volume and selects V4 for the system, V1 for data or the applicable data queue method. In **Pro**, selecting a method sets its switches. You can adjust V1–V3. V4 locks its safeguards.
+**Wizard** detects the Windows volume and selects V4 for the system, V1 for data or the applicable data queue method. In **Pro**, selecting a method sets its switches. You can adjust V1–V3. V4 locks its safeguards.
 
 | Method | Operation | Considerations |
 |---|---|---|

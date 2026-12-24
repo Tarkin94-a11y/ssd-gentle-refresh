@@ -2,6 +2,14 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## [v13.0 · Guided refresh in five steps](docs/GUIDE_13_EN.md)
+
+The wizard replaces EZ. Compare recommended files with all slow files, review estimated writes and confirm your backup. Pro remains available. Toggle Christmas decorations with the tree in the header.
+
+[![Guided refresh in five steps](docs/v13/wizard-en.png)](docs/GUIDE_13_EN.md)
+
+[Test report](docs/TESTS_13.md)
+
 ## v12.0 · Measure the result of a refresh
 
 - **Calibration.** Learn from completed scans with block, connection, dispersion, load, temperature and expiry checks. EZ can apply an eligible profile. Pro offers an explicit choice.
