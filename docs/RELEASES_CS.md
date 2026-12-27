@@ -9,9 +9,56 @@
 - Průvodce před běžným Scanem změří vzorek souborů a nastaví prahy AVG a P5. Při neprůkazném měření zachová předchozí kalibraci nebo profil. V Pro můžeš návrh nejdřív zkontrolovat.
 - Benchmark čte vzorek nebo celý fyzický disk včetně dalších oddílů. Umí porovnat dva průběhy a exportovat graf do PNG. Vyžaduje správce a nevytváří frontu obnovy.
 - Silvestrovský ohňostroj a vánoční světla lze přepínat samostatně.
-- Opraveno zablokování aplikace po chybě ukládání, reset profilů, světlé dialogy, ukazatel průběhu a rušení kontrol Windows.
-- V1–V4 kontrolují při odloženém ověření svazek a rozsah výběru. V4 po neúplném Scanu neuvolní bezpečnostní blokaci. První neshoda SHA-256 se ukládá před opakovaným čtením. Aktivní blokace brání i ručnímu a automatickému TRIM.
-- Zpřesnili jsme hlášení nedostupné teploty, práci se SMART, ověřování uložené fronty a návrat k záloze při neúspěšné aktualizaci.
+
+### 31 oprav a ochranných opatření ze tří kol auditu
+
+#### Metody obnovy a výběr souborů
+
+- **V1 a V2** ověřují identitu souboru od měření až po výměnu. Pokud se na stejné cestě objeví jiný soubor, původní výběr se na něj nepřenese.
+- **V1** opakuje pokus při dočasném zamčení obnovované kopie. Pokud nelze ověřit obsah, typ, čas nebo počet odkazů zálohy, ponechá ji na disku.
+- **V2** rozhoduje o přechodu na NTFS Move podle druhu chyby. Znění chybové zprávy Windows už rozhodnutí neovlivní.
+- **NTFS Move** při chybě mapování clusterů zastaví běh a zruší uloženou pozici pro pokračování. Samotná shoda SHA-256 chybu mapování neuzavře.
+- **V4** při nevyřešeném odepření přístupu nebo zamčení souboru zachová blokaci a nezpřístupní novou frontu. Týká se chyb Windows 5, 32 a 33.
+- **Opakované měření** zachová původní režim přístupu. Selhání druhého čtení při chráněném Scanu se už nepovažuje za potvrzený krátkodobý výkyv rychlosti.
+- **Uložená fronta** odmítne poškozený seznam vyřazených položek bez opětovného zaškrtnutí všech souborů. AVG se porovnává s prahem dané položky.
+
+#### Kontrola integrity a návrat k záloze
+
+- **Odložené ověření** ve V1–V4 kontroluje svazek, cestu, rozsah výběru, identitu souboru, cloud a výluky. Starší záznamy bez průkazné identity odloží.
+- **Přepnutí na V1** ani volba Ignorovat historii už nepřeskočí čekající kontrolu po přesunu. Při shodě se soubor zbytečně nepřepíše, při neshodě se běh zastaví.
+- **SHA-256** zaznamená první neshodu ještě před opakovaným čtením. Zastavení, ztráta přístupu ani neúplné druhé čtení tento nález nesmažou.
+- **Historie incidentů** uchová více dotčených souborů na jednom disku. Úspěšné měření rychlosti nesmaže blokaci integrity. SSD Lab → Obnova zobrazí disk, důvod, čas a dostupnou cestu.
+- **Ruční obnova** kontroluje svazek, nadřazené složky, odkazy i obsah obou kopií. Nepřepíše soubor, který se během obnovy objevil v cíli.
+- **TRIM** respektuje aktivní bezpečnostní blokace při ručním spuštění i po dokončení obnovy.
+
+#### Identita disku, SMART a teplota
+
+- **Zámky disků** zastaví operaci, pokud nelze určit nebo zamknout některé potřebné zařízení. Již získané zámky ostatních zařízení se uvolní.
+- **Před zápisem** aplikace po získání zámku znovu porovná GUID svazku a fyzické zařízení. Neznámý souborový systém už nepovažuje za NTFS.
+- **Připojené svazky** si zachovají cestu s GUID. U nejednoznačného přípojného bodu se diagnostika může zastavit, aby neukázala teplotu hostitelského disku. Opraveno rozpoznání zamčených svazků BitLocker.
+- **Vyměnitelné jednotky** už při doplňování údajů ATA nevyžadují otevření pro zápis. U pevných disků se známou teplotou je mezi opakovanými pokusy o doplnění údajů prodleva 120 sekund.
+- **SMART** považuje 0 °C za neověřenou teplotu. Samotný nulový počet chyb nedokládá zdraví disku. Nejednoznačná nula atributu ATA 231 bez dalšího ukazatele životnosti blokuje obnovu.
+- **Quick Scan a Scan všech souborů** upozorní na nedostupnou teplotu. Čtení může pokračovat, ale bez údaje ze senzoru nelze vyhodnotit teplotní limit.
+- **Teplotní nastavení** ve Scanu všech souborů přijímá desetinnou čárku. V4 zobrazuje pevný limit 70 °C. Po návratu k V1–V3 se obnoví předchozí vlastní hodnota.
+
+#### Kontroly Windows a aktualizace
+
+- **Zrušení kontroly** zůstává dostupné i po změně cíle. Funguje také pro krátké příkazy, WinRE a práci s bodem obnovení. Čekání na ukončení pomocných procesů má časový limit.
+- **Nabídka bodu obnovení** zůstane otevřená až do rozhodnutí uživatele. Další potvrzovací dialog ji už nepřepíše.
+- **Úložiště aktualizací** odmítne síťové cesty, přesměrované soubory a další pevné odkazy. Při neúspěšné přípravě se uklidí dočasné soubory.
+- **Spuštění aktualizace** používá oddělenou skrytou kontrolu startu. Po vypršení limitu se může obnovit záloha bez násilného ukončení otevřené aplikace. Při dočasném zámku se výměna po omezenou dobu opakuje.
+- **Ukončení aplikace** po zrušení nezanechá program ve stavu zavírání. Neúspěšné naplánování aktualizace uvolní rezervaci.
+
+#### Měření, nastavení a reporty
+
+- **Spuštění úlohy** při chybě ukládání nastavení, přípravy grafu nebo startu vlákna uvolní zámek. Pokus lze zopakovat bez restartu aplikace.
+- **Quick Scan** kontroluje typy vstupů a ověřuje složky mimo hlavní zámek. Při pokračování diagnostiky odmítne zápornou pozici.
+- **Scan všech souborů** po dokončení vyplní ukazatel průběhu. Hodnota 100 % znamená dokončený průchod. Skutečný rozsah čtení ukazuje počet přečtených bajtů a vynechaných položek.
+- **Profily Pro** zachovají ruční práh i minimální velikost souboru při spuštění do průvodce. Reset po úspěšném uložení odstraní ruční nastavení i plán.
+- **Světlý motiv** má čitelnější ovládání V4 a potvrzovací dialogy. SSD Lab používá vlastní potvrzovací okna. Opraven anglický podtitulek a stará čísla verzí v nápovědě a HTML reportech.
+- **Historie a exporty** při čtení zbytečně neopakují inicializaci databáze a hlásí neplatné požadavky. Porovnání CSV má limit 64 MiB a 250 000 řádků. Grafy odmítnou neplatné číselné hodnoty.
+
+**Ověření.** Prošlo 528 regresních testů a 443 kontrol rozhraní. Na dočasném svazku NTFS jsme vyzkoušeli V1–V4, u V4 se simulovanými údaji SMART. Aktualizace a návrat k záloze prošly na izolovaných kopiích. Obnovu běžícího systémového svazku jsme neprováděli.
 
 EXE je bez digitálního podpisu. Před obnovou si zazálohuj důležitá data. Ochrany Windows ponech zapnuté.
 

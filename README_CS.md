@@ -39,7 +39,7 @@
 
 **[Novinky v13.1 · Kalibrace a benchmark disku](docs/GUIDE_13_1_CS.md)**
 
-Průvodce umí nastavit prahy podle rychlosti souborů. Benchmark porovná čtení před obnovou a po ní. [Opravy a výsledky testů](docs/FIXES_13_1_CS.md)
+Průvodce umí nastavit prahy podle rychlosti souborů. Benchmark porovná čtení před obnovou a po ní. [31 oprav a ochranných opatření](docs/RELEASES_CS.md) · [Výsledky testů](docs/FIXES_13_1_CS.md)
 
 **[Průvodce obnovou v pěti krocích](docs/GUIDE_13_CS.md)**
 

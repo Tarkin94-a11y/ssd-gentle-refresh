@@ -4,7 +4,7 @@ All notable changes to **SSD Gentle Refresh**. For the full historical technical
 
 ## v13.1 · Calibrated scan thresholds and a physical disk benchmark
 
-[English guide](docs/GUIDE_13_1_EN.md) · [Český návod](docs/GUIDE_13_1_CS.md) · [Test results](docs/TESTS_13_1.md)
+[Český přehled oprav](docs/RELEASES_CS.md) · [English guide](docs/GUIDE_13_1_EN.md) · [Český návod](docs/GUIDE_13_1_CS.md) · [Test results](docs/TESTS_13_1.md)
 
 ### What's new
 
@@ -12,13 +12,55 @@ All notable changes to **SSD Gentle Refresh**. For the full historical technical
 - **Read-only benchmark.** Compare two runs on the same physical disk. Choose sampled or continuous reads, select blocks from 64 KiB to 16 MiB and export the graph as PNG. Requires administrator rights. The test can include other partitions on that disk and never adds files to the refresh queue.
 - **New Year fireworks.** A separate header switch lets you combine the silent animation with the Christmas lights. Reduced motion is respected.
 
-### Fixes
+### 31 fixes and safeguards from three audit rounds
 
-- A failed settings save or worker startup releases the job lock so you can retry. Reset clears manual profile overrides. Fixed light-theme dialogs, progress reporting and cancellation of Windows checks.
-- V1–V4 recheck the target volume and file selection before deferred verification. V1 recovery checks the copy and destination. V4 no longer treats an incomplete scan as clearance to refresh.
-- The first SHA-256 mismatch is recorded before retrying. Interrupted reads and NTFS mapping failures remain distinguishable from content changes. Multiple incidents on one disk are retained. Active safety holds also block manual and automatic TRIM.
-- Improved temperature and SMART handling, including warnings when read-only scans lack temperature data. Reduced repeated probing of unsupported devices.
-- Fixed update shutdown, cleanup and recovery after a failed launch. Hardened saved queue validation, reporting and database error handling.
+#### Refresh methods and file selection
+
+- **V1 and V2** carry the file identity from measurement to replacement. A different file at the same path cannot inherit the original selection.
+- **V1** retries a temporarily locked recovery copy. It keeps the backup if its contents, type, timestamp or link count cannot be verified.
+- **V2** uses the type of failure to decide whether it can switch to NTFS Move. The wording of a Windows error no longer changes that decision.
+- **NTFS Move** stops on a cluster mapping error and discards the unsafe resume position. A matching SHA-256 alone cannot clear a mapping failure.
+- **V4** keeps the safety hold and withholds the new queue if access, sharing or locking errors persist after reading (Windows errors 5, 32 and 33).
+- **Retests** preserve the original access mode. A failed second read during a protected scan no longer counts as proof of a temporary speed fluctuation.
+- **Saved queues** reject malformed exclusion lists without reselecting every file. Each AVG comparison uses the threshold applied to that item.
+
+#### Integrity checks and recovery
+
+- **Pending verification** checks the volume, path, selection, file identity, cloud status and exclusions across V1–V4. Older entries without reliable identity are deferred.
+- **Switching to V1** or selecting Ignore history no longer skips a pending Move check. A verified match avoids another rewrite. A mismatch stops the run.
+- **SHA-256** records the first mismatch before retrying. Stopping, losing access or reading too few bytes on the retry cannot erase that finding.
+- **Incident history** retains multiple affected files on one disk. A successful speed scan cannot clear an integrity incident. SSD Lab → Recovery shows the disk, reason, time and available path.
+- **Manual recovery** checks the volume, parent folders, links and both copies. It refuses to overwrite a file that appeared at the destination during recovery.
+- **TRIM** respects active safety holds for both manual runs and automatic cleanup after a refresh.
+
+#### Disk identity, SMART and temperature
+
+- **Disk locks** stop the operation if any required device cannot be identified or locked. Locks already acquired for other devices are released.
+- **Before writing**, the app rechecks the volume GUID and physical device after locking. An unknown file system is no longer assumed to be NTFS.
+- **Mounted volumes** retain their GUID paths. An ambiguous mount point can stop diagnostics instead of displaying the host drive’s temperature. Fixed detection of locked BitLocker volumes.
+- **Removable drives** no longer request write access for the ATA fallback. On fixed disks with a temperature reading, repeated attempts to fill missing ATA data are spaced 120 seconds apart.
+- **SMART** treats 0 °C as unknown. A zero error counter alone cannot establish drive health. An ambiguous zero in ATA attribute 231 blocks refresh without other endurance evidence.
+- **Quick Scan and Scan all files** warn when temperature is unavailable. Reading can continue, but the temperature limit cannot be evaluated without a sensor reading.
+- **Thermal settings** accept a decimal comma in Scan all files. V4 shows its enforced 70 °C limit. Returning to V1–V3 restores the previous custom value.
+
+#### Windows checks and updates
+
+- **Cancellation** stays available when the target changes during a Windows check. It now covers short commands, WinRE and restore point checks. Helpers have bounded shutdown waits.
+- **Restore point prompts** remain visible until answered. Another confirmation can no longer replace the pending question.
+- **Updater storage** rejects network paths, redirected files and extra hard links. Failed preparations clean up temporary files.
+- **Update startup** isolates the hidden launch check. A timeout can trigger rollback without forcibly closing the interactive application. Temporary file locks get a limited retry window.
+- **Closing the app** no longer leaves it stuck in shutdown mode if exit is cancelled. Failed update scheduling releases its reservation.
+
+#### Scanning, settings and reports
+
+- **Starting a job** releases the lock if saving settings, preparing a chart or starting the worker fails. You can retry without restarting the application.
+- **Quick Scan** validates input types and checks folders outside the main lock. Resuming diagnostics rejects negative offsets.
+- **Scan all files** now finishes with a filled progress bar. It describes completion of the pass. The separate byte count and skipped items show how much was actually read.
+- **Pro profiles** retain the saved manual threshold and minimum file size when starting in the wizard. Reset clears manual overrides and the plan after saving successfully.
+- **Light theme** fixes make V4 controls and confirmation dialogs readable. SSD Lab uses in-app confirmations. Fixed the English subtitle and outdated version labels in Help and HTML reports.
+- **History and exports** avoid repeated database setup on reads and report invalid requests. CSV comparisons are limited to 64 MiB and 250,000 rows. Charts reject non-finite values.
+
+**Verification.** 528 regression tests and 443 UI checks passed. Tests on a disposable NTFS volume covered V1–V4 with simulated SMART readings for V4. Upgrade and rollback passed on isolated copies. No live system volume was refreshed.
 
 **Windows 10/11 x64.** The portable EXE is unsigned. Keep Windows protections enabled. Verify the SHA-256 checksum and back up important files before refreshing.
 

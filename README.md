@@ -39,7 +39,7 @@
 
 **[New in v13.1 · Scan calibration and disk benchmark](docs/GUIDE_13_1_EN.md)**
 
-Set scan thresholds from measured file speeds. Compare physical disk reads before and after a refresh, then export the graph as PNG. [All fixes](CHANGELOG.md)
+Set scan thresholds from measured file speeds. Compare physical disk reads before and after a refresh, then export the graph as PNG. [31 fixes and safeguards in v13.1](CHANGELOG.md)
 
 **[Guided refresh in five steps](docs/GUIDE_13_EN.md)**
 
