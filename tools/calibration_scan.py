@@ -38,8 +38,11 @@ with tempfile.TemporaryDirectory() as d:
         job=api.start_job(dict(target=str(target),method='replace',apply=False,block_mb=1,
             min_size_mb=1,threshold=1500,auto_trim=False,thermal_guard=True,thermal_max_c=70))
         assert job['ok'],job
-        api._worker_thread.join(45)
-        if api._worker_thread.is_alive():
+        # Completion clears the API reference, so retain the worker across join.
+        worker=api._worker_thread
+        if worker is not None:
+            worker.join(45)
+        if worker is not None and worker.is_alive():
             api._stop_event.set()
             raise TimeoutError('Cooling did not finish')
         logs=' '.join(e['t'] for e in api._pending_logs)
@@ -54,7 +57,9 @@ with tempfile.TemporaryDirectory() as d:
     api._opt20.update(history=True,calibrate12=True)
     job=api.start_job(dict(target=str(target),method='replace',apply=False,block_mb=16,min_size_mb=4,threshold=1500,auto_trim=False,thermal_guard=True))
     assert job['ok'],job
-    api._worker_thread.join()
+    worker=api._worker_thread
+    if worker is not None:
+        worker.join()
     assert api._stats['scanned_files']==7 and not api._stats['refreshed_files'],api._status
     with closing(m.x_db(api)) as db:
         data=json.loads(db.execute('select data from runs order by rowid desc limit 1').fetchone()[0])
@@ -78,7 +83,9 @@ with tempfile.TemporaryDirectory() as d:
     before=api._dry_queue_ver
     q=api.quick_files(str(target),25,99999)
     assert q.get('ok'),q
-    if api._worker_thread:api._worker_thread.join()
+    worker=api._worker_thread
+    if worker is not None:
+        worker.join()
     snap=api.quick_files()['info']
     assert snap['state']=='OK' and snap['read'] and api._dry_queue_ver==before,snap
     print('Quick Scan, threshold, link, insight OK')
