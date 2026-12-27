@@ -10,6 +10,7 @@ def to_win32_path(path: str) -> str:
 
 
 def display_path(path: str) -> str:
+    if path.lower().startswith("\\\\?\\volume{"):return path
     if path[:8].lower() == "\\\\?\\unc\\":
         return "\\\\" + path[8:]
     if path.startswith("\\\\?\\"):
@@ -149,6 +150,7 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pendi
                            int(rec["size"]), int(rec["mtime_ns"]))
                     status = rec.get("status")
                     if status=="mapping_error":
+                        if partial is not None:partial.pop(key,None)
                         done.discard(key)
                         continue
                     if status=="partial_move":

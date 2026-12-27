@@ -152,7 +152,9 @@ class QueueAPI:
             if self._running or self._starting or self._closing:
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze frontu měnit.", "Cannot modify queue while a job is running.")}
             if not isinstance(disabled_paths, (list, tuple, set)):
-                disabled_paths = []
+                return dict(ok=False,error='Invalid selection')
+            if any(not isinstance(p,str) or not p.strip() for p in disabled_paths):
+                return dict(ok=False,error='Invalid path')
             dis_set = {os.path.normcase(str(p)) for p in disabled_paths}
             for c in self._last_dry_candidates:
                 c["enabled"] = os.path.normcase(str(c.get("path", ""))) not in dis_set

@@ -38,9 +38,12 @@ def file_sampler(api,root,volume,depth,threshold,options):
             check_pause_and_stop(api._stop_event,api._pause_event)
             if time.monotonic()>=guard_at:
                 guard_at=time.monotonic()+10
-                tel=x_smart(get_local_drive_letter(volume.get('real_root') or root))
+                volume_root=volume.get('real_root') or root
+                if len(volume_root)>3:raise MoveSafetyStop('Unknown telemetry volume')
+                tel=x_smart(get_local_drive_letter(volume_root))
                 warn_read113(api,tel,data)
-                if (tel.get('temp_c') or 0)>=70 or x_health(tel):raise ValueError('SMART / temperature')
+                read_temperature131(api,tel,data,70)
+                if x_health(tel):raise ValueError('SMART / temperature')
             if x_disk_id(resolve_volume_info(root))!=x_disk_id(volume):raise ValueError('Disk changed')
             offset=rnd.randrange(size//block)*block
             try:
@@ -77,7 +80,7 @@ def file_sampler(api,root,volume,depth,threshold,options):
             api._running=False
             api._worker_thread=None
             api._job_kind=''
-            api._status='Quick · '+data['state']
+            api._status='Quick · '+data['state']+(' · '+data['thermal_unknown'] if data.get('thermal_unknown') else '')
             api._pause_event.clear()
 
 

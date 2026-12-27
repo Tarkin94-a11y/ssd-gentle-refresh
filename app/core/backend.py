@@ -1,18 +1,100 @@
+def _recovery_local(path):
+    clean=display_path(str(path))
+    if not re.match(r'^[A-Za-z]:[\\/]',clean) or ':' in clean[2:] or '..' in Path(clean).parts:
+        raise ValueError('Local absolute recovery path required')
+    if kernel32.GetDriveTypeW(clean[:2]+'\\') not in (2,3):raise ValueError('Local volume required')
+    return os.path.normpath(clean)
+
+def _recovery_parent(stack,path,disk,target):
+    # Hold directory handles without FILE_SHARE_DELETE until all copy I/O is complete.
+    parent=Path(path).parent
+    if not disk or os.path.commonpath([os.path.normcase(target),os.path.normcase(str(parent))])!=os.path.normcase(target):
+        raise ValueError('Recovery outside recorded target')
+    for folder in (*reversed(parent.parents),parent):
+        win=to_win32_path(str(folder))
+        h=kernel32.CreateFileW(win,0,FILE_SHARE_READ|FILE_SHARE_WRITE,None,OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,None)
+        if not is_valid_handle(h):raise ctypes.WinError(ctypes.get_last_error())
+        stack.callback(kernel32.CloseHandle,h)
+        info=BY_HANDLE_FILE_INFORMATION()
+        if not kernel32.GetFileInformationByHandle(h,ctypes.byref(info)):raise ctypes.WinError(ctypes.get_last_error())
+        if info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):
+            raise ValueError('Redirected or offline recovery directory')
+    v=resolve_volume_info(str(parent))
+    if v.get('is_subst') or not v.get('vol_guid') or x_disk_id(v)!=disk or not v.get('final_path'):
+        raise ValueError('Recovery volume changed')
+
+def _recover_copy131(p,d,which=None):
+    from contextlib import ExitStack
+    import msvcrt
+    p=_recovery_local(p)
+    target=_recovery_local(d['target'])
+    disk=d['disk']
+    result={}
+    with ExitStack() as stack:
+        _recovery_parent(stack,p,disk,target)
+        for key in ([which] if which else ('file','tmp','bak')):
+            path=p if key=='file' else d.get(key)
+            if not path:continue
+            path=_recovery_local(path)
+            home=Path(p).parent
+            parent=Path(path).parent
+            if key=='tmp' and (parent!=home or not path.lower().endswith('.ssdrefresh.tmp')):
+                raise ValueError('Unexpected recovery temp path')
+            if key=='bak' and (Path(path).name.lower()!='backup.ssdrefresh.bak' or
+                    not (parent==home or (parent.parent==home and _REFRESH_BACKUP_DIR.fullmatch(parent.name.lower())))):
+                raise ValueError('Unexpected recovery backup path')
+            try:
+                if parent!=home:_recovery_parent(stack,path,disk,target)
+                win=to_win32_path(path)
+                st=os.lstat(win)
+            except FileNotFoundError:continue
+            if st.st_nlink!=1 or st.st_file_attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK|UNSUPPORTED_ATTR_MASK):
+                raise ValueError('Unsupported recovery source')
+            identity=x_fingerprint(st)
+            with x_locked(win,identity):
+                digest=x_file_hash(win)
+                x_guard(win,identity)
+                result[key]=[path,digest]
+                if not which:continue
+                if d.get('sha') and d['sha']!=digest:raise ValueError('Recovery source SHA-256 mismatch')
+                out=to_win32_path(p+'.recovered-'+uuid.uuid4().hex)
+                h=kernel32.CreateFileW(out,GENERIC_READ|GENERIC_WRITE|DELETE,0,None,CREATE_NEW,0,None)
+                if not is_valid_handle(h):raise ctypes.WinError(ctypes.get_last_error())
+                fd=None
+                try:
+                    fd=msvcrt.open_osfhandle(int(h),os.O_BINARY|os.O_RDWR)
+                    with open(win,'rb') as src,open(fd,'w+b',closefd=False) as dest:
+                        shutil.copyfileobj(src,dest,1024*1024)
+                        dest.flush();os.fsync(fd);dest.seek(0)
+                        if hashlib.file_digest(dest,'sha256').hexdigest()!=digest:raise ValueError('Recovery SHA-256 mismatch')
+                        x_guard(win,identity)
+                except BaseException:
+                    disp=FILE_DISPOSITION_INFO(DeleteFile=1)
+                    if not kernel32.SetFileInformationByHandle(h,FileDispositionInfo,ctypes.byref(disp),ctypes.sizeof(disp)):
+                        raise OSError('Incomplete output retained: '+display_path(out))
+                    raise
+                finally:
+                    if fd is None:kernel32.CloseHandle(h)
+                    else:os.close(fd)
+                return dict(ok=True,out=display_path(out))
+    return dict(error='Missing copy') if which else dict(copies=result)
+
 class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAPI, WorkerAPI):
     def __init__(self):
         self._window = None
         self._win_title = ""
         self._admin_mode = is_admin()
         self._privs = (
-            enable_privileges(["SeBackupPrivilege", "SeManageVolumePrivilege", "SeRestorePrivilege", "SeSecurityPrivilege"])
+            enable_privileges(["SeBackupPrivilege", "SeManageVolumePrivilege"])
             if self._admin_mode
             else {}
         )
         base_dir = get_app_dir()
         self._portable_mode = True
         try:
-            probe_p = os.path.join(base_dir, f".ssdgr_write_probe_{os.getpid()}")
-            with open(probe_p, "w", encoding="utf-8") as _pf:
+            probe_p = os.path.join(base_dir, f".ssdgr_write_probe_{uuid.uuid4().hex}")
+            with open(probe_p, "x", encoding="utf-8") as _pf:
                 _pf.write("ok")
             os.remove(probe_p)
         except OSError:
@@ -21,7 +103,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
             try:
                 os.makedirs(base_dir, exist_ok=True)
             except OSError:
-                base_dir = tempfile.gettempdir()
+                base_dir = tempfile.mkdtemp(prefix="SSDGentleRefresh_")
             self._portable_mode = False
         self._data_dir = base_dir
         self._log_path = os.path.join(base_dir, "ssd_gentle_refresh_log.jsonl")
@@ -31,7 +113,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         self._config_path = os.path.join(base_dir, "ssd_gentle_refresh_config.json")
         self._queue_persisted = False
         self._tmp_csv_path = os.path.join(
-            tempfile.gettempdir(), f"ssd_gentle_refresh_v919_scan_{os.getpid()}.csv"
+            tempfile.gettempdir(), f"ssd_gentle_refresh_v919_scan_{uuid.uuid4().hex}.csv"
         )
         self._active_disk_mutex: Optional[Any] = None
         self._active_disk_phys: Optional[int] = None
@@ -48,6 +130,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         self._running = False
         self._starting = False
         self._probing = False
+        self._windows_cancel=None
         self._shutdown_done = False
         self._exit_release = self._install_plan = self._setup_plan = None
         self._checking_start = False
@@ -95,6 +178,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
 
 
 
+    @db_guard131
     def lab_pending(self):
         if not os.path.isfile(os.path.join(self._data_dir,'sgr20.sqlite')):return 0
         with closing(x_db(self)) as db:return db.execute('select count(*) from journal where closed=0').fetchone()[0]
@@ -108,13 +192,19 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
             updated=dict(self._config_data,last=config,ui_mode='advanced')
             options_path=os.path.join(self._data_dir,'sgr20.options.json')
             try:
-                _atomic_write_json(options_path,options)
-                try:
-                    _atomic_write_json(self._config_path,updated)
-                except OSError:
-                    _atomic_write_json(options_path,self._opt20)
-                    raise
-            except OSError as exc:
+                with closing(x_db(self)) as db:
+                    db.execute('delete from plan')
+                    _atomic_write_json(options_path,options)
+                    try:
+                        _atomic_write_json(self._config_path,updated)
+                        try:db.commit()
+                        except sqlite3.Error:
+                            _atomic_write_json(self._config_path,self._config_data)
+                            raise
+                    except (OSError,sqlite3.Error):
+                        _atomic_write_json(options_path,self._opt20)
+                        raise
+            except (OSError,sqlite3.Error) as exc:
                 return dict(ok=False,error=str(exc))
             self._config_data=updated
             self._opt20=options
@@ -149,13 +239,18 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
                 with closing(x_db(self)) as db:
                     db.execute('delete from plan')
                     if plan:db.execute('insert into plan values(1,?,?)',(int(time.time()+opt['hours']*3600),x_json(plan)))
-                    db.commit()
-                _atomic_write_json(os.path.join(self._data_dir,'sgr20.options.json'),opt)
+                    path=os.path.join(self._data_dir,'sgr20.options.json')
+                    _atomic_write_json(path,opt)
+                    try:db.commit()
+                    except sqlite3.Error:
+                        _atomic_write_json(path,self._opt20)
+                        raise
                 self._opt20=opt
                 if opt['diagnostic']:self._exit_release=None
             return {'ok':True,'options':opt}
         except Exception as e:return {'ok':False,'error':str(e)}
 
+    @db_guard131
     def lab_tick(self,force=False):
         if self._running or self._starting or self._closing:return {}
         if not (self._opt20['delay'] or self._opt20.get('long_term') or self._opt20['reboot'] or self._opt20['schedule'] or force):return {}
@@ -204,6 +299,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
             if self._running or self._starting or self._closing:return {'error':'Busy'}
             self._starting=True
         try:return self._recover20(jid,action,which)
+        except (KeyError,TypeError,ValueError,OSError,sqlite3.Error,SourceModifiedError) as exc:return dict(error=str(exc))
         finally:
             with self._lock:self._starting=False
 
@@ -214,7 +310,14 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
             d=json.loads(row['data'])
             p=row['path']
             if action=='verify_v2':
-                if d.get('safe') and v4_excluded(p,self._opt20):return dict(error='V4 · exclusion')
+                if not d.get('disk') or not d.get('target'):return dict(error='Unknown volume or target')
+                target=os.path.normcase(os.path.normpath(display_path(d['target'])))
+                try:
+                    if os.path.commonpath([target,os.path.normcase(os.path.normpath(display_path(p)))])!=target:return dict(error='Target mismatch')
+                except ValueError:return dict(error='Target mismatch')
+                if is_path_under_onedrive(p,target,get_onedrive_env_paths()):return dict(error='OneDrive')
+                if (x_excluded(p,self._opt20) or (d.get('data_only4') and not v4_data(p,os.lstat(to_win32_path(p)).st_nlink)) or
+                    (d.get('safe') and v4_excluded(p,self._opt20))):return dict(error='V4 · exclusion')
                 if row["stage"] != "PENDING_VERIFY" or not d.get("sha") or not d.get("identity"):
                     return {"error":"Missing SHA-256"}
                 win=to_win32_path(p)
@@ -223,7 +326,12 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
                 with x_locked(win,d["identity"]):
                     digest=x_file_hash(win)
                     x_guard(win,d["identity"])
-                    if digest!=d["sha"]:return {"error":f"SHA-256 · {digest} ≠ {d['sha']}"}
+                    if digest!=d["sha"]:
+                        v4_hold(db,d['disk'],dict(path=p,expected=d['sha']),'SHA-256 mismatch')
+                        return {"error":f"SHA-256 · {digest} ≠ {d['sha']}"}
+                    if d.get('reason')=='mapping_error':
+                        v4_hold(db,d['disk'],dict(path=p,expected=d['sha']),'Mapping error / manual verification required')
+                        return dict(error='SHA-256 OK · NTFS mapping error · '+p)
                     rec=dict(ts=datetime.datetime.now().isoformat(timespec="seconds"),path=p,size=d["size"],
                              mtime_ns=int(d["mtime"]),engine="ntfs_move",status="refreshed",sha_status="ok",
                              sha_verified=True,sha256=digest,verified_only=True,identity=d["identity"])
@@ -232,29 +340,16 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
                     db.execute("update journal set stage='COMPLETED',closed=1 where id=?",(row['id'],))
                     db.commit()
                 return {"ok":True,"out":"SHA-256 OK · "+p}
+            if action=='dismiss' and row['stage']=='PENDING_VERIFY':
+                return dict(error='Pending verification')
             if action=='dismiss':
                 db.execute('update journal set closed=1 where id=?',(row['id'],));db.commit()
                 return {'ok':True}
             if action=='resume':
                 return {'target':d['target'],'method':d['method'],'path':p,'queue':bool(self._last_dry_meta and self._last_dry_meta.get('target')==d['target'])}
-            if action=='compare':
-                result={}
-                for k,v in [('file',p),('tmp',d.get('tmp')),('bak',d.get('bak'))]:
-                    if v and os.path.isfile(v):
-                        try:result[k]=[display_path(v),x_file_hash(v)]
-                        except OSError as e:result[k]=[display_path(v),str(e)]
-                return {'copies':result}
+            if action=='compare':return _recover_copy131(p,d)
             if action=='restore' and which in ('tmp','bak') and not self._opt20['diagnostic']:
-                source=d.get(which)
-                if not source or not os.path.isfile(source):return {'error':'Missing copy'}
-                st=os.lstat(source)
-                out=p+'.recovered-'+uuid.uuid4().hex[:8]
-                with x_locked(source,x_fingerprint(st)):
-                    with open(source,'rb') as src,open(out,'xb') as dest:
-                        shutil.copyfileobj(src,dest,1024*1024)
-                        dest.flush();os.fsync(dest.fileno())
-                    if x_file_hash(source)!=x_file_hash(out):return {'error':'SHA-256 mismatch '+out}
-                return {'ok':True,'out':out}
+                return _recover_copy131(p,d,which)
             return {'error':'Read only / Jen čtení'}
 
     def lab_estimate(self):
@@ -341,10 +436,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         return data
 
     def _save_config_file_locked(self) -> None:
-        try:
-            _atomic_write_json(self._config_path, self._config_data)
-        except OSError:
-            pass
+        _atomic_write_json(self._config_path, self._config_data)
 
     def _release_active_disk_mutex(self) -> None:
         with self._lock:
@@ -495,7 +587,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         while True:
             with self._lock:
                 t = self._worker_thread
-                starting_now = self._starting
+                starting_now = self._starting or self._probing
             if (t is None or not t.is_alive()) and not starting_now:
                 break
             if time.perf_counter() >= deadline:
@@ -507,7 +599,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         set_prevent_sleep(False)
         with self._lock:
             still_alive = self._worker_thread is not None and self._worker_thread.is_alive()
-            still_starting = self._starting
+            still_starting = self._starting or self._probing
             can_finalize = (not still_alive) and (not still_starting)
             if can_finalize:
                 self._shutdown_done = True
@@ -588,17 +680,21 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         if not isinstance(raw_cfg, dict):
             return {"ok": False}
         allowed = (
-            *GAME_SCOPE_KEYS, "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
+            *GAME_SCOPE_KEYS, "target", "method", "manual_profile", "threshold", "min_size_mb", "max_write_gb", "block_mb",
             "include_system", "full_refresh", "avg_only", "verify_move_sha",
             "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
             "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
         )
         with self._lock:
+            previous=dict(self._config_data.get("last",{}))
             last = self._config_data.setdefault("last", {})
             for k in allowed:
                 if k in raw_cfg:
                     last[k] = raw_cfg[k]
-            self._save_config_file_locked()
+            try:self._save_config_file_locked()
+            except OSError as exc:
+                self._config_data['last']=previous
+                return dict(ok=False,error=str(exc))
         return {"ok": True}
 
     def save_custom_profile(self, name: str, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
@@ -635,10 +731,18 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         clean = display_path(str(path or "").strip())
         if not clean:
             return {"ok": False, "error": _tr(self._lang, "Prázdná cesta.", "Empty path.")}
+        if (not re.fullmatch(r'[A-Za-z]:[\\/][^":\x00-\x1f]*',clean)
+                or kernel32.GetDriveTypeW(clean[:2]+'\\') not in (2,3,5,6)):
+            return dict(ok=False,error=_tr(self._lang,'Vyber místní cestu.','Select a local path.'))
+        clean=os.path.normpath(clean)
         win_p = to_win32_path(clean)
         try:
             if os.path.exists(win_p):
-                subprocess.Popen(["explorer.exe", f"/select,{clean}"])
+                root=ctypes.create_unicode_buffer(32768)
+                if not 0<kernel32.GetWindowsDirectoryW(root,len(root))<len(root):
+                    raise OSError("Windows directory")
+                exe=os.path.join(root.value,'explorer.exe')
+                subprocess.Popen(f'"{exe}" /select,"{clean}"',executable=exe,cwd=root.value)
                 return {"ok": True}
             parent = os.path.dirname(clean)
             if parent and os.path.isdir(to_win32_path(parent)):
@@ -653,9 +757,23 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
             if self._running or self._starting or self._closing or self._probing:
                 return dict(ok=False,error='Busy')
             self._probing=True
+        token=None
         try:
-            return self._probe_threshold(target_path,block_mb)
+            target=str(target_path or '').strip()
+            if not re.match(r'^[A-Za-z]:[\\/]',target) or _inside_refresh_backup(target) or not os.path.isdir(target):
+                return dict(ok=False,error='Local folder required')
+            vol=resolve_volume_info(target)
+            real=vol.get('final_path')
+            if not real or not vol.get('vol_guid') or not re.fullmatch(r'[A-Za-z]:\\',vol.get('real_root') or ''):
+                return dict(ok=False,error='Unknown volume')
+            token,ok,_=acquire_physical_disk_mutexes(vol.get('phys_nums'))
+            if not ok:return dict(ok=False,error='Disk busy or unidentified')
+            current=resolve_volume_info(real)
+            if any(current.get(k)!=vol.get(k) for k in ('vol_guid','phys_nums','real_root','final_path')):
+                return dict(ok=False,error='Volume changed')
+            return self._probe_threshold(real,block_mb)
         finally:
+            release_physical_disk_mutex(token)
             with self._lock:self._probing=False
 
     def _probe_threshold(self, target_path, block_mb):
@@ -683,6 +801,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         stack = [(to_win32_path(target), 0)]
         visited = 0
         while stack and visited < 400 and len(candidates) < 20:
+            if self._closing:return dict(ok=False,error='Closing')
             cur, depth = stack.pop()
             try:
                 with os.scandir(cur) as it:
@@ -694,6 +813,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
                         if _REFRESH_BACKUP_DIR.fullmatch(nl):
                             continue
                         try:
+                            if getattr(entry.stat(follow_symlinks=False),'st_file_attributes',0) & FILE_ATTRIBUTE_REPARSE_POINT:continue
                             if entry.is_dir(follow_symlinks=False):
                                 if depth < 2 and nl not in skip_dirs and not nl.startswith("onedrive - "):
                                     stack.append((entry.path, depth + 1))
@@ -770,7 +890,9 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         }
 
     def load_compare_csv(self, csv_path_override: str = "") -> Dict[str, Any]:
-        dest = str(csv_path_override or "").strip()
+        if csv_path_override:
+            return dict(ok=False,error=_tr(self._lang,'Vyber CSV v dialogu.','Choose CSV in the file dialog.'))
+        dest = ""
         if not dest:
             if self._window is None:
                 return {"ok": False, "error": _tr(self._lang, "Okno není připraveno.", "Window is not ready.")}
@@ -788,6 +910,9 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
             except Exception as e:
                 return {"ok": False, "error": str(e)}
 
+        return self._compare_csv_file(dest)
+
+    def _compare_csv_file(self,dest):
         if not os.path.exists(dest):
             return {"ok": False, "error": _tr(self._lang, f"CSV soubor neexistuje: {dest}", f"CSV file does not exist: {dest}")}
 
@@ -795,9 +920,11 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         base_map: Dict[str, float] = {}
         try:
             with open(dest, "r", encoding="utf-8-sig", newline="") as f:
+                if os.fstat(f.fileno()).st_size>64*2**20:raise ValueError('CSV > 64 MiB')
                 reader = csv.DictReader(f, delimiter=";")
                 pid = 1
-                for row in reader:
+                for index,row in enumerate(reader):
+                    if index>=250000:raise ValueError('CSV > 250000')
                     p = (row.get("path") or "").strip()
                     raw_avg = (row.get("avg_mb_s") or "").strip().replace(",", ".")
                     raw_gib = (row.get("cum_gib") or "0").strip().replace(",", ".")
@@ -806,7 +933,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
                     try:
                         avg_v = float(raw_avg)
                         gib_v = float(raw_gib)
-                        if not (math.isfinite(avg_v) and math.isfinite(gib_v)):
+                        if not (0 <= avg_v <= 1000000 and 0 <= gib_v <= 1e12):
                             continue
                     except ValueError:
                         continue
@@ -814,7 +941,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
                     base_map[key] = avg_v
                     base_pts.append({"id": pid, "cum_gib": gib_v, "avg": avg_v, "p5": None, "status": "ok", "path": p})
                     pid += 1
-        except (OSError, UnicodeDecodeError, csv.Error) as e:
+        except (OSError, ValueError, csv.Error) as e:
             return {"ok": False, "error": str(e)}
 
         if not base_pts:
@@ -833,7 +960,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         regressed = 0
         for cp in cur_pts:
             c_avg = cp.get("avg")
-            if c_avg is None:
+            if type(c_avg) not in (float,int) or not math.isfinite(c_avg) or not 0<=c_avg<=1e6:
                 continue
             b_avg = base_map.get(os.path.normcase(str(cp.get("path", ""))))
             if b_avg is None or b_avg <= 0:
@@ -979,11 +1106,12 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         letter = get_local_drive_letter(path_or_drive) if path_or_drive else None
         if letter:
             target_root = letter + "\\"
+            target_root=(resolve_volume_info(path_or_drive).get('real_root') or '').upper()
             for d in drives:
                 if d["drive"].upper() == target_root:
                     active = d
                     break
-        if active is None and drives:
+        if active is None and drives and not path_or_drive:
             active = drives[0]
         return {"drives": drives, "active": active}
 
@@ -1040,6 +1168,12 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
             return dict(info,admin=self._admin_mode,health=wear113(sample),critical=x_health(sample))
         except Exception:return dict(error='Windows / SMART')
 
+    def cancel_windows_check(self):
+        with self._lock:
+            if self._windows_cancel is None:return dict(ok=False)
+            self._windows_cancel.set()
+            return dict(ok=True)
+
     def windows_check(self,mode='info',deep=False):
         if mode not in ('info','check','properties','restore'):return dict(error='Mode')
         with self._lock:
@@ -1047,6 +1181,9 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
             if mode in ('properties','restore') and self._opt20['diagnostic']:return dict(error='Diagnostics only')
             if not self._admin_mode:return dict(error=_tr(self._lang,'Spusť jako správce.','Run as administrator.'))
             self._starting=True
+            if mode in ('check','info'):
+                self._windows_cancel=threading.Event()
+                _windows_checks.cancel=self._windows_cancel
         try:
             if mode in ('properties','restore'):
                 name='SystemPropertiesProtection.exe' if mode=='properties' else 'rstrui.exe'
@@ -1055,16 +1192,23 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
                 return dict(opened=True)
             out={}
             if mode=='check':
-                checks113(dict(deep=deep is True),lambda k:None,out)
+                def step(name):
+                    if self._windows_cancel.is_set():raise StopRequested()
+                checks113(dict(deep=deep is True),step,out)
+                step('WinRE')
             else:
                 meta=safe113(info113)
                 if isinstance(meta,dict):out.update(meta)
                 else:out['points']=None
             out['WinRE']=safe113(re113)
             return out
+        except StopRequested:return dict(error=_tr(self._lang,'Kontrola přerušena.','Check cancelled.'))
         except Exception as exc:return dict(error=str(exc))
         finally:
-            with self._lock:self._starting=False
+            _windows_checks.cancel=None
+            with self._lock:
+                self._windows_cancel=None
+                self._starting=False
 
     def ez_volume(self, target):
         path = str(target or '').strip()
@@ -1089,7 +1233,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
 
     def toggle_pause(self,lba_only=False) -> Dict[str, Any]:
         with self._lock:
-            if lba_only and self._job_kind!=("sample" if lba_only=="sample" else "lba"):return dict(ok=False)
+            if lba_only and self._job_kind!=(lba_only if lba_only in ("sample","benchmark") else "lba"):return dict(ok=False)
             if not self._running or self._job_kind == "trim":
                 return {"ok": False, "paused": False}
             if self._pause_event.is_set():
@@ -1112,7 +1256,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
 
     def stop_job(self,lba_only=False) -> Dict[str, Any]:
         with self._lock:
-            if lba_only and self._job_kind!=("sample" if lba_only=="sample" else "lba"):return dict(ok=False)
+            if lba_only and self._job_kind!=(lba_only if lba_only in ("sample","benchmark") else "lba"):return dict(ok=False)
             if not self._running:
                 return {"ok": False}
             if self._pause_started_at is not None:
@@ -1131,7 +1275,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         if self._opt20['diagnostic']:return {'ok':False,'error':_tr(self._lang,'Jen diagnostika','Diagnostics only')}
         with self._lock:
             if self._opt20['diagnostic']:return {'ok':False,'error':'Diagnostics only'}
-            if self._running or self._starting or self._closing:
+            if self._running or self._starting or self._closing or self._probing:
                 return {"ok": False, "error": _tr(self._lang, "Jiná operace už běží.", "Another operation is already running.")}
             self._starting = True
         try:
@@ -1149,13 +1293,13 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         drive = get_local_drive_letter(real_r_t or clean_t) if clean_t else None
         if drive and real_r_t and os.path.normpath(real_r_t).rstrip("\\").upper() != drive.upper():
             drive = None
-        if not drive or vol_info.get("drive_type") == 4:
+        if not drive or not real_r_t or vol_info.get("drive_type") == 4 or vol_info.get("final_path")=="":
             return {
                 "ok": False,
                 "error": _tr(self._lang, "TRIM (defrag /L) vyžaduje lokální oddíl s písmenem disku (např. C:\\, nikoli UNC cestu).", "TRIM (defrag /L) requires a local volume with a drive letter (e.g. C:\\, not a UNC path)."),
             }
         fs_t = (vol_info.get("fs_type") or "").upper()
-        if fs_t and fs_t != "NTFS":
+        if fs_t != "NTFS":
             return {
                 "ok": False,
                 "error": _tr(self._lang, f"TRIM (defrag /L) vyžaduje souborový systém NTFS (zjištěno {fs_t}).", f"TRIM (defrag /L) requires NTFS filesystem (detected {fs_t})."),
@@ -1165,8 +1309,12 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
                 "ok": False,
                 "error": _tr(self._lang, "Příkaz defrag /L vyžaduje spuštění programu jako Správce.", "defrag /L requires running the program as Administrator."),
             }
-        phys_nums = vol_info.get("phys_nums") or ([get_physical_drive_number(drive + "\\")] if drive else [])
-        phys_nums = [p for p in phys_nums if p is not None]
+        try:
+            with closing(x_db(self)) as db:
+                if not queue_volume(vol_info) or active_hold(db,x_disk_id(vol_info)):
+                    return dict(ok=False,error=_tr(self._lang,'TRIM blokován. Ověř svazek a alarmy.','TRIM blocked. Check volume and alerts.'))
+        except (sqlite3.Error,OSError) as exc:return dict(ok=False,error=str(exc))
+        phys_nums = vol_info.get("phys_nums") or []
         phys_num = phys_nums[0] if phys_nums else None
         h_disk_mutex, lock_ok, _busy_p = acquire_physical_disk_mutexes(phys_nums)
         if not lock_ok:
@@ -1375,11 +1523,12 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
         rc: Optional[int] = None
         proc: Optional[subprocess.Popen] = None
         if self._stop_event.is_set() or self._closing:
+            self._release_active_disk_mutex()
             with self._lock:
+                self._worker_thread = None
                 self._running = False
                 self._job_kind = ""
                 self._status = _tr(lang, "TRIM přerušen.", "TRIM cancelled.")
-            self._release_active_disk_mutex()
             return
         sys_root = os.environ.get("SystemRoot", "C:\\Windows")
         defrag_exe = os.path.join(sys_root, "Sysnative", "defrag.exe")
@@ -1445,6 +1594,7 @@ class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAP
             set_prevent_sleep(False)
             self._release_active_disk_mutex()
             with self._lock:
+                self._worker_thread = None
                 self._running = False
                 self._job_kind = ""
                 self._status = final_txt

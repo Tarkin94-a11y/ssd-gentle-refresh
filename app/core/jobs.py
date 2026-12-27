@@ -3,7 +3,7 @@ class JobAPI:
         if not isinstance(raw_cfg, dict):
             return {"ok": False, "error": _tr(self._lang, "Neplatné parametry úlohy.", "Invalid job parameters.")}
         with self._lock:
-            if self._running or self._starting or self._closing:
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):
                 return {"ok": False, "error": _tr(self._lang, "Jiná operace už běží nebo se spouští.", "Another operation is already running or starting.")}
             self._starting = True
         try:
@@ -13,9 +13,14 @@ class JobAPI:
                 self._starting = False
 
     def v4_preview(self,raw_cfg):
-        if self._running or self._starting or self._closing:return dict(ok=False,error="Busy")
+        with self._lock:
+            if self._running or self._starting or self._closing or self._probing:
+                return dict(ok=False,error="Busy")
+            self._starting=True
         try:return self._start_job_inner(raw_cfg,preview=True)
         except Exception as exc:return dict(ok=False,error=str(exc))
+        finally:
+            with self._lock:self._starting=False
 
     def _start_job_inner(self, raw_cfg: Dict[str, Any], xmode="", items20=None,preview=False) -> Dict[str, Any]:
 
@@ -111,7 +116,7 @@ class JobAPI:
             max_write_gb = parse_float_field(raw_cfg.get("max_write_gb", 120), self._lang)
             block_mb = int(str(raw_cfg.get("block_mb", 16)).strip())
             thermal_max_c = int(round(parse_float_field(raw_cfg.get("thermal_max_c", THERMAL_DEFAULT_MAX_C), self._lang)))
-            if threshold <= 0 or min_size_mb < 0 or max_write_gb <= 0:
+            if not 0 < threshold <= 1000000 or min_size_mb < 0 or max_write_gb <= 0:
                 raise ValueError(_tr(self._lang, "Záporné nebo nulové hodnoty nejsou povoleny.", "Negative or zero values are not allowed."))
             if not (1 <= block_mb <= MAX_BLOCK_MB):
                 return {
@@ -155,9 +160,16 @@ class JobAPI:
         if not os.path.isdir(abs_target):
             return {"ok": False, "error": _tr(self._lang, f"Cíl není složka nebo neexistuje: {abs_target}", f"Target is not a folder or does not exist: {abs_target}")}
         vol_info = resolve_volume_info(abs_target)
+        if not vol_info.get('real_root') or (apply_mode and
+                (not vol_info.get('phys_nums') or vol_info.get('is_ready') is False
+                 or not vol_info.get('final_path') or not vol_info.get('vol_guid')
+                 or not re.fullmatch(r'[A-Za-z]:\\',vol_info['real_root']))):
+            return dict(ok=False,error=_tr(self._lang,'Nelze ověřit cílový svazek.','Cannot verify target volume.'))
         if raw_cfg.get('ez_defaults') and not xmode:
             detected = self._ez_volume_info(vol_info)
-            if not apply_mode and raw_cfg.get('calibrated12'):
+            if not apply_mode and raw_cfg.get('live131'):
+                opts['adaptive']=False
+            elif not apply_mode and raw_cfg.get('calibrated12'):
                 profile=profile12(self,vol_info,block_mb)
                 if not profile or profile['avg']!=threshold:
                     return dict(ok=False,error=_tr(self._lang,'Kalibrace se změnila. Znovu vyber disk.','Calibration changed. Select drive again.'))
@@ -225,6 +237,8 @@ class JobAPI:
         if apply_mode:
             with closing(x_db(self)) as db:
                 held=active_hold(db,x_disk_id(vol_info))
+            if held and held['reason'] in ('SHA-256 mismatch','Mapping error / manual verification required'):
+                return dict(ok=False,error=_tr(self._lang,'Blokace integrity. Ověř data ze zálohy a zkontroluj SSD Lab → Obnova. ','Integrity hold. Check against a backup and inspect SSD Lab → Recovery. ')+held['reason'])
             if held:
                 return dict(ok=False,error=_tr(self._lang,'Po alarmu zkontroluj disk a dokonči nový Scan V4. ','After an alert check the disk and complete a new V4 Scan. ')+held['stamp']+' '+held['reason'])
         retest4=data_only4=False
@@ -271,8 +285,7 @@ class JobAPI:
             if raw_cfg.get('version4')!=queue_version or (tasks and not data_only4):
                 return dict(ok=False,error=_tr(self._lang,'Zopakuj potvrzení V4. Zkontroluj frontu a údržbu.','Repeat V4 confirmation. Check queue and maintenance.'))
         if preview:return dict(ok=False,error="V4 APPLY")
-        phys_nums = vol_info.get("phys_nums") or ([get_physical_drive_number(drive_letter + "\\")] if drive_letter else [])
-        phys_nums = [p for p in phys_nums if p is not None]
+        phys_nums = vol_info.get("phys_nums") or []
         phys_num = phys_nums[0] if phys_nums else None
         h_disk_mutex, lock_ok, _busy_p = acquire_physical_disk_mutexes(phys_nums)
         if not lock_ok:
@@ -281,104 +294,117 @@ class JobAPI:
                 "error": _tr(self._lang, f"Na fyzickém disku Disk {phys_num} (kam patří i {drive_letter}\\) už běží jiná instance SSD Gentle Refresh! Souběžný přístup ke stejnému SSD je zablokován.", f"Another SSD Gentle Refresh instance is already running on physical Disk {phys_num} (which also hosts {drive_letter}\\)! Concurrent access to the same SSD is blocked."),
             }
 
-        cfg: Dict[str, Any] = {
-             "windows113":windows_plan,"wearConfirmed":raw_cfg.get("wearConfirmed") is True,
-             "full4":full4,"measure4":measure4,"retest4":retest4,"data_only4":data_only4,
-             "x20":opts,"disk20":x_disk_id(vol_info) or os.path.splitdrive(abs_target)[0],"xmode":xmode,"tasks20":items20 or [],
-            "target": abs_target,
-            "apply": apply_mode,
-            "use_dry_queue": use_dry_queue,
-            "queue_volume": queue_volume(vol_info) if use_dry_queue else '',
-            "dry_all_candidates": dry_all_snapshot,
-            "dry_run_order": dry_run_order,
-            "dry_meta": dry_meta_snapshot,
-            "queue_order": queue_order,
-            "method": method,
-            "threshold": threshold,
-            "hybrid_fallback":bool(raw_cfg.get("hybrid_fallback",True)),
-            "move_unavailable":move_unavailable,
-            "retry_locked":bool(raw_cfg.get("retry_locked",True)),
-            "prefer_contiguous":bool(raw_cfg.get("prefer_contiguous",True)),
-            "verify_clusters":bool(raw_cfg.get("verify_clusters",True)) or opts["safe"] or opts["selective"],
-            "min_size_mb": min_size_mb,
-            "max_write_gb": max_write_gb,
-            "block_mb": block_mb,
-            "include_system": bool(raw_cfg.get("include_system", True)),
-            "full_refresh": False if use_dry_queue else bool(raw_cfg.get("full_refresh", False)),
-            "avg_only": bool(raw_cfg.get("avg_only", False)),
-            "verify_move_sha": bool(raw_cfg.get("verify_move_sha", True)),
-            "no_jitter": full4 or not bool(raw_cfg.get("anti_jitter", True)),
-            "skip_onedrive": bool(raw_cfg.get("skip_onedrive", True)),
-            "ignore_log": bool(raw_cfg.get("ignore_log", False)),
-            "auto_trim": bool(raw_cfg.get("auto_trim", False)),
-            "thermal_guard": bool(raw_cfg.get("thermal_guard", True)),
-            "thermal_max_c": thermal_max_c,
-            "fs_type": fs_type or "NTFS",
-            "vol_guid": vol_info.get("vol_guid", ""),
-            "real_root": vol_info.get("real_root", ""),
-            "final_target": vol_info.get("final_path", abs_target),
-        }
-
-        with self._lock:
-            if use_dry_queue and (queue_version!=self._dry_queue_ver or self._queue_error):
+        if apply_mode:
+            try:
+                current=resolve_volume_info(abs_target)
+                if any(current.get(k)!=vol_info.get(k) for k in ('vol_guid','real_root','phys_nums','final_path','vol_serial','fs_type','is_ready')):
+                    raise ValueError('Volume changed')
+            except Exception as exc:
                 release_physical_disk_mutex(h_disk_mutex)
-                return dict(ok=False,error=_tr(self._lang,'Fronta se změnila. Potvrď ji znovu.','Queue changed. Confirm again.'))
-            if self._closing:
-                release_physical_disk_mutex(h_disk_mutex)
-                return {"ok": False, "error": _tr(self._lang, "Aplikace se právě ukončuje.", "Application is shutting down.")}
-            self._running = True
-            self._active_disk_mutex = h_disk_mutex
-            self._active_disk_phys = phys_num
-            self._job_kind = "apply_queue" if use_dry_queue else ("apply" if apply_mode else "dry")
-            self._stats = self._empty_stats()
-            self._pending_logs.clear()
-            self._status = _tr(self._lang, "Spouštím obnovu z fronty DRY-RUN..." if use_dry_queue else "Spouštím operaci...", "Starting refresh from DRY-RUN queue..." if use_dry_queue else "Starting operation...")
-            self._current_file = abs_target
-            self._pause_started_at = None
-            self._paused_accum_s = 0.0
-            self._avg_only = bool(cfg["avg_only"])
-            self._progress = self._empty_progress()
-            self._progress["apply_mode"] = apply_mode
-            self._progress["avg_only"] = bool(cfg["avg_only"])
-            self._progress["tbw_limit_bytes"] = int(max_write_gb * (1024 ** 3)) if apply_mode else 0
-            if use_dry_queue:
-                self._progress["mode"] = "exact"
-                self._progress["pct"] = 0.0
-                self._progress["total_bytes"] = sum(int(dry_all_snapshot[i].get("size", 0)) for i in dry_run_order)
-                self._progress["files_total"] = len(dry_run_order)
-            else:
-                is_root_start = bool(drive_letter) and os.path.normpath(abs_target).rstrip("\\").upper() == drive_letter.upper()
-                self._progress["mode"] = "indeterminate"
-                self._progress["pct"] = 0.0 if is_root_start else None
-            if xmode:pass
-            elif not raw_cfg.get("ez_defaults"):
-                _last_upd = {
-                    k: raw_cfg.get(k) for k in (
-                        *GAME_SCOPE_KEYS, "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
-                        "include_system", "full_refresh", "avg_only", "verify_move_sha",
-                        "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
-                        "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
-                    ) if k in raw_cfg
-                }
-                _last_upd["method"] = req_method
-                self._config_data.setdefault("last", {}).update(_last_upd)
-            elif "target" in raw_cfg:
-                self._config_data.setdefault("last", {}).update({k:raw_cfg[k] for k in ("target",*GAME_SCOPE_KEYS) if k in raw_cfg})
-            self._save_config_file_locked()
-        graph_thresh = (
-            float(dry_meta_snapshot.get("threshold", threshold))
-            if (use_dry_queue and dry_meta_snapshot)
-            else threshold
-        )
-        self._reset_graph(graph_thresh, abs_target)
-
+                return dict(ok=False,error=str(exc))
         try:
+            cfg: Dict[str, Any] = {
+                 "windows113":windows_plan,"wearConfirmed":raw_cfg.get("wearConfirmed") is True,
+                 "full4":full4,"measure4":measure4,"retest4":retest4,"data_only4":data_only4,
+                 "x20":opts,"disk20":x_disk_id(vol_info) or os.path.splitdrive(abs_target)[0],"xmode":xmode,"tasks20":items20 or [],
+                "target": abs_target,
+                "apply": apply_mode,
+                "use_dry_queue": use_dry_queue,
+                "queue_volume": queue_volume(vol_info) if use_dry_queue else '',
+                "dry_all_candidates": dry_all_snapshot,
+                "dry_run_order": dry_run_order,
+                "dry_meta": dry_meta_snapshot,
+                "queue_order": queue_order,
+                "method": method,
+                "threshold": threshold,
+                "hybrid_fallback":bool(raw_cfg.get("hybrid_fallback",True)),
+                "move_unavailable":move_unavailable,
+                "retry_locked":bool(raw_cfg.get("retry_locked",True)),
+                "prefer_contiguous":bool(raw_cfg.get("prefer_contiguous",True)),
+                "verify_clusters":bool(raw_cfg.get("verify_clusters",True)) or opts["safe"] or opts["selective"],
+                "min_size_mb": min_size_mb,
+                "max_write_gb": max_write_gb,
+                "block_mb": block_mb,
+                "include_system": bool(raw_cfg.get("include_system", True)),
+                "full_refresh": False if use_dry_queue else bool(raw_cfg.get("full_refresh", False)),
+                "avg_only": bool(raw_cfg.get("avg_only", False)),
+                "verify_move_sha": bool(raw_cfg.get("verify_move_sha", True)),
+                "no_jitter": full4 or not bool(raw_cfg.get("anti_jitter", True)),
+                "skip_onedrive": bool(raw_cfg.get("skip_onedrive", True)),
+                "ignore_log": bool(raw_cfg.get("ignore_log", False)),
+                "auto_trim": bool(raw_cfg.get("auto_trim", False)),
+                "thermal_guard": bool(raw_cfg.get("thermal_guard", True)),
+                "thermal_max_c": thermal_max_c,
+                "fs_type": fs_type,
+                "vol_guid": vol_info.get("vol_guid", ""),
+                "real_root": vol_info.get("real_root", ""),
+                "final_target": vol_info.get("final_path", abs_target),
+            }
+
+            with self._lock:
+                if use_dry_queue and (queue_version!=self._dry_queue_ver or self._queue_error):
+                    release_physical_disk_mutex(h_disk_mutex)
+                    return dict(ok=False,error=_tr(self._lang,'Fronta se změnila. Potvrď ji znovu.','Queue changed. Confirm again.'))
+                if self._closing:
+                    release_physical_disk_mutex(h_disk_mutex)
+                    return {"ok": False, "error": _tr(self._lang, "Aplikace se právě ukončuje.", "Application is shutting down.")}
+                self._running = True
+                self._active_disk_mutex = h_disk_mutex
+                self._active_disk_phys = phys_num
+                self._job_kind = "apply_queue" if use_dry_queue else ("apply" if apply_mode else "dry")
+                self._stats = self._empty_stats()
+                self._pending_logs.clear()
+                self._status = _tr(self._lang, "Spouštím obnovu z fronty DRY-RUN..." if use_dry_queue else "Spouštím operaci...", "Starting refresh from DRY-RUN queue..." if use_dry_queue else "Starting operation...")
+                self._current_file = abs_target
+                self._pause_started_at = None
+                self._paused_accum_s = 0.0
+                self._avg_only = bool(cfg["avg_only"])
+                self._progress = self._empty_progress()
+                self._progress["apply_mode"] = apply_mode
+                self._progress["avg_only"] = bool(cfg["avg_only"])
+                self._progress["tbw_limit_bytes"] = int(max_write_gb * (1024 ** 3)) if apply_mode else 0
+                if use_dry_queue:
+                    self._progress["mode"] = "exact"
+                    self._progress["pct"] = 0.0
+                    self._progress["total_bytes"] = sum(int(dry_all_snapshot[i].get("size", 0)) for i in dry_run_order)
+                    self._progress["files_total"] = len(dry_run_order)
+                else:
+                    is_root_start = bool(drive_letter) and os.path.normpath(abs_target).rstrip("\\").upper() == drive_letter.upper()
+                    self._progress["mode"] = "indeterminate"
+                    self._progress["pct"] = 0.0 if is_root_start else None
+                previous_last=dict(self._config_data.get("last",{}))
+                if xmode:pass
+                elif not raw_cfg.get("ez_defaults"):
+                    _last_upd = {
+                        k: raw_cfg.get(k) for k in (
+                            *GAME_SCOPE_KEYS, "target", "method", "threshold", "min_size_mb", "max_write_gb", "block_mb",
+                            "include_system", "full_refresh", "avg_only", "verify_move_sha",
+                            "anti_jitter", "skip_onedrive", "ignore_log", "auto_trim",
+                            "thermal_guard", "thermal_max_c", "queue_order", "smart_guard", "system_exclusions", "excluded_groups", "hybrid_fallback", "retry_locked", "prefer_contiguous", "verify_clusters",
+                        ) if k in raw_cfg
+                    }
+                    _last_upd["method"] = req_method
+                    self._config_data.setdefault("last", {}).update(_last_upd)
+                elif "target" in raw_cfg:
+                    self._config_data.setdefault("last", {}).update({k:raw_cfg[k] for k in ("target",*GAME_SCOPE_KEYS) if k in raw_cfg})
+                try:self._save_config_file_locked()
+                except BaseException:
+                    self._config_data['last']=previous_last
+                    raise
+            graph_thresh = (
+                float(dry_meta_snapshot.get("threshold", threshold))
+                if (use_dry_queue and dry_meta_snapshot)
+                else threshold
+            )
+            self._reset_graph(graph_thresh, abs_target)
+
             aborted_closing = False
             with self._lock:
                 if self._closing:
                     self._running = False
                     self._job_kind = ""
                     self._active_disk_mutex = None
+                    self._active_disk_phys = None
                     aborted_closing = True
                 else:
                     self._stop_event.clear()
@@ -389,12 +415,17 @@ class JobAPI:
             if aborted_closing:
                 release_physical_disk_mutex(h_disk_mutex)
                 return {"ok": False, "error": _tr(self._lang, "Aplikace se právě ukončuje.", "Application is shutting down.")}
-        except Exception as e:
+        except BaseException as e:
             with self._lock:
                 self._worker_thread = None
+                self._current_file = ""
+                self._status = str(e)
+                self._active_disk_mutex = None
+                self._active_disk_phys = None
                 self._running = False
                 self._job_kind = ""
+            release_physical_disk_mutex(h_disk_mutex)
             set_prevent_sleep(False)
-            self._release_active_disk_mutex()
+            if not isinstance(e,Exception):raise
             return {"ok": False, "error": str(e)}
         return {"ok": True}

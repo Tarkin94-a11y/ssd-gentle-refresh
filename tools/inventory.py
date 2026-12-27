@@ -3,15 +3,15 @@ from pathlib import Path
 import ast, json, hashlib, sys, platform, importlib.metadata as md, zipfile, ssl, sqlite3
 root=Path(__file__).resolve().parents[1]
 dist=root/'dist'
-exe=dist/'SSDGentleRefresh_v13.0.1.exe'
-analysis=ast.literal_eval((root/'build/SSDGentleRefresh_v13.0.1/Analysis-00.toc').read_text('utf8'))
+exe=dist/'SSDGentleRefresh_v13.1.exe'
+analysis=ast.literal_eval((root/'build/SSDGentleRefresh_v13.1/Analysis-00.toc').read_text('utf8'))
 components=[]
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def add(name,version,license,hash=None,kind='library',**kw):
     c=dict(type=kind,name=name,version=version,licenses=[dict(license=dict(name=license))],**kw)
     if hash:c.update(hashes=[{'alg':'SHA-256','content':hash}])
     return c
-app=add('SSD Gentle Refresh','13.0.1','MIT',digest(exe),'application')
+app=add('SSD Gentle Refresh','13.1','MIT',digest(exe),'application')
 packages={'pywebview':'BSD-3-Clause','pythonnet':'MIT','clr_loader':'MIT','cffi':'MIT-0',
  'pycparser':'BSD-3-Clause','typing_extensions':'PSF-2.0','proxy_tools':'MIT metadata and upstream BSD notice','bottle':'MIT',
  'packaging':'Apache-2.0 OR BSD-2-Clause','setuptools':'MIT and bundled notices',
@@ -55,6 +55,7 @@ with zipfile.ZipFile(dist/'THIRD_PARTY_NOTICES.zip','w',zipfile.ZIP_DEFLATED) as
                 z.write(d.locate_file(f),key+'/'+str(f).replace('../',''))
 for args in [('CPython',platform.python_version(),'PSF-2.0'),('SQLite',sqlite3.sqlite_version,'Public domain'),('OpenSSL',ssl.OPENSSL_VERSION,'Apache-2.0'),('domJSON','0.1.2','MIT')]:
     components.append(add(*args))
+components=list({json.dumps(c,sort_keys=True):c for c in components}.values())
 s={'bomFormat':'CycloneDX','specVersion':'1.5','version':1,'metadata':{'component':app},'components':components}
 (dist/'SBOM.cdx.json').write_text(json.dumps(s,indent=2),encoding='utf8')
 (exe.with_suffix('.exe.sha256')).write_text(digest(exe)+'  '+exe.name+'\n',encoding='ascii')

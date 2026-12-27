@@ -94,7 +94,8 @@ class Features(unittest.TestCase):
         with patch.object(m,'SIGNERS12',{'A'*64}),patch.object(m,'ps113') as ps:
             ps.return_value='A'*64
             m.check_publisher12("it's.exe")
-            self.assertIn("it''s.exe",ps.call_args.args[0])
+            self.assertNotIn("it's.exe",ps.call_args.args[0])
+            self.assertTrue(ps.call_args.kwargs['env_extra']['SGR_SIGNED_PATH'].endswith("it's.exe"))
             ps.return_value='B'*64
             self.assertRaises(ValueError,m.check_publisher12,'file')
             ps.side_effect=OSError()

@@ -5,27 +5,28 @@ SIGNERS12 = frozenset()
 def check_publisher12(path):
     if not SIGNERS12:
         return
-    literal = os.path.abspath(path).replace("'", "''")
-    code = ("$s=Get-AuthenticodeSignature -LiteralPath '" + literal + "';"
+    code = ("$s=Get-AuthenticodeSignature -LiteralPath $env:SGR_SIGNED_PATH;"
             "if($s.Status -ne 'Valid' -or !$s.SignerCertificate){throw 'Signature'};"
             "$h=[Security.Cryptography.SHA256]::Create();"
             "[BitConverter]::ToString($h.ComputeHash($s.SignerCertificate.RawData)).Replace('-','')|ConvertTo-Json")
     try:
-        fingerprint = ps113(code, 45)
+        fingerprint = ps113(code, 45, env_extra={'SGR_SIGNED_PATH':os.path.abspath(path)})
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise ValueError("Authenticode verification unavailable") from exc
     if not isinstance(fingerprint, str) or not re.fullmatch('[A-F0-9]{64}',fingerprint) or fingerprint not in SIGNERS12:
         raise ValueError("Unexpected update signer")
 
 
-def verify_saved_update(path,info):
+def verify_saved_update(path,info,*,verify_signer=True):
+    import stat
     st=os.lstat(path)
-    if getattr(st,'st_file_attributes',0)&0x400 or st.st_size!=info['size']:
+    if not stat.S_ISREG(st.st_mode):raise ValueError("Regular file required")
+    if st.st_nlink!=1 or getattr(st,'st_file_attributes',0)&0x400 or st.st_size!=info['size']:
         raise ValueError('Unexpected update file')
     with open(path,'rb') as f:
         if hashlib.file_digest(f,'sha256').hexdigest()!=info['sha256']:
             raise ValueError('SHA-256 on disk')
-    if info.get('tag'):
+    if verify_signer:
         check_publisher12(path)
 
 def verified_download(tag,folder,expected=None):
@@ -59,6 +60,13 @@ def verified_download(tag,folder,expected=None):
             os.rename(candidate,signed)
             candidate = signed
             verify_saved_update(candidate,info)
+        identity=os.lstat(candidate)
         os.rename(candidate,dest)  # Windows refuses to overwrite an existing destination.
-        verify_saved_update(dest,info)
+        try:verify_saved_update(dest,info)
+        except Exception:
+            try:
+                current=os.lstat(dest)
+                if identity.st_ino and os.path.samestat(identity,current):os.unlink(dest)
+            except OSError:pass
+            raise
     return dest

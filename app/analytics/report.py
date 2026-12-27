@@ -1,12 +1,13 @@
 def x_report_html(db,rid,lang):
     r=x_disk_report(db,rid)
+    if not r:raise ValueError("Unknown report")
     def esc(s):return html.escape(str(s if s is not None else '—'))
     def tr(a,b):return _tr(lang,a,b)
     def table(labels,rows):
         return '<table><tr>'+''.join('<th>'+esc(x)+'</th>' for x in labels)+'</tr>'+''.join('<tr>'+''.join('<td>'+esc(y)+'</td>' for y in row)+'</tr>' for row in rows)+'</table>'
     d=r['data']
-    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh 12.0</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
-    content+='<h1>SSD Gentle Refresh 12.0 · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
+    content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh '+esc(VERSION)+'</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
+    content+='<h1>SSD Gentle Refresh '+esc(VERSION)+' · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
     content+=table(['SSD Lab',tr('Hodnota','Value')],[(k,d.get(k,0)) for k in ('seconds','excluded','interval_skips','busy_skips','no_gain','program_gib')])
     if d.get("stats",{}).get("move_mode"):
         content+=table([d["stats"]["move_mode"],tr("Počet","Count"),"GiB"],[(name,count,f"{amount:.3f}") for name,count,amount in hybrid_report(d["stats"],lang)])

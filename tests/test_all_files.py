@@ -7,7 +7,7 @@ class Wide(unittest.TestCase):
     self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
     self.dir=self.root/'target'
     self.dir.mkdir()
-    self.v=dict(phys_nums=[55],drive_type=3,vol_guid='test')
+    self.v=dict(real_root=self.root.anchor,phys_nums=[55],drive_type=3,vol_guid='test')
     for k,value in [('resolve_volume_info',self.v),('x_smart',{}),('acquire_physical_disk_mutex',(1,True)),('release_physical_disk_mutex',None)]:
         self.enterContext(patch.object(m,k,return_value=value))
     a=self.a=m.RefreshBackendAPI.__new__(m.RefreshBackendAPI)

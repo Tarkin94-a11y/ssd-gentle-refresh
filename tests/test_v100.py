@@ -4,9 +4,9 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v13.0.1_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v13.1_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != 'c75ad9233c0b9a4fa2f38d137e2e2df9a42d4cc408a6fcc152b0af8d57b35d70':
+if hashlib.sha256(raw).hexdigest() != '02ad2b009829f6d69a8451deb38d74d39743d343af2646f42d887b48fb4afa25':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 m = ModuleType('review')
 m.__file__ = str(source)
@@ -23,12 +23,12 @@ class Audit(unittest.TestCase):
         self.ctx = Mock(return_value=Mock(cluster_size=4096, total_clusters=999999))
         self.scan = Mock(return_value=(500, 300, 0, N, 'sha'))
         self.enterContext(patch.multiple(m, kernel32=self.k, is_admin=lambda:False,
-            get_app_dir=lambda:folder, set_prevent_sleep=Mock(), atexit=Mock(),
+            get_app_dir=lambda:folder, v4_maintenance=Mock(return_value=[]), set_prevent_sleep=Mock(), atexit=Mock(),
             tempfile=NS(gettempdir=lambda:folder), AlignedBuffer=Mock(return_value=unittest.mock.MagicMock()),
             VolumeMoveContext=self.ctx, move_file_via_ntfs=self.move,
             iter_eligible_files=self.files, scan_file_blocks=self.scan, query_drive_telemetry=Mock(return_value={}),
             subprocess=Mock(), acquire_physical_disk_mutexes=Mock(return_value=(object(),True,None)),
-            resolve_volume_info=Mock(return_value=dict(real_root='D:\\',fs_type='NTFS',phys_nums=[1])),
+            resolve_volume_info=Mock(return_value=dict(real_root='D:\\',fs_type='NTFS',vol_guid='mock',final_path='D:\\',phys_nums=[1])),
             threading=Mock(wraps=threading, Thread=Mock())))
         self.api = m.RefreshBackendAPI()
         self.api._lang='en'
@@ -57,7 +57,7 @@ class Audit(unittest.TestCase):
         self.fakeos.unlink=Mock()
         self.fakeos.replace=Mock()
     def worker(self, **kw):
-        cfg=dict(target=r'C:\test',apply=True,method='hybrid',threshold=1000,min_size_mb=0,
+        cfg=dict(target=r'C:\test',apply=True,method='hybrid',fs_type='NTFS',threshold=1000,min_size_mb=0,
                  max_write_gb=1,block_mb=4,include_system=True,full_refresh=True,verify_move_sha=False,
                  no_jitter=True,skip_onedrive=False,ignore_log=True,thermal_guard=False,auto_trim=False)
         cfg.update(kw)
@@ -93,7 +93,7 @@ class Audit(unittest.TestCase):
         self.k.CreateFileW.side_effect=[1,2,3]
         def attempt(*args):
             if self.k.ReplaceFileW.call_count==1:
-                self.fakeos.lstat.return_value=NS(st_size=4,st_ino=2,st_mtime_ns=2,st_nlink=1)
+                self.fakeos.lstat.return_value=NS(st_dev=77,st_file_attributes=0,st_size=4,st_ino=2,st_mtime_ns=2,st_nlink=1)
                 ctypes.set_last_error(32)
                 return False
             return True
@@ -122,7 +122,7 @@ class Audit(unittest.TestCase):
             written_out[0]=N
             return 1234,'sha',None
         self.replace.side_effect=success
-        self.fakeos.lstat.side_effect=ctypes.WinError(5)
+        self.fakeos.lstat.side_effect=[self.st,ctypes.WinError(5)]
         self.worker()
         self.replace.assert_called_once()
         self.assertEqual(self.api._stats['refreshed_bytes'],N)
@@ -217,7 +217,7 @@ class Audit(unittest.TestCase):
     def test_during_start(self):
         def resolve(path):
             self.api._shutdown_graceful(0)
-            return dict(real_root='D:\\',fs_type='NTFS',phys_nums=[1])
+            return dict(real_root='D:\\',fs_type='NTFS',vol_guid='mock',final_path='D:\\',phys_nums=[1])
         m.resolve_volume_info.side_effect=resolve
         self.api.start_job(dict(target='.',apply=True,method='replace'))
         self.assertTrue(self.api._closing)
@@ -277,7 +277,7 @@ class Audit(unittest.TestCase):
         m.threading.Thread.return_value.start.assert_not_called()
     def test_manual_mount(self):
         self.api._admin_mode=True
-        m.resolve_volume_info.return_value=dict(real_root='C:\\mnt\\ssd\\',fs_type='NTFS',drive_type=3,phys_nums=[1])
+        m.resolve_volume_info.return_value=dict(real_root='C:\\mnt\\ssd\\',fs_type='NTFS',drive_type=3,vol_guid='mock',final_path='C:\\mnt\\ssd\\',phys_nums=[1])
         self.assertFalse(self.api.run_trim(r'C:\mnt\ssd\files')['ok'])
         m.threading.Thread.assert_not_called()
     def test_auto_mount_replace(self):
@@ -308,6 +308,8 @@ class Audit(unittest.TestCase):
         def metadata(h,ref):
             obj=ref._obj
             obj.nNumberOfLinks=1
+            obj.dwVolumeSerialNumber=self.st.st_dev
+            obj.nFileIndexLow=self.st.st_ino
             obj.nFileSizeLow=3
             ticks=116444736000000000
             obj.ftLastWriteTime.dwHighDateTime=ticks>>32
@@ -660,7 +662,7 @@ class WindowsIO(unittest.TestCase):
                 self.path.write_bytes(b'new arrival')
             return result
         with patch.multiple(m,kernel32=proxy,_win32_path_state=status):
-            with self.assertRaisesRegex(RuntimeError,'KOLIZE|COLLISION'): self.do_replace()
+            with self.assertRaisesRegex(m.ReplaceConflictError,'KOLIZE|COLLISION'): self.do_replace()
         self.assertEqual(self.path.read_bytes(),b'new arrival')
         self.assertTrue(any(f.read_bytes()==self.data for f in self.path.parent.glob('*.ssdrefresh.tmp')),
                         'Promised verified tmp missing')
@@ -771,7 +773,7 @@ class WindowsIO(unittest.TestCase):
             return False
         proxy.ReplaceFileW.side_effect=failed_swap
         with patch.object(m,'kernel32',proxy):
-            with self.assertRaises((OSError,RuntimeError)): self.do_replace()
+            with self.assertRaises((OSError,RuntimeError,m.ReplaceConflictError)): self.do_replace()
         self.assertEqual(self.path.read_bytes(),b'new arrival')
         self.assertTrue(any(f.read_bytes()==self.data for f in self.path.parent.glob('*.ssdrefresh.tmp')),
                         'Verified recovery tmp missing when target reappears before state check')
@@ -867,14 +869,14 @@ class WindowsIO(unittest.TestCase):
             self.path.rename(self.path.with_name('before.bin'))
             ctypes.set_last_error(1177)
             return False
-        def rename(old,new):
-            os.rename(old,new)
+        recover=m.recover_verified_copy
+        def rename(old,new,*args):
+            recover(old,new,*args)
             with open(new,'r+b') as out: out.write(b'Q')
         proxy.ReplaceFileW.side_effect=failed
-        fs.rename.side_effect=rename
-        with patch.multiple(m,kernel32=proxy,os=fs):
+        with patch.multiple(m,kernel32=proxy,os=fs),patch.object(m,'recover_verified_copy',side_effect=rename) as op:
             with self.assertRaises(m.ReplaceConflictError): self.do_replace()
-        fs.rename.assert_called_once()
+        op.assert_called_once()
         self.assertEqual(self.path.with_name('before.bin').read_bytes(),self.data)
 
 
@@ -910,7 +912,7 @@ class Lab(unittest.TestCase):
         self.assertEqual(m.x_blocks_to_map([(0,8,7),(8,4,3)],[(0,2,34),(2,1,20)],4,2048),[[34,7],[35,7],[20,3]])
     def test_queue(self):
         o=m.x_options(dict(safe=True))
-        vol=dict(fs_type='NTFS',drive_type=3,vol_guid='Q',phys_nums=[1],real_root='C:\\')
+        vol=dict(fs_type='NTFS',drive_type=3,vol_guid='Q',final_path='C:\\',phys_nums=[1],real_root='C:\\')
         raw=dict(apply=True,use_dry_queue=True,block_mb=4)
         meta=dict(protected=True,safe=True,disk='Q',block_mb=4)
         m.x_preflight(o,raw,meta,vol,'en')
@@ -1031,6 +1033,8 @@ class LabIO(unittest.TestCase):
             self.assertRaises(m.SourceModifiedError,m.x_guard,self.args[0],[])
     def test_recover(self):
         r=self.session()
+        r.disk=x_disk_id_for_test=m.x_disk_id(m.resolve_volume_info(str(self.path.parent)))
+        self.assertTrue(x_disk_id_for_test)
         r.begin(str(self.path),'replace',len(self.data),1)
         bak=self.path.with_name('backup.ssdrefresh.bak');bak.write_bytes(b'old')
         r.phase('REPLACING',bak=str(bak))
@@ -1191,7 +1195,7 @@ class NewFeatures(unittest.TestCase):
     def test_block_download(self):
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(m,'latest_release',side_effect=RuntimeError('invalid')):
-                self.assertRaises(RuntimeError,m.verified_download,'v13.1',folder)
+                self.assertRaises(RuntimeError,m.verified_download,'v13.2',folder)
             self.assertFalse(list(Path(folder).iterdir()))
     def test_gain(self):
         row=dict(avg=50,after=100,size=4096,after_avg=100)
@@ -1220,13 +1224,13 @@ class Methods(unittest.TestCase):
         self.assertFalse(self.api._ez_volume_info({'vol_guid':'data'})['system'])
         self.assertIn("error",self.api._ez_volume_info({}))
     def test_ez_changed(self):
-        m.resolve_volume_info.return_value=dict(real_root='D:'+os.sep,vol_guid='os',drive_type=3,phys_nums=[1],fs_type='NTFS')
+        m.resolve_volume_info.return_value=dict(real_root='D:'+os.sep,vol_guid='os',drive_type=3,final_path='D:'+os.sep,phys_nums=[1],fs_type='NTFS')
         for method,guid in [('replace','OS'),('safe','DATA')]:
             r=self.api.start_job(dict(target=self.api._data_dir,method=method,ez_defaults=True,ez_guid=guid))
             self.assertFalse(r['ok'])
             self.assertIn('Target changed',r['error'])
     def test_ez_scan(self):
-        m.resolve_volume_info.return_value=dict(real_root='D:'+os.sep,vol_guid='os',drive_type=3,phys_nums=[1],fs_type='NTFS')
+        m.resolve_volume_info.return_value=dict(real_root='D:'+os.sep,vol_guid='os',drive_type=3,final_path='D:'+os.sep,phys_nums=[1],fs_type='NTFS')
         r=self.api.start_job(dict(target=self.api._data_dir,method='safe',ez_defaults=True,ez_guid='OS'))
         self.assertTrue(r['ok'],r)
         c=m.threading.Thread.call_args.kwargs['args'][0]
@@ -1260,7 +1264,7 @@ class Methods(unittest.TestCase):
         self.assertIn('test',a._config_data['profiles'])
     def test_protection(self):
         self.api._opt20.update(auto=True)
-        m.resolve_volume_info.return_value=dict(real_root='D:'+os.sep,vol_guid='vol',drive_type=3,phys_nums=[1],fs_type='NTFS')
+        m.resolve_volume_info.return_value=dict(real_root='D:'+os.sep,vol_guid='vol',drive_type=3,final_path='D:'+os.sep,phys_nums=[1],fs_type='NTFS')
         r=self.api.start_job(dict(target=self.api._data_dir,method='safe',anti_jitter=False,auto_trim=True,ignore_log=True,verify_move_sha=False,thermal_max_c=90))
         self.assertTrue(r['ok'],r)
         c=m.threading.Thread.call_args.kwargs['args'][0]

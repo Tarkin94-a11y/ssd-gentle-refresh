@@ -22,6 +22,7 @@ class AnalyticsAPI:
             return report
 
 
+    @db_guard131
     def lab_view(self,rid='',query='',cell=-1,resolution=512,metric='speed',rechecked=False):
         with closing(x_db(self)) as db:
             runs=[dict(row) for row in db.execute('select id,ts,disk,target,mode,data from runs order by rowid desc limit 100')]
@@ -62,8 +63,17 @@ class AnalyticsAPI:
                         item['ranges']=len(extra.get('ranges',[]))
                         items.append(item)
             if byte_cells:cells=map_values(byte_cells,resolution,metric)
+            incidents=[dict(row) for row in db.execute('select * from integrity131 order by stamp desc')]
+            for incident in incidents:
+                try:incident['path']=json.loads(incident.pop('sample')).get('path','')
+                except (ValueError,TypeError,AttributeError):incident['path']='Invalid incident metadata'
             journal=[dict(row) for row in db.execute('select * from journal where closed=0 order by id desc limit 100')]
-            for row in journal:row['data']=json.loads(row['data'])
+            for row in journal:
+                try:
+                    row['data']=json.loads(row['data'])
+                    if not isinstance(row['data'],dict):raise ValueError()
+                except (ValueError,TypeError):
+                    row.update(stage='INVALID',data={})
             due=[dict(r) for r in db.execute('select id,due,boot,path,done from due order by done=0 desc,due limit 100')]
             plan=db.execute('select epoch from plan').fetchone()
             if run and run['mode']=='APPLY':
@@ -74,7 +84,7 @@ class AnalyticsAPI:
                         checks.append([check['path'],check['due'],check['done'],info.get('measured'),info.get('after')])
                     if len(checks)>=100:break
                 run['data']['checks']=checks
-        return dict(runs=runs,run=run,cells=cells,items=items,journal=journal,due=due,plan=plan[0] if plan else None,live=self._live20)
+        return dict(runs=runs,run=run,cells=cells,items=items,journal=journal,incidents=incidents,due=due,plan=plan[0] if plan else None,live=self._live20)
 
     def calibration(self,target,block=16):
         if self._running or self._starting or self._closing or not os.path.isdir(target):
@@ -102,7 +112,7 @@ class AnalyticsAPI:
                               target=target,origin=rid,block=block,before=f['avg'],after=f['after'],
                               limit=f['lim'],avg_only=extra.get('avg_only12'),manual12=True,days=-1)
                     payload=x_json(meta)
-                    key=db.execute("insert into due(disk,path,due,boot,data,done) values(?,?,?,'',?,-2)",
+                    key=db.execute("insert into due(disk,path,due,boot,data,done) values(?,?,?,'',?,-3)",
                                    (run['disk'],f['path'],int(time.time()),payload)).lastrowid
                     tasks.append(dict(id=key,path=f['path'],disk=run['disk'],data=payload))
                 if not tasks:return dict(error='No SHA-verified files / Bez ověřených souborů')
@@ -111,7 +121,7 @@ class AnalyticsAPI:
                          block_mb=block,planned_volume=run['disk'],thermal_guard=True)
                 result=self._start_job_inner(cfg,'VERIFY',tasks)
                 if not result.get('ok'):
-                    db.executemany("delete from due where id=? and done=-2",[(r['id'],) for r in tasks])
+                    db.executemany("delete from due where id=? and done=-3",[(r['id'],) for r in tasks])
                     db.commit()
                 return result
         except (ValueError,OSError,KeyError,sqlite3.Error) as exc:
@@ -119,6 +129,7 @@ class AnalyticsAPI:
         finally:
             with self._lock:self._starting=False
 
+    @db_guard131
     def comparison12(self,rid,other='',resolution=512,rechecked=False):
         if resolution not in (512,2048,8192):raise ValueError('Resolution')
         with closing(x_db(self)) as db:
@@ -157,15 +168,20 @@ class AnalyticsAPI:
             return result
 
 
+    @db_guard131
     def lab_trend(self,fid):
         with closing(x_db(self)) as db:
             return [dict(row) for row in db.execute("select ts,avg,p5,after,score,status,size,mtime,json_extract(extra,'$.block12') as block,json_extract(extra,'$.busy') as busy,json_extract(extra,'$.id_before12') as identity from files where (disk,path)=(select disk,path from files where id=?) order by id desc limit 100",(int(fid),))]
 
+    @db_guard131
     def decline12(self,fid):
         return trend12([r for r in self.lab_trend(fid) if r['status'] in ('scan','verified')])
 
+    @db_guard131
     def lab_export(self,rid):
-        with closing(x_db(self)) as db: content=x_report_html(db,str(rid),self._lang)
+        try:
+            with closing(x_db(self)) as db:content=x_report_html(db,str(rid),self._lang)
+        except (ValueError,sqlite3.Error,OSError) as exc:return dict(error=str(exc))
         path=os.path.join(self._data_dir,'sgr-report-'+uuid.uuid4().hex[:12]+'.html')
         with open(path,'x',encoding='utf-8') as f:f.write(content)
         return path

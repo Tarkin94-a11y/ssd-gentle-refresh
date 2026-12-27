@@ -11,10 +11,10 @@ def x_verified_ranges(run,win,buf,block,threshold):
     for a,b in slow:
         for i in range(a,b,block):
             check_pause_and_stop(run.api._stop_event,run.api._pause_event)
-            val=confirm_slow_zone(win,i,buf,block)
+            val=confirm_slow_zone(win,i,buf,block,use_backup_semantics=bool(getattr(run.api,'_privs',{}).get('SeBackupPrivilege')))
             if val<threshold and run.opt.get('repeat_blocks'):
                 check_pause_and_stop(run.api._stop_event,run.api._pause_event)
-                val=max(val,confirm_slow_zone(win,i,buf,block))
+                val=max(val,confirm_slow_zone(win,i,buf,block,use_backup_semantics=bool(getattr(run.api,'_privs',{}).get('SeBackupPrivilege'))))
             if 0<val<threshold:
                 if confirmed and confirmed[-1][1]==i:confirmed[-1][1]=min(b,i+block)
                 else:confirmed.append([i,min(b,i+block)])

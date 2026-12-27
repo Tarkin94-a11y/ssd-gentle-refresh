@@ -12,7 +12,7 @@ class Compat(unittest.TestCase):
     def plan(self,h=30):
         self.prepare()
         self.api._admin_mode=True
-        m.resolve_volume_info.return_value=dict(real_root='C:\\',vol_guid='vol',drive_type=3,phys_nums=[1],fs_type='NTFS')
+        m.resolve_volume_info.return_value=dict(real_root='C:\\',vol_guid='vol',drive_type=3,final_path='C:\\',phys_nums=[1],fs_type='NTFS')
         self.enterContext(patch.object(m,'v4_maintenance',return_value=[]))
         target=self.api._data_dir
         self.api._last_dry_candidates=self.rows

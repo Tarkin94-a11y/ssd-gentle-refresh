@@ -7,7 +7,7 @@ class _SECURITY_ATTRIBUTES(ctypes.Structure):
 
 
 class _DiskMutexToken:
-    """Owns one Global\\ (or Local\\ fallback) Win32 mutex on a dedicated holder thread."""
+    """Owns one Global\\ Win32 mutex on a dedicated holder thread."""
 
     def __init__(self, phys_num: int, name_used: str, release_ev: threading.Event, thread: threading.Thread):
         self.phys_num = phys_num
@@ -60,8 +60,8 @@ def _create_global_mutex_with_au_dacl(name: str) -> Tuple[Optional[int], int]:
 
 
 def acquire_physical_disk_mutex(phys_num: Optional[int]) -> Tuple[Optional[Any], bool]:
-    if kernel32 is None or phys_num is None:
-        return (None, True)
+    if kernel32 is None or type(phys_num) is not int or phys_num < 0:
+        return (None, False)
     pnum = int(phys_num)
     with _DISK_MUTEX_LOCK:
         if pnum in _HELD_DISK_MUTEXES:
@@ -71,33 +71,19 @@ def acquire_physical_disk_mutex(phys_num: Optional[int]) -> Tuple[Optional[Any],
     ready_ev = threading.Event()
     release_ev = threading.Event()
     state_lock = threading.Lock()
-    outcome: Dict[str, Any] = {"ok": False, "name": "", "cancelled": False, "no_handle": False}
+    outcome: Dict[str, Any] = {"ok": False, "name": "", "cancelled": False}
 
     def _holder() -> None:
         h_mut = None
         name_used = ""
         owns = False
         try:
-            for prefix in ("Global\\", "Local\\"):
-                cand = f"{prefix}SSDGentleRefresh_Disk_{pnum}"
-                h_try, err = _create_global_mutex_with_au_dacl(cand) if prefix == "Global\\" else (kernel32.CreateMutexW(None, False, cand), ctypes.get_last_error())
-                if h_try:
-                    h_mut = h_try
-                    name_used = cand
-                    break
-                if prefix == "Global\\" and err == ERROR_ACCESS_DENIED:
-                    # Existing Global\ mutex owned with stricter DACL: open with SYNCHRONIZE|MUTEX_MODIFY_STATE
-                    h_open = kernel32.OpenMutexW(0x00100001, False, cand)
-                    if h_open:
-                        h_mut = h_open
-                        name_used = cand
-                        break
-                    continue
-                break
+            # Never switch namespaces: an inaccessible mutex may already be held.
+            name_used = f"Global\\SSDGentleRefresh_Disk_{pnum}"
+            h_mut, err = _create_global_mutex_with_au_dacl(name_used)
+            if not h_mut and err == ERROR_ACCESS_DENIED:
+                h_mut = kernel32.OpenMutexW(0x00100001, False, name_used)
             if not h_mut:
-                with state_lock:
-                    outcome["ok"] = True
-                    outcome["no_handle"] = True
                 ready_ev.set()
                 return
             w = kernel32.WaitForSingleObject(h_mut, 0)
@@ -110,19 +96,9 @@ def acquire_physical_disk_mutex(phys_num: Optional[int]) -> Tuple[Optional[Any],
                     outcome["name"] = name_used
                 ready_ev.set()
                 release_ev.wait()
-            elif w == WAIT_TIMEOUT:
-                with state_lock:
-                    outcome["ok"] = False
-                ready_ev.set()
             else:
-                with state_lock:
-                    outcome["ok"] = True
-                    outcome["no_handle"] = True
                 ready_ev.set()
         except Exception:
-            with state_lock:
-                outcome["ok"] = True
-                outcome["no_handle"] = True
             ready_ev.set()
         finally:
             if h_mut:
@@ -136,7 +112,13 @@ def acquire_physical_disk_mutex(phys_num: Optional[int]) -> Tuple[Optional[Any],
                 _HELD_DISK_MUTEXES.discard(pnum)
 
     th = threading.Thread(target=_holder, name=f"DiskMutex-{pnum}", daemon=True)
-    th.start()
+    try:
+        th.start()
+    except BaseException as exc:
+        release_ev.set()
+        with _DISK_MUTEX_LOCK:_HELD_DISK_MUTEXES.discard(pnum)
+        if not isinstance(exc,Exception):raise
+        return None,False
     if not ready_ev.wait(timeout=3.0):
         with state_lock:
             outcome["cancelled"] = True
@@ -145,29 +127,27 @@ def acquire_physical_disk_mutex(phys_num: Optional[int]) -> Tuple[Optional[Any],
         return (None, False)
     with state_lock:
         ok = bool(outcome["ok"])
-        no_h = bool(outcome["no_handle"])
         nm = str(outcome["name"])
     if not ok:
         th.join(timeout=1.0)
         return (None, False)
-    if no_h:
-        th.join(timeout=0.5)
-        return (None, True)
     return (_DiskMutexToken(pnum, nm, release_ev, th), True)
 
 
 def acquire_physical_disk_mutexes(phys_nums: List[int]) -> Tuple[Optional[Any], bool, Optional[int]]:
+    if not phys_nums or any(type(n) is not int or n<0 for n in phys_nums):
+        return None,False,None
     tokens: List[Any] = []
     for pnum in sorted(set(phys_nums)):
         tk, ok = acquire_physical_disk_mutex(pnum)
-        if not ok:
+        if not ok or not tk:
             for prev in reversed(tokens):
                 release_physical_disk_mutex(prev)
             return (None, False, pnum)
         if tk is not None:
             tokens.append(tk)
     if not tokens:
-        return (None, True, None)
+        return (None, False, None)
     if len(tokens) == 1:
         return (tokens[0], True, None)
     return (_MultiDiskMutexToken(tokens), True, None)
@@ -204,9 +184,9 @@ def sort_dry_candidates(items: List[Dict[str, Any]], sort_mode: str) -> List[Dic
 def _atomic_write_json(path: str, payload: Any) -> None:
     parent = os.path.dirname(path) or "."
     os.makedirs(parent, exist_ok=True)
-    tmp_path = f"{path}.{os.getpid()}.tmp"
+    tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
     try:
-        with open(tmp_path, "w", encoding="utf-8") as f:
+        with open(tmp_path, "x", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
             f.flush()
             os.fsync(f.fileno())
@@ -249,6 +229,7 @@ def get_local_drives_info() -> List[Dict[str, Any]]:
                     tel["drive"] = letter
                     tel["is_system"] = letter.upper() == sys_drive
                     fs_buf = ctypes.create_unicode_buffer(64)
+                    ctypes.set_last_error(0)
                     if kernel32.GetVolumeInformationW(letter, None, 0, None, None, None, fs_buf, 64):
                         tel["fs_type"] = fs_buf.value
                         tel["is_ready"] = True
@@ -257,7 +238,7 @@ def get_local_drives_info() -> List[Dict[str, Any]]:
                         ev_s = ctypes.get_last_error()
                         tel["fs_type"] = ""
                         tel["is_ready"] = False
-                        tel["is_locked"] = ev_s in (ERROR_ACCESS_DENIED, 32, 33)
+                        tel["is_locked"] = volume_locked_error(ev_s)
                     tel["drive_type"] = int(dtype)
                     tel["total_gb"] = tel["free_gb"] = tel["used_gb"] = tel["used_pct"] = 0.0
                     try:

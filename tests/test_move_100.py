@@ -132,6 +132,17 @@ class V3(unittest.TestCase):
         c.total_clusters=16
         c.win_start_lcn=0
         self.assertEqual(c._search_in_window(8,0,-1,0),1)
+    def test_pending_survives_switch_to_replace(self):
+        for result in (ok,bad):
+            with self.subTest(digest=result[-1]):
+                self.scan.side_effect=[ok,ctypes.WinError(32)]
+                self.job(retry_locked=False)
+                self.assertEqual(self.logs()[-1]['status'],'pending_verify')
+                self.scan.side_effect=[result]
+                self.job(method='replace',ignore_log=True,verify_move_sha=False)
+                self.assertEqual(self.api._stats['verify_only'],int(result==ok))
+                self.assertEqual(self.api._stats['integrity_errors'],int(result==bad))
+
     def test_existing_pending(self):
         self.scan.side_effect=[ok,ctypes.WinError(32),ok,ok]
         self.files.return_value=[(m.SYSTEM_DRIVE_PREFIX+r'Windows\sample.dll',N,1,0,0,1)]
@@ -237,7 +248,10 @@ class V3(unittest.TestCase):
             self.job()
         self.assertEqual(self.api._stats['map_errors'],1)
         self.assertEqual(self.api._stats['refreshed_files'],0)
-        self.assertEqual(self.logs()[-1]['status'],'mapping_error')
+        self.assertEqual(self.logs()[-1]['status'],'pending_verify')
+        self.assertEqual(self.logs()[-1]['sha_status'],'mapping_error')
+        self.assertTrue(self.logs()[-1]['identity'])
+        self.assertEqual(self.api._stats['pending_verify'],1)
     def test_map_retry(self):
         def response(h,cmd,b,n,out,cap,count,over):
             struct.pack_into('<I4xqqq',out,0,2 if self.k.DeviceIoControl.call_count==1 else 1,0,100,200)

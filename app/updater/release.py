@@ -52,9 +52,15 @@ def latest_release():
     return dict(result,name=name,url=url,size=size,sha256=digest[7:])
 
 def update_directory():
+    import stat
     local=os.environ.get('LOCALAPPDATA','')
-    if not os.path.isabs(local):
+    if not re.match(r'^[A-Za-z]:[\\/]',local):
         raise PermissionError('Missing local application data directory')
+    if kernel32.GetDriveTypeW(local[:3]) not in (2,3):raise PermissionError('Local drive required')
     path=os.path.join(local,'SSDGentleRefresh','Updates')
-    os.makedirs(path,exist_ok=True)
+    for folder in reversed((Path(path),*Path(path).parents)):
+        if not os.path.lexists(folder):folder.mkdir()
+        st=os.lstat(folder)
+        if not stat.S_ISDIR(st.st_mode) or st.st_file_attributes & FILE_ATTRIBUTE_REPARSE_POINT:
+            raise PermissionError("Redirected update directory")
     return path

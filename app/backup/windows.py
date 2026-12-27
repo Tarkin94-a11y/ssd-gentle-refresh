@@ -3,19 +3,109 @@ def system32_113():
     name=ctypes.create_unicode_buffer(32768)
     if not 0<ctypes.windll.kernel32.GetSystemDirectoryW(name,len(name))<len(name):
         raise OSError('System32')
+    if ctypes.sizeof(ctypes.c_void_p)==4:
+        native=os.path.join(os.path.dirname(name.value),'Sysnative')
+        if os.path.isdir(native):return native
     return name.value
 
-def run113(exe,args,timeout):
+_windows_checks=threading.local()
+
+def _finish_child(child):
+    if child.poll() is not None:return
+    for stop in (child.terminate,child.kill):
+        try:stop()
+        except OSError:pass
+        try:
+            child.wait(timeout=3)
+            return
+        except subprocess.TimeoutExpired:pass
+    if child.poll() is None:raise OSError('Process did not exit within 6 s')
+
+def _managed_child(command,**params):
+    # CREATE_SUSPENDED prevents one-file bootloaders from spawning outside the job.
+    lib=ctypes.WinDLL('kernel32',use_last_error=True)
+    ptr=ctypes.c_void_p
+    for name in ('CreateJobObjectW','CreateToolhelp32Snapshot','OpenThread'):
+        getattr(lib,name).restype=ptr
+    job=ptr(lib.CreateJobObjectW(None,None))
+    if not job.value:raise ctypes.WinError(ctypes.get_last_error())
+    child=None
+    try:
+        # JOBOBJECT_EXTENDED_LIMIT_INFORMATION. LimitFlags follows two LARGE_INTEGERs.
+        limits=ctypes.create_string_buffer(144 if ctypes.sizeof(ptr)==8 else 112)
+        ctypes.c_uint32.from_buffer(limits,16).value=0x2000
+        if not lib.SetInformationJobObject(job,9,limits,len(limits)):raise ctypes.WinError(ctypes.get_last_error())
+        params['creationflags']=params.get('creationflags',0)|4
+        child=subprocess.Popen(command,**params)
+        if not lib.AssignProcessToJobObject(job,ptr(int(child._handle))):raise ctypes.WinError(ctypes.get_last_error())
+        # Popen closes the primary thread handle. Only this process's initial thread exists.
+        snapshot=ptr(lib.CreateToolhelp32Snapshot(4,0))
+        if snapshot.value in (None,ptr(-1).value):raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            entry=(ctypes.c_uint32*7)()
+            entry[0]=ctypes.sizeof(entry)
+            found=lib.Thread32First(snapshot,ctypes.byref(entry))
+            while found and entry[3]!=child.pid:
+                entry[0]=ctypes.sizeof(entry)
+                found=lib.Thread32Next(snapshot,ctypes.byref(entry))
+            if not found:raise OSError('Missing startup thread')
+            thread=ptr(lib.OpenThread(2,False,entry[2]))
+            if not thread.value:raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                if lib.ResumeThread(thread)!=1:raise OSError('Cannot resume child')
+            finally:lib.CloseHandle(thread)
+        finally:lib.CloseHandle(snapshot)
+        child._sgr_job=(lib,job)
+        return child
+    except BaseException:
+        lib.CloseHandle(job)
+        if child is not None:_finish_child(child)
+        raise
+
+def _finish_group(child):
+    group=vars(child).pop('_sgr_job',None)
+    if group:
+        lib,job=group
+        try:
+            lib.TerminateJobObject(job,1)
+            counters=(ctypes.c_uint32*12)()
+            end=time.monotonic()+3
+            while lib.QueryInformationJobObject(job,1,ctypes.byref(counters),ctypes.sizeof(counters),None) and counters[10] and time.monotonic()<end:
+                time.sleep(.025)
+        finally:lib.CloseHandle(job)
+    _finish_child(child)
+
+def run113(exe,args,timeout,env_extra=None):
     root=system32_113()
     env=os.environ.copy()
     env['PSModulePath']=os.path.join(root,r'WindowsPowerShell\v1.0\Modules')
-    p=subprocess.run([os.path.join(root,exe),*args],cwd=root,env=env,stdin=subprocess.DEVNULL,
-                     stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,creationflags=CREATE_NO_WINDOW)
-    return p.returncode,p.stdout
+    if env_extra:env.update(env_extra)
+    command=[os.path.join(root,exe),*args]
+    params=dict(cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=CREATE_NO_WINDOW)
+    event=getattr(_windows_checks,'cancel',None)
+    if event is not None and event.is_set():raise StopRequested()
+    deadline=time.monotonic()+timeout
+    # Avoid pipe-reader threads hanging on inherited descriptors.
+    with tempfile.TemporaryFile() as output:
+        params.update(stdout=output,stderr=subprocess.DEVNULL)
+        p=_managed_child(command,**params)
+        try:
+            while True:
+                if event is not None and event.is_set():raise StopRequested()
+                remaining=deadline-time.monotonic()
+                if remaining<=0:raise subprocess.TimeoutExpired(command,timeout)
+                try:
+                    code=p.wait(timeout=min(.3,remaining))
+                    if event is not None and event.is_set():raise StopRequested()
+                    break
+                except subprocess.TimeoutExpired:continue
+        finally:_finish_group(p)
+        output.seek(0)
+        return code,output.read()
 
-def ps113(code,timeout=60):
+def ps113(code,timeout=60,env_extra=None):
     script="$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$WarningPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"+code
-    rc,raw=run113(r'WindowsPowerShell\v1.0\powershell.exe',['-NoProfile','-NonInteractive','-NoLogo','-Command',script],timeout)
+    rc,raw=run113(r'WindowsPowerShell\v1.0\powershell.exe',['-NoProfile','-NonInteractive','-NoLogo','-Command',script],timeout,**({'env_extra':env_extra} if env_extra else {}))
     if rc:raise OSError('PowerShell')
     return json.loads(raw.decode('utf-8-sig').strip())
 
@@ -93,6 +183,7 @@ def exists113(point):
 
 def safe113(fn,*args):
     try:return fn(*args)
+    except StopRequested:raise
     except Exception:return 'UNKNOWN'
 
 def checks113(opt,step,record):
@@ -102,11 +193,18 @@ def checks113(opt,step,record):
     return all(v=='OK' for v in record.values())
 
 def windows113(session,plan,post,step,lang):
+    previous=getattr(_windows_checks,'cancel',None)
+    _windows_checks.cancel=getattr(session.api,'_stop_event',None)
+    try:return _windows_plan113(session,plan,post,step,lang)
+    finally:_windows_checks.cancel=previous
+
+def _windows_plan113(session,plan,post,step,lang):
     tr=lambda a,b:_tr(lang,a,b)
     data=session.data.setdefault('windows113',{})
     row=data['after' if post else 'before']={}
     if plan.get('after' if post else 'before'):
-        if not checks113(plan,step,row) and not post:
+        passed=checks113(plan,step,row)
+        if not passed and not post:
             raise MoveSafetyStop(tr('Kontrola Windows není v pořádku nebo výsledek nelze ověřit. Zkontroluj SFC a DISM.','Windows checks failed or are inconclusive. Check SFC and DISM.'))
     if plan.get('winre'):
         step('WinRE')
@@ -136,7 +234,7 @@ def windows113(session,plan,post,step,lang):
 def x_bitlocker(letter):
     if not letter or not re.fullmatch('[A-Z]:',letter):return ''
     try:
-        p=subprocess.run([os.path.join(os.environ['SystemRoot'],'System32','manage-bde.exe'),'-status',letter],
+        p=subprocess.run([os.path.join(system32_113(),'manage-bde.exe'),'-status',letter],
             stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=8,creationflags=CREATE_NO_WINDOW)
         return p.stdout.decode('oem','replace').strip()[:2500]
     except Exception:return ''
@@ -146,7 +244,7 @@ def x_smart(letter):
     try:
         d=query_drive_telemetry(letter+'\\')
         return {k:d.get(k) for k in ('model','serial','temp_c','crit_warning','avail_spare','avail_spare_thresh','pct_used',
-              'health_pct','tb_read','tb_written','power_on_hours','media_errors','unsafe_shutdowns','nand_writes')}
+              'health_pct','wear_uncertain','tb_read','tb_written','power_on_hours','media_errors','unsafe_shutdowns','nand_writes')}
     except Exception:return {}
 
 def telemetry_fault(sample):

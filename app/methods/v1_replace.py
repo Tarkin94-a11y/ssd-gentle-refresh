@@ -46,7 +46,9 @@ def refresh_single_file_replace(
     bak_dir: Optional[str] = None
     win_bak: Optional[str] = None
     orig_st = os.lstat(win_orig)
-    if expected_identity and x_fingerprint(orig_st)!=expected_identity:
+    if not expected_identity:expected_identity=x_fingerprint(orig_st)
+    x_guard(win_orig,expected_identity)
+    if x_fingerprint(orig_st)!=expected_identity:
         raise SourceModifiedError('File ID')
     if expected_mtime_ns is not None and orig_st.st_mtime_ns != expected_mtime_ns:
         raise SourceModifiedError(_tr(lang, "Změnil se čas zdroje.", "Source timestamp changed."))
@@ -119,7 +121,7 @@ def refresh_single_file_replace(
                 raise ctypes.WinError(last_create_err)
 
             # Skip SetEndOfFile pre-alloc on exFAT/FAT32 (avoids synchronous zero-fill doubling SSD wear!)
-            if (fs_type or "NTFS").upper() == "NTFS":
+            if (fs_type or "").upper() == "NTFS":
                 if not kernel32.SetFilePointerEx(h_tmp, ctypes.c_int64(file_size), None, FILE_BEGIN):
                     raise ctypes.WinError(ctypes.get_last_error())
                 if not kernel32.SetEndOfFile(h_tmp):
@@ -243,6 +245,7 @@ def refresh_single_file_replace(
         set_file_times(win_tmp, orig_times)
 
         cur_st = os.lstat(win_orig)
+        x_guard(win_orig,expected_identity)
         if (
             cur_st.st_size != orig_st.st_size
             or cur_st.st_mtime_ns != orig_st.st_mtime_ns
@@ -354,19 +357,15 @@ def refresh_single_file_replace(
                     recovered = False
                     rec_err: Optional[OSError] = None
                     for rec_try in range(3):
-                        with _verified_refresh_handle(win_tmp, file_size, src_digest, block_size, win_bak, lang):
-                            pass
                         try:
-                            # Use os.rename (MoveFileW) so recovery FAILS atomically instead of overwriting
-                            # a newly arrived file at win_orig!
-                            os.rename(win_tmp, win_orig)
+                            recover_verified_copy(win_tmp,win_orig,file_size,src_digest,block_size,win_bak,lang)
                             readonly_cleared = False
                             tmp_created_by_us = False
                             x_phase('REPLACED',bak=win_bak)
                             recovered = True
                             break
                         except FileExistsError as collision:
-                            raise RuntimeError(
+                            raise ReplaceConflictError(
                                 _tr(
                                     lang,
                                     f"KOLIZE OBNOVY: pod původním názvem se mezitím objevil jiný soubor. "
@@ -377,6 +376,10 @@ def refresh_single_file_replace(
                                     f"verified copy: {display_path(win_tmp)}",
                                 )
                             ) from collision
+                        except ReplaceConflictError as conflict:
+                            if getattr(conflict.__cause__,'winerror',None) not in (32,33):raise
+                            rec_err=conflict
+                            time.sleep(.25*(rec_try+1))
                         except OSError as e_rec:
                             rec_err = e_rec
                             time.sleep(0.25 * (rec_try + 1))
@@ -386,33 +389,42 @@ def refresh_single_file_replace(
                         if last_err == ERROR_UNABLE_TO_MOVE_REPLACEMENT:
                             recovery_warning = _tr(
                                 lang,
-                                "ReplaceFileW vrátil 1176 — data zachráněna přes os.rename "
+                                "ReplaceFileW vrátil 1176 — data zachráněna přes FileRenameInfo "
                                 "(zkontroluj ACL / ADS / Object ID)",
-                                "ReplaceFileW returned 1176 — data recovered via os.rename "
+                                "ReplaceFileW returned 1176 — data recovered via FileRenameInfo "
                                 "(check ACL / ADS / Object ID)",
                             )
                         else:
                             recovery_warning = _tr(
                                 lang,
-                                "ReplaceFileW vrátil 1177 — data zachráněna přes os.rename "
+                                "ReplaceFileW vrátil 1177 — data zachráněna přes FileRenameInfo "
                                 "(zkontroluj ACL / ADS / Object ID a případný ~RF*.tmp)",
-                                "ReplaceFileW returned 1177 — data recovered via os.rename "
+                                "ReplaceFileW returned 1177 — data recovered via FileRenameInfo "
                                 "(check ACL / ADS / Object ID and stray ~RF*.tmp)",
                             )
+                        if _win32_path_state(win_bak)=="exists":
+                            try:
+                                with _verified_refresh_handle(win_bak,file_size,src_digest,block_size,win_bak,lang,
+                                                              backup_mtime_ns=orig_st.st_mtime_ns) as h_bak:
+                                    disp=FILE_DISPOSITION_INFO(DeleteFile=1)
+                                    if not kernel32.SetFileInformationByHandle(h_bak,FileDispositionInfo,ctypes.byref(disp),ctypes.sizeof(disp)):
+                                        raise ctypes.WinError(ctypes.get_last_error())
+                            except (OSError,ReplaceConflictError):
+                                recovery_warning+=_tr(lang," · Ponechaná záloha "," · Backup retained ")+display_path(win_bak)
                         last_err = None
                         break
-                    raise RuntimeError(
+                    raise ReplaceConflictError(
                         _tr(
                             lang,
                             f"KRITICKÉ VAROVÁNÍ: ReplaceFileW selhalo (WinError {last_err}) a originál už neexistuje. "
-                            f"Obnova přes os.rename selhala ({rec_err}). "
+                            f"Obnova přes FileRenameInfo selhala ({rec_err}). "
                             f"Ověřená kopie dat byla PONECHÁNA na disku (nesmazána): {display_path(win_tmp)}",
                             f"CRITICAL WARNING: ReplaceFileW failed (WinError {last_err}) and the original no longer exists. "
-                            f"Recovery via os.rename failed ({rec_err}). "
+                            f"Recovery via FileRenameInfo failed ({rec_err}). "
                             f"Verified copy was KEPT on disk (not deleted): {display_path(win_tmp)}",
                         )
                     )
-                raise RuntimeError(_tr(
+                raise ReplaceConflictError(_tr(
                     lang,
                     f"Obnova pozastavena (WinError {last_err}). Zkontroluj cíl {display_path(win_orig)}, kopii {display_path(win_tmp)} a zálohu {display_path(win_bak)}.",
                     f"Recovery stopped (WinError {last_err}). Inspect target {display_path(win_orig)}, copy {display_path(win_tmp)} and backup {display_path(win_bak)}.",

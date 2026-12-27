@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v13.0.1 WebView
+# SSD Gentle Refresh v13.1 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "13.0.1 WebView"
+VERSION = "13.1 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -159,9 +159,8 @@ SEM_NOOPENFILEERRORBOX = 0x8000
 ERROR_INVALID_NAME = 123
 ERROR_FILE_EXISTS = 80
 ERROR_ALREADY_EXISTS = 183
-WAIT_OBJECT_0 = 0x00000000
-WAIT_ABANDONED = 0x00000080
-WAIT_TIMEOUT = 0x00000102
+def volume_locked_error(code):
+    return (code & 0xFFFFFFFF) in (ERROR_ACCESS_DENIED,32,33,0x80310000)
 ERROR_FILENAME_EXCED_RANGE = 206
 ERROR_MORE_DATA = 234
 ERROR_UNABLE_TO_REMOVE_REPLACED = 1175
@@ -494,42 +493,42 @@ if kernel32 is not None and advapi32 is not None:
         user32.CloseClipboard.argtypes = []
         user32.CloseClipboard.restype = wt.BOOL
 
-        kernel32.GlobalAlloc.argtypes = [wt.UINT, ctypes.c_size_t]
-        kernel32.GlobalAlloc.restype = wt.HANDLE
+    kernel32.GlobalAlloc.argtypes = [wt.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wt.HANDLE
 
-        kernel32.GlobalLock.argtypes = [wt.HANDLE]
-        kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalLock.argtypes = [wt.HANDLE]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
 
-        kernel32.GlobalUnlock.argtypes = [wt.HANDLE]
-        kernel32.GlobalUnlock.restype = wt.BOOL
+    kernel32.GlobalUnlock.argtypes = [wt.HANDLE]
+    kernel32.GlobalUnlock.restype = wt.BOOL
 
-        kernel32.GlobalFree.argtypes = [wt.HANDLE]
-        kernel32.GlobalFree.restype = wt.HANDLE
+    kernel32.GlobalFree.argtypes = [wt.HANDLE]
+    kernel32.GlobalFree.restype = wt.HANDLE
 
-        kernel32.SetErrorMode.argtypes = [wt.UINT]
-        kernel32.SetErrorMode.restype = wt.UINT
+    kernel32.SetErrorMode.argtypes = [wt.UINT]
+    kernel32.SetErrorMode.restype = wt.UINT
 
-        kernel32.GetVolumeInformationW.argtypes = [
-            wt.LPCWSTR, wt.LPWSTR, wt.DWORD,
-            ctypes.POINTER(wt.DWORD), ctypes.POINTER(wt.DWORD),
-            ctypes.POINTER(wt.DWORD), wt.LPWSTR, wt.DWORD,
-        ]
-        kernel32.GetVolumeInformationW.restype = wt.BOOL
+    kernel32.GetVolumeInformationW.argtypes = [
+        wt.LPCWSTR, wt.LPWSTR, wt.DWORD,
+        ctypes.POINTER(wt.DWORD), ctypes.POINTER(wt.DWORD),
+        ctypes.POINTER(wt.DWORD), wt.LPWSTR, wt.DWORD,
+    ]
+    kernel32.GetVolumeInformationW.restype = wt.BOOL
 
-        kernel32.GetVolumePathNameW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
-        kernel32.GetVolumePathNameW.restype = wt.BOOL
+    kernel32.GetVolumePathNameW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
+    kernel32.GetVolumePathNameW.restype = wt.BOOL
 
-        kernel32.GetVolumeNameForVolumeMountPointW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
-        kernel32.GetVolumeNameForVolumeMountPointW.restype = wt.BOOL
+    kernel32.GetVolumeNameForVolumeMountPointW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
+    kernel32.GetVolumeNameForVolumeMountPointW.restype = wt.BOOL
 
-        kernel32.QueryDosDeviceW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
-        kernel32.QueryDosDeviceW.restype = wt.DWORD
+    kernel32.QueryDosDeviceW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
+    kernel32.QueryDosDeviceW.restype = wt.DWORD
 
-        kernel32.GetFinalPathNameByHandleW.argtypes = [wt.HANDLE, wt.LPWSTR, wt.DWORD, wt.DWORD]
-        kernel32.GetFinalPathNameByHandleW.restype = wt.DWORD
+    kernel32.GetFinalPathNameByHandleW.argtypes = [wt.HANDLE, wt.LPWSTR, wt.DWORD, wt.DWORD]
+    kernel32.GetFinalPathNameByHandleW.restype = wt.DWORD
 
-        kernel32.LocalFree.argtypes = [wt.HLOCAL]
-        kernel32.LocalFree.restype = wt.HLOCAL
+    kernel32.LocalFree.argtypes = [wt.HLOCAL]
+    kernel32.LocalFree.restype = wt.HLOCAL
 
     if advapi32 is not None:
         advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
@@ -807,7 +806,7 @@ def resolve_volume_info(path: str) -> Dict[str, Any]:
         "is_locked": False,
         "is_ready": True,
         "usage_error": "",
-        "final_path": path,
+        "final_path": "",
         "phys_nums": [],
     }
     if kernel32 is None or not path:
@@ -822,8 +821,11 @@ def resolve_volume_info(path: str) -> Dict[str, Any]:
         if kernel32.QueryDosDeviceW(m_drv.group(1), qbuf, 1024) > 0:
             dos_tgt = qbuf.value
             if dos_tgt.startswith("\\??\\"):
-                out["is_subst"] = True
                 mapped = dos_tgt[4:]
+                if not re.match(r'^[A-Za-z]:\\', mapped):
+                    out['is_ready']=False
+                    return out
+                out["is_subst"] = True
                 rest = clean[2:].lstrip("\\")
                 clean = os.path.join(mapped, rest) if rest else mapped
     # Resolve final path if directory exists (handles junctions & mount points!)
@@ -848,8 +850,8 @@ def resolve_volume_info(path: str) -> Dict[str, Any]:
     probe_p = out["final_path"] or clean
     if kernel32.GetVolumePathNameW(probe_p, vbuf, 512):
         out["real_root"] = vbuf.value
-    elif m_drv and not out["is_subst"]:
-        out["real_root"] = m_drv.group(1).upper() + "\\"
+    elif re.fullmatch(r'[A-Za-z]:\\',probe_p) and m_drv and not out["is_subst"]:
+        out["real_root"] = probe_p[:2].upper() + "\\"
     if out["real_root"]:
         out["drive_type"] = int(kernel32.GetDriveTypeW(out["real_root"]))
         gbuf = ctypes.create_unicode_buffer(128)
@@ -859,6 +861,7 @@ def resolve_volume_info(path: str) -> Dict[str, Any]:
         serial = wt.DWORD(0)
         max_comp = wt.DWORD(0)
         flags = wt.DWORD(0)
+        ctypes.set_last_error(0)
         if kernel32.GetVolumeInformationW(
             out["real_root"], None, 0, ctypes.byref(serial),
             ctypes.byref(max_comp), ctypes.byref(flags), fs_buf, 64,
@@ -870,7 +873,7 @@ def resolve_volume_info(path: str) -> Dict[str, Any]:
             err = ctypes.get_last_error()
             out["is_ready"] = False
             out["usage_error"] = f"WinError {err}"
-            if err in (ERROR_ACCESS_DENIED, 32, 33, -2144272384):
+            if volume_locked_error(err):
                 out["is_locked"] = True
         vol_dev = out["vol_guid"].rstrip("\\") if out["vol_guid"] else out["real_root"].rstrip("\\")
         out["phys_nums"] = get_physical_drive_numbers(vol_dev)

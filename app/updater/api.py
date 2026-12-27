@@ -27,7 +27,12 @@ class UpdaterAPI:
                 with self._lock:
                     self._setup_plan=(target,_binary_info(exe))
                     self._closing=True
-                threading.Timer(.4,self._window.destroy).start()
+                try:threading.Timer(.4,self._window.destroy).start()
+                except BaseException:
+                    with self._lock:
+                        self._setup_plan=None
+                        self._closing=False
+                    raise
             return dict(ok=True,path=str(target),active=target==exe)
         except Exception as exc:
             return dict(error=str(exc))
@@ -36,14 +41,20 @@ class UpdaterAPI:
                 with self._lock:self._starting=False
 
     def update_ready(self):
-        stage=getattr(self,'_update_stage',None)
-        if stage is not None and self._checking_start:
-            with (stage/'ready').open('x',encoding='ascii') as f:
-                f.write(UPDATE_TAG)
-            self._checking_start=False
-        return True
+        with self._lock:
+            stage=getattr(self,'_update_stage',None)
+            if stage is not None and self._checking_start:
+                tmp=stage/('ready-'+uuid.uuid4().hex)
+                with tmp.open('x',encoding='ascii') as f:
+                    f.write(UPDATE_TAG)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp,stage/'ready')
+                self._checking_start=False
+            return True
 
     def install_update(self, tag, digest, restart=True, keep=True, on_exit=False):
+        abandoned=None
         reserved=False
         try:
             with self._lock:
@@ -64,7 +75,10 @@ class UpdaterAPI:
                     self._exit_release=(info,cached)
                     return dict(ok=True,queued=True)
                 _atomic_write_json(self._config_path,self._config_data)
-                stage=_stage_update(exe,info,cached)
+            stage=_stage_update(exe,info,cached)
+            abandoned=stage
+            with self._lock:
+                if self._closing:raise ValueError("Closing")
                 self._exit_release=None
                 self._install_plan=(exe,stage,info,restart is True,keep is True)
                 self._closing=True
@@ -76,26 +90,43 @@ class UpdaterAPI:
                     self._closing=False
                     self._install_plan=None
                 raise
+            abandoned=None
             return dict(ok=True)
         except Exception as exc:return dict(error=str(exc))
         finally:
+            if abandoned is not None:
+                try:
+                    if abandoned.resolve()==abandoned and abandoned.parent==exe.parent:
+                        for name in ('Next.exe','Previous.exe'):
+                            (abandoned/name).unlink(missing_ok=True)
+                        abandoned.rmdir()
+                except OSError:pass
             if reserved:
                 with self._lock:self._starting=False
 
     def _before_exit(self):
         with self._lock:
-            if (self._starting or self._probing) and not self._closing:
+            if getattr(self,'_windows_cancel',None) is not None:
+                self._windows_cancel.set()
+                self._exit_release=None
+            elif (self._starting or self._probing) and not self._closing:
                 return False
             if self._running or self._probing or self._opt20['diagnostic']:
                 self._exit_release=None
             self._closing=True
-        return self._shutdown_graceful(timeout_s=8.0)
+        completed=False
+        try:
+            completed=self._shutdown_graceful(timeout_s=8.0)
+            return completed
+        finally:
+            if not completed:
+                with self._lock:self._closing=False
 
     def _after_exit(self):
         if not self._shutdown_done:return
         if self._setup_plan:
             target,expected=self._setup_plan
-            verify_saved_update(target,expected)
+            verify_saved_update(target,expected,verify_signer=False)
             _spawn_app(target)
         elif self._install_plan:
             _start_worker(*self._install_plan)

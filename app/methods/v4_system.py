@@ -1,4 +1,6 @@
 def active_hold(db,disk):
+    incident=db.execute('select * from integrity131 where disk=? order by stamp limit 1',(disk,)).fetchone()
+    if incident:return incident
     row=db.execute('select * from v4hold where disk=?',(disk,)).fetchone()
     if row and row['reason']=='SMART / temperature':
         # 9.19.10 stored the same reason for missing data and measured alarms.
@@ -6,6 +8,7 @@ def active_hold(db,disk):
             raw=json.loads(row['sample'])
             if not isinstance(raw,dict):return row
             sample={k:float(v) for k,v in raw.items() if v!='None'}
+            if 'temp_c' in sample and not 0<sample['temp_c']<70:return row
             if all(math.isfinite(v) for v in sample.values()) and x_unsafe(sample) and not telemetry_fault(sample) and (wear113(sample) is None or wear113(sample)>=70):
                 return None
         except (ValueError,TypeError,OverflowError):pass
@@ -14,7 +17,10 @@ def active_hold(db,disk):
 def v4_hold(db,disk,sample,reason):
     stamp=datetime.datetime.now().isoformat(timespec='seconds')
     clean={k:str(v) for k,v in sample.items() if k in ('temp_c','crit_warning','media_errors','health_pct','pct_used','avail_spare','avail_spare_thresh')}
-    db.execute('insert or replace into v4hold values(?,?,?,?)',(disk,stamp,reason,x_json(clean)))
+    table='integrity131' if reason in ('SHA-256 mismatch','Mapping error / manual verification required') else 'v4hold'
+    if table=='integrity131':
+        clean.update(path=sample.get('path') or '',expected=sample.get('expected') or '')
+    db.execute('insert or replace into '+table+' values(?,?,?,?)',(disk,stamp,reason,x_json(clean)))
     db.commit()
     return dict(time=stamp,reason=reason,last=clean)
 

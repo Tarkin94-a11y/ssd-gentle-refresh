@@ -74,12 +74,12 @@ def _restore_verified_metadata(handle, times, attrs, backup_path, lang):
 @contextmanager
 def _verified_refresh_handle(path: str, expected_size: int, digest: str, block_size: int,
                              backup_path: str, lang: str, *, backup_mtime_ns: Optional[int] = None,
-                             restore_metadata: bool = False):
+                             restore_metadata: bool = False, rename_source: bool = False):
     """Keep the exact verified stream locked through the caller's commit decision."""
     backup = backup_mtime_ns is not None
     h = kernel32.CreateFileW(
-        path, GENERIC_READ | (DELETE if backup else 0) | (FILE_WRITE_ATTRIBUTES if restore_metadata else 0), FILE_SHARE_READ, None,
-        OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT, None,
+        path, GENERIC_READ | (DELETE if backup or rename_source else 0) | (FILE_WRITE_ATTRIBUTES if restore_metadata else 0), FILE_SHARE_READ, None,
+        OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OPEN_NO_RECALL | FILE_FLAG_BACKUP_SEMANTICS, None,
     )
     try:
         try:
@@ -89,7 +89,7 @@ def _verified_refresh_handle(path: str, expected_size: int, digest: str, block_s
             if not kernel32.GetFileInformationByHandle(h, ctypes.byref(info)):
                 raise ctypes.WinError(ctypes.get_last_error())
             size = (info.nFileSizeHigh << 32) | info.nFileSizeLow
-            if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT
+            if (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK|UNSUPPORTED_ATTR_MASK)
                     or info.nNumberOfLinks != 1 or size != expected_size):
                 raise OSError(_tr(lang, "Nesouhlasí typ, odkazy nebo velikost.", "Type, links or size mismatch."))
             if backup:
@@ -122,3 +122,19 @@ def _verified_refresh_handle(path: str, expected_size: int, digest: str, block_s
     finally:
         if is_valid_handle(h):
             kernel32.CloseHandle(h)
+
+def recover_verified_copy(source,destination,size,digest,block,backup,lang):
+    # FileRenameInfo with ReplaceIfExists=FALSE. Hold the verified object across rename.
+    class RenameInfo(ctypes.Structure):
+        _fields_=[('Flags',wt.DWORD),('RootDirectory',wt.HANDLE),
+                  ('FileNameLength',wt.DWORD),('FileName',wt.WCHAR)]
+    name=destination.encode('utf-16-le',errors='surrogatepass')
+    raw=ctypes.create_string_buffer(ctypes.sizeof(RenameInfo)+len(name))
+    record=RenameInfo.from_buffer(raw)
+    record.FileNameLength=len(name)
+    ctypes.memmove(ctypes.addressof(raw)+RenameInfo.FileName.offset,name,len(name))
+    with _verified_refresh_handle(source,size,digest,block,backup,lang,rename_source=True) as handle:
+        if not kernel32.SetFileInformationByHandle(handle,3,raw,len(raw)):
+            err=ctypes.get_last_error()
+            if err in (80,183):raise FileExistsError(destination)
+            raise ctypes.WinError(err)

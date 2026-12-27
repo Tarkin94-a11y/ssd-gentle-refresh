@@ -179,8 +179,9 @@ class Probe(unittest.TestCase):
         self.replace.assert_not_called()
         self.assertEqual(self.api._stats["waiting_move"],1,self.api._status)
     def test_lab_pending_retry(self):
+        m.resolve_volume_info.return_value=dict(real_root='C:'+m.os.sep)
         cfg=suite["LabWorker"].setup20(self)
-        cfg["method"]="hybrid"
+        cfg.update(method="hybrid",target=m.SYSTEM_DRIVE_PREFIX)
         self.files.return_value=[(sysfile,N,1,0,0,1)]
         self.scan.side_effect=[ok,ctypes.WinError(32),ok]
         self.worker(**cfg,verify_move_sha=True)

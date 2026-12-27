@@ -12,7 +12,7 @@ class Audit1132(unittest.TestCase):
         v.Safe.prepare(self)
         self.api._admin_mode=True
         self.api._opt20['battery']=False
-        m.resolve_volume_info.return_value=dict(real_root='C:\\',fs_type='NTFS',drive_type=3,vol_guid='vol',phys_nums=[1])
+        m.resolve_volume_info.return_value=dict(real_root='C:\\',fs_type='NTFS',drive_type=3,vol_guid='vol',final_path='C:\\',phys_nums=[1])
         self.files.return_value=[(r['win_path'],N,1,0,0,1) for r in self.rows]
     def scope(self,method,minimum=False):
         self.prepare()

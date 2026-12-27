@@ -2,6 +2,19 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v13.1 · Kalibrace před Scanem a benchmark fyzického disku
+
+[Obrázkový návod](GUIDE_13_1_CS.md) · [Podrobný seznam oprav a testů](FIXES_13_1_CS.md)
+
+- Průvodce před běžným Scanem změří vzorek souborů a nastaví prahy AVG a P5. Při neprůkazném měření zachová předchozí kalibraci nebo profil. V Pro můžeš návrh nejdřív zkontrolovat.
+- Benchmark čte vzorek nebo celý fyzický disk včetně dalších oddílů. Umí porovnat dva průběhy a exportovat graf do PNG. Vyžaduje správce a nevytváří frontu obnovy.
+- Silvestrovský ohňostroj a vánoční světla lze přepínat samostatně.
+- Opraveno zablokování aplikace po chybě ukládání, reset profilů, světlé dialogy, ukazatel průběhu a rušení kontrol Windows.
+- V1–V4 kontrolují při odloženém ověření svazek a rozsah výběru. V4 po neúplném Scanu neuvolní bezpečnostní blokaci. První neshoda SHA-256 se ukládá před opakovaným čtením. Aktivní blokace brání i ručnímu a automatickému TRIM.
+- Zpřesnili jsme hlášení nedostupné teploty, práci se SMART, ověřování uložené fronty a návrat k záloze při neúspěšné aktualizaci.
+
+EXE je bez digitálního podpisu. Před obnovou si zazálohuj důležitá data. Ochrany Windows ponech zapnuté.
+
 ## v13.0.1 · Vánoční světýlka
 
 Na vánočním řetězu se každých 0,8 sekundy střídají liché a sudé žárovky. Výzdobu přepneš stromkem v záhlaví. Pokud prohlížeč hlásí omezení pohybu, světýlka svítí trvale. Měření, prahy a metody obnovy zůstávají stejné.

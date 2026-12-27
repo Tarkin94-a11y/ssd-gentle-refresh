@@ -36,7 +36,7 @@ def iter_eligible_files(
     stop_event: threading.Event,
     pause_event: threading.Event,
     unreadable_dirs: Optional[List[str]] = None,
-    selected_roots=None,
+    selected_roots=None, verify_keys=None,
 ) -> Iterator[Tuple[str, int, int, int, int, int]]:
     if _inside_refresh_backup(root_dir):
         if unreadable_dirs is not None:
@@ -135,7 +135,8 @@ def iter_eligible_files(
             if name_lower in SKIP_FILE_NAMES:
                 scan_skip(stats,'reserved',st.st_size)
                 continue
-            if st.st_size == 0 or st.st_size < min_size_bytes:
+            pending_read=verify_keys and (os.path.normcase(display_path(entry_path)),st.st_size,st.st_mtime_ns) in verify_keys
+            if st.st_size == 0 or (st.st_size < min_size_bytes and not pending_read):
                 scan_skip(stats,'small',st.st_size)
                 continue
             if is_cloud_entry(attrs, reparse_tag):
@@ -150,7 +151,8 @@ def iter_eligible_files(
                 continue
 
             if st.st_nlink > 1:
-                if not allow_hardlinks:
+                if not allow_hardlinks and (not verify_keys or
+                        (os.path.normcase(display_path(entry_path)),st.st_size,st.st_mtime_ns) not in verify_keys):
                     scan_skip(stats,'hard',st.st_size)
                     continue
                 if st.st_ino:
@@ -178,7 +180,7 @@ def scan_file_blocks(
     pre_bins=None,
     wide_read=False,
 ) -> Tuple[float, float, int, int, Optional[str]]:
-    flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL
+    flags = FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL
     if wide_read:flags |= FILE_FLAG_OPEN_REPARSE_POINT
     if use_backup_semantics:
         flags |= FILE_FLAG_BACKUP_SEMANTICS
@@ -291,7 +293,7 @@ def confirm_slow_zone(
     use_backup_semantics: bool = False,
 ) -> float:
     time.sleep(0.05)
-    flags = FILE_FLAG_NO_BUFFERING | FILE_FLAG_OPEN_NO_RECALL
+    flags = FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_NO_BUFFERING | FILE_FLAG_OPEN_NO_RECALL
     if use_backup_semantics:
         flags |= FILE_FLAG_BACKUP_SEMANTICS
     share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE

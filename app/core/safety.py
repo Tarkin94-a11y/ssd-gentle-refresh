@@ -240,6 +240,8 @@ def warn_read113(api,sample,record):
 def write_gate113(sample,confirmed,lang):
     if x_health(sample):raise MoveSafetyStop(smart_warning(lang))
     h=wear113(sample)
+    if sample.get('wear_uncertain') and h is None:
+        raise MoveSafetyStop(_tr(lang,'Neověřená životnost SSD (ATA 231 = 0). Zkontroluj disk nástrojem výrobce.','Unverified SSD life (ATA 231 = 0). Check the drive with the vendor utility.'))
     if h is not None and h<10:
         raise MoveSafetyStop(_tr(lang,'Pod 10 % životnosti je obnova zablokována.','Refresh is blocked below 10% remaining life.'))
     if h is not None and h<30 and confirmed is not True:
@@ -250,7 +252,7 @@ def x_unsafe(d):
         v=d.get(k)
         if v is not None and (type(v) not in (int,float) or not math.isfinite(v)):
             return True
-    return x_health(d) or d.get('temp_c') is None or all(d.get(k) is None for k in ('crit_warning','media_errors','health_pct'))
+    return x_health(d) or not 1 <= (d.get('temp_c') or 0) <= 115 or all(d.get(k) is None for k in ('pct_used','health_pct'))
 
 def x_power():
     data=ctypes.create_string_buffer(12)
@@ -341,11 +343,45 @@ def x_phase(stage,**extra):
 def x_json(obj):
     return json.dumps(obj,ensure_ascii=False,allow_nan=False,default=str)
 
+def db_guard131(fn):
+    from functools import wraps
+    @wraps(fn)
+    def guarded(self,*args,**kwargs):
+        try:return fn(self,*args,**kwargs)
+        except (sqlite3.Error,OSError,json.JSONDecodeError,TypeError,KeyError,OverflowError) as exc:
+            message='SSD Lab · '+str(exc)
+            if fn.__name__ in ('lab_pending','lab_trend'):
+                self._emit_log(message+'\n','warn')
+                return 0 if fn.__name__=='lab_pending' else []
+            return dict(ok=False,error=message)
+    return guarded
+
+def read_temperature131(api,sample,record,limit):
+    value=sample.get('temp_c')
+    if type(value) not in (int,float) or not math.isfinite(value) or value<=0:
+        if not record.get('thermal_unknown'):
+            record['thermal_unknown']=_tr(api._lang,'Teplota není dostupná. Čtecí test pokračuje bez tepelné ochrany.','Temperature unavailable. Read test continues without thermal monitoring.')
+            api._emit_log(record['thermal_unknown']+'\n','warn')
+    elif value>=limit:raise ValueError('SMART / temperature')
+
+_schema131_lock=threading.RLock()
+
 def x_db(api):
     db=sqlite3.connect(os.path.join(api._data_dir,'sgr20.sqlite'),timeout=8)
     db.row_factory=sqlite3.Row
+    try:
+        with _schema131_lock:
+            tables={r[0] for r in db.execute("select name from sqlite_master where type='table'")}
+            if {'v4hold','integrity131','runs','files','due','plan','journal','surveys','calibration12'}<=tables and not any(r['pk'] for r in db.execute('pragma table_info(integrity131)')):return db
+            return _init_db131(db)
+    except BaseException:
+        db.close()
+        raise
+
+def _init_db131(db):
     db.execute('pragma journal_mode=WAL')
     db.executescript("""
+    BEGIN IMMEDIATE;
     CREATE TABLE IF NOT EXISTS calibration12(disk TEXT,block INTEGER,data TEXT,PRIMARY KEY(disk,block));
     CREATE TABLE IF NOT EXISTS v4hold(disk TEXT PRIMARY KEY,stamp TEXT,reason TEXT,sample TEXT);
     CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, ts INTEGER, disk TEXT, target TEXT, mode TEXT, data TEXT);
@@ -358,7 +394,19 @@ def x_db(api):
     CREATE INDEX IF NOT EXISTS by_due_file ON due(disk,path,done);
     CREATE TABLE IF NOT EXISTS surveys(device TEXT,stamp INTEGER,updated INTEGER,body TEXT,PRIMARY KEY(device,stamp));
     CREATE TABLE IF NOT EXISTS plan(id INTEGER PRIMARY KEY,epoch INTEGER,config TEXT);
+    CREATE TABLE IF NOT EXISTS integrity131(disk TEXT,stamp TEXT,reason TEXT,sample TEXT);
     """)
+    if any(r['pk'] for r in db.execute('pragma table_info(integrity131)')):
+        db.execute('alter table integrity131 rename to incident_legacy131')
+        db.execute('create table integrity131(disk TEXT,stamp TEXT,reason TEXT,sample TEXT)')
+        db.execute('insert into integrity131 select disk,stamp,reason,sample from incident_legacy131')
+        db.execute('drop table incident_legacy131')
+    db.execute('CREATE INDEX IF NOT EXISTS by_incident ON integrity131(disk,stamp)')
+    db.execute("""
+    INSERT OR IGNORE INTO integrity131 SELECT * FROM v4hold WHERE reason IN ('SHA-256 mismatch','Mapping error / manual verification required');
+    """)
+    db.execute("DELETE FROM v4hold WHERE reason IN ('SHA-256 mismatch','Mapping error / manual verification required')")
+    db.commit()
     return db
 
 def x_boot():

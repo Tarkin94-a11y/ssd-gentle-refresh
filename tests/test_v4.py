@@ -90,7 +90,7 @@ class Safe(unittest.TestCase):
         self.assertFalse(self.api._last_dry_candidates and not self.api._last_dry_meta.get('stopped'))
     def test_default_settings(self):
         self.api._opt20.update(auto=True)
-        m.resolve_volume_info.return_value=dict(real_root='D:'+m.os.sep,vol_guid='vol',drive_type=3,phys_nums=[1],fs_type='NTFS')
+        m.resolve_volume_info.return_value=dict(real_root='D:'+m.os.sep,vol_guid='vol',drive_type=3,final_path='D:'+m.os.sep,phys_nums=[1],fs_type='NTFS')
         r=self.api.start_job(dict(target=self.api._data_dir,method='safe',anti_jitter=False,full_refresh=True,auto_trim=True,ignore_log=True,verify_move_sha=False,verify_clusters=False,thermal_max_c=90))
         self.assertTrue(r['ok'],r)
         c=m.threading.Thread.call_args.kwargs['args'][0]

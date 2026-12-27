@@ -17,18 +17,19 @@ def _app_binary():
 
 def _binary_info(file):
     st = os.lstat(file)
-    if st.st_nlink != 1 or getattr(st, 'st_file_attributes', 0) & 0x400 or not 0 < st.st_size <= MAX_UPDATE:
+    import stat
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or getattr(st, 'st_file_attributes', 0) & 0x400 or not 0 < st.st_size <= MAX_UPDATE:
         raise ValueError('Invalid executable / Neplatný soubor EXE')
     with open(file, 'rb') as f:
         return dict(size=st.st_size, sha256=hashlib.file_digest(f, 'sha256').hexdigest())
 
 
-def _copy_binary(source, dest, info):
-    verify_saved_update(source, info)
+def _copy_binary(source, dest, info, *, verify_signer=True):
+    verify_saved_update(source, info, verify_signer=verify_signer)
     # CopyFileW retains alternate streams including Zone.Identifier. Never overwrite.
     if not kernel32.CopyFileW(str(source), str(dest), True):
         raise ctypes.WinError(ctypes.get_last_error())
-    verify_saved_update(dest, info)
+    verify_saved_update(dest, info, verify_signer=verify_signer)
 
 
 def _cached_release(info):
@@ -44,7 +45,8 @@ def _cached_release(info):
 
 def _spawn_app(exe, *args):
     env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1')
-    return subprocess.Popen([str(exe), *args], cwd=str(exe.parent), env=env,
+    spawn=_managed_child if args and args[0]=='--sgr-probe' else subprocess.Popen
+    return spawn([str(exe), *args], cwd=str(exe.parent), env=env,
                             close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
@@ -90,23 +92,24 @@ def _stable_copy(source):
     if not os.path.lexists(target):
         with tempfile.TemporaryDirectory(dir=source.parent) as temp:
             temp_exe = Path(temp)/STABLE_EXE
-            _copy_binary(source, temp_exe, info)
+            _copy_binary(source, temp_exe, info, verify_signer=False)
             os.rename(temp_exe, target)
     if _binary_info(target) != info:
         raise FileExistsError('Different SSDGentleRefresh.exe exists / Ve složce už je jiná stálá verze')
     return target
 
 
-def _swap_binary(source, target, old, new, timeout=25):
+def _swap_binary(source, target, old, new, timeout=25, *, verify_signer=True):
     deadline = time.monotonic() + timeout
-    verify_saved_update(source, new)
+    verify_saved_update(source, new,verify_signer=verify_signer)
     while True:
-        if _binary_info(target) != old:
-            raise ValueError('Target changed / Cíl se změnil')
         try:
+            if _binary_info(target) != old:
+                raise ValueError('Target changed / Cíl se změnil')
             os.replace(source, target)
             return
-        except PermissionError:
+        except OSError as exc:
+            if not isinstance(exc,PermissionError) and getattr(exc,'winerror',None) not in (32,33):raise
             if time.monotonic() >= deadline:
                 raise
             time.sleep(.35)
@@ -119,7 +122,7 @@ def _stage_update(exe, info, cached):
     stage = exe.parent / ('sgr20.update-' + token)
     stage.mkdir()
     try:
-        _copy_binary(exe, stage/'Previous.exe', _binary_info(exe))
+        _copy_binary(exe, stage/'Previous.exe', _binary_info(exe),verify_signer=False)
         _copy_binary(cached, stage/'Next.exe', info)
         return stage
     except Exception:
@@ -131,7 +134,7 @@ def _stage_update(exe, info, cached):
 
 def _start_worker(exe, stage, info, restart, keep):
     worker = stage/'Previous.exe'
-    verify_saved_update(worker, _binary_info(exe))
+    verify_saved_update(worker, _binary_info(exe),verify_signer=False)
     verify_saved_update(stage/'Next.exe', info)
     _spawn_app(worker, '--sgr-apply', info['tag'], info['sha256'],
                'restart' if restart else 'probe', 'keep' if keep else 'discard')
@@ -142,18 +145,30 @@ def _launch_checked(exe, stage, tag, restart, timeout=90):
     child = _spawn_app(exe, mode, stage.name)
     ready = stage/'ready'
     deadline = time.monotonic()+timeout
-    while time.monotonic() < deadline:
-        if ready.is_file() and ready.read_text('ascii') == tag:
-            if restart:
-                time.sleep(1)
-                return child.poll() is None
-            return child.wait(timeout=20) == 0
-        if child.poll() is not None:
-            return not restart and child.returncode == 0 and ready.is_file() and ready.read_text('ascii') == tag
-        time.sleep(.2)
-    # Never terminate a process that might be handling a user's files.
-    return False
-
+    def acknowledged():
+        try:return ready.is_file() and ready.read_text('ascii')==tag
+        except (OSError,UnicodeError):return False
+    passed=False
+    try:
+        while time.monotonic() < deadline:
+            if acknowledged():
+                if restart:
+                    time.sleep(1)
+                    return child.poll() is None
+                try:passed=child.wait(timeout=min(20,max(0,deadline-time.monotonic())))==0
+                except subprocess.TimeoutExpired:return False
+                return passed
+            if child.poll() is not None:
+                passed=not restart and child.returncode==0 and acknowledged()
+                return passed
+            time.sleep(.2)
+        return False
+    finally:
+        # Only the hidden startup probe is disposable. Never kill a user session.
+        if not restart:
+            try:_finish_group(child)
+            except OSError:
+                if passed:raise
 
 def _replace_and_test(exe, stage, info, restart):
     backup = stage/'Previous.exe'
@@ -165,13 +180,13 @@ def _replace_and_test(exe, stage, info, restart):
             raise RuntimeError('WebView2 startup failed / Spuštění WebView2 selhalo')
     except Exception:
         restore = stage/'Restore.exe'
-        _copy_binary(backup, restore, old)
+        _copy_binary(backup, restore, old,verify_signer=False)
         try:
             if os.path.lexists(exe):
-                _swap_binary(restore, exe, dict(size=info['size'],sha256=info['sha256']), old)
+                _swap_binary(restore, exe, dict(size=info['size'],sha256=info['sha256']), old,verify_signer=False)
             else:
                 os.rename(restore,exe)  # No overwrite on Windows.
-            verify_saved_update(exe, old)
+            verify_saved_update(exe, old,verify_signer=False)
         except Exception as exc:
             raise RuntimeError('Manual recovery required / Ruční obnova: '+str(backup)) from exc
         raise
@@ -207,6 +222,7 @@ def _prune_updates(exe):
             if not marker.is_file() or marker.stat().st_size>512:
                 continue
             data=json.loads(marker.read_text('utf8'))
+            if not isinstance(data,dict):continue
             if data.get('keep') is not False or _binary_info(stage/'Previous.exe')!=data['previous']:
                 continue
             (stage/'Previous.exe').unlink()

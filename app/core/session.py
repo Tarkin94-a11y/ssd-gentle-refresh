@@ -80,6 +80,7 @@ class XRun:
             self.db.execute('update runs set data=? where id=?',(x_json(self.data),self.id))
             if self.cfg['apply']:
                 self.api._review=dict(mode='APPLY',id=self.id,data=self.data)
+            self.db.execute("update journal set closed=1 where run=? and closed=0 and stage in ('DISCOVERED','SCANNED','FINAL_VERIFIED')",(self.id,))
             self.db.commit()
             if self.cfg['apply']:self.log('SMART po obnově • ','SMART after refresh • ')
             if self.cfg['apply']:self.api._emit_log('Δ '+x_json(self.data['delta'])+'\n','info')
@@ -262,18 +263,25 @@ class XRun:
                 with x_locked(win,x_fingerprint(st)):
                     self.start_capture()
                     avg,p5,_,total,digest=scan_file_blocks(win,buf,block,self.api._stop_event,self.api._pause_event,compute_sha=True,
+                        use_backup_semantics=bool(getattr(self.api,"_privs",{}).get("SeBackupPrivilege")),
                         file_size_hint=st.st_size,scan_identity=x_fingerprint(st),progress_cb=lambda frac,phase:self.guard12(p) if getattr(self,'guard12',None) else None)
                     if total!=st.st_size or not digest:raise ValueError('Incomplete read')
                     if digest!=meta['sha']:
                         self.data['recheck_mismatch']=self.data.get('recheck_mismatch',0)+1
                         self.log('Neshoda SHA-256 • '+p,'SHA-256 mismatch • '+p,'err')
-                        raise ValueError('SHA-256')
+                        stats=getattr(self,'verify_stats',None)
+                        if stats is not None:
+                            stats['integrity_errors']+=1
+                            stats['integrity_bytes']+=st.st_size
+                        self.db.execute('update due set done=-2 where id=?',(row['id'],))
+                        self.data['alarm']=v4_hold(self.db,self.disk,dict(path=p,expected=meta['sha']),'SHA-256 mismatch')
+                        raise MoveSafetyStop('SHA-256 mismatch · '+p)
                     if meta.get('manual12') and meta.get('origin'):
                         original=self.db.execute("select extra from files where run=? and path=? and status='refreshed' order by id desc limit 1",(meta['origin'],p)).fetchone()
                         if original:
                             e=json.loads(original[0])
                             volume=x_disk_report(self.db,meta['origin'])
-                            if e.get('layout12') and meta.get('identity')==e.get('id_after12') and sum(b[1] for b in self.blocks)==st.st_size:
+                            if volume and e.get('layout12') and meta.get('identity')==e.get('id_after12') and sum(b[1] for b in self.blocks)==st.st_size:
                                 meta['post12']=byte_map(self.blocks,e['layout12'],e.get('cluster12'),volume['data'].get('capacity'),meta.get('limit'))
                     if meta.get('origin'):
                         self.db.execute("update due set data=? where id=?",(x_json(dict(meta,measured=round(avg,1),p5=p5,checked=int(time.time()))),row['id']))

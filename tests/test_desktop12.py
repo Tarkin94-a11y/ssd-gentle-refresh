@@ -54,7 +54,7 @@ class Desktop(unittest.TestCase):
         self.dialog.return_value=[str(self.home/'saved')]
         self.assertTrue(a.export_csv()['ok'])
         self.assertEqual(p.read_bytes(),(self.home/'saved.csv').read_bytes())
-        result=a.load_compare_csv(str(p))
+        result=a._compare_csv_file(str(p))
         self.assertTrue(result['ok'],result)
         self.dialog.return_value=[]
         self.assertFalse(a.export_csv()['ok'])

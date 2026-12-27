@@ -43,6 +43,7 @@ def wide_worker(api,root,volume,threshold,block,thermal):
     token=buf=stream=None
     last=guard_at=0
     used=0
+    finished=False
     status=tr('Nedokončeno','Incomplete')
     path=root
     def tick(current):
@@ -54,9 +55,12 @@ def wide_worker(api,root,volume,threshold,block,thermal):
             v=resolve_volume_info(root)
             if queue_volume(v)!=queue_volume(volume) or v['phys_nums']!=volume['phys_nums']:
                 raise RuntimeError(tr('Svazek se změnil','Volume changed'))
-            d=x_smart(root[:2])
+            volume_root=volume.get('real_root') or root
+            if len(volume_root)>3:raise MoveSafetyStop('Unknown telemetry volume')
+            d=x_smart(get_local_drive_letter(volume_root))
             warn_read113(api,d,stats)
-            if x_health(d) or (d.get('temp_c') or 0)>=thermal:
+            read_temperature131(api,d,stats,thermal)
+            if x_health(d):
                 raise RuntimeError('SMART / '+str(thermal)+' °C')
         if now-last>=.25:
             last=now
@@ -127,6 +131,7 @@ def wide_worker(api,root,volume,threshold,block,thermal):
                 api._csv_row_count+=1
                 writer.writerow([api._csv_row_count,round(stats['scanned_bytes']/2**30,6),round(size/2**20,6),
                     avg,p5,None,reason,'Scan',name])
+        finished=True
         status=tr('Průchod dokončen','Traversal finished') if not counts else tr('Dokončeno s výlukami','Finished with exclusions')
     except StopRequested:status=tr('Zastaveno','Stopped')
     except Exception as exc:
@@ -157,9 +162,9 @@ def wide_worker(api,root,volume,threshold,block,thermal):
             tr('Podrobnosti v Export CSV. Fronta obnovy se nezměnila.','See Export CSV for details. Refresh queue unchanged.')+'\n','info')
         with api._lock:
             api._progress.update(mode='all_files',done_bytes=stats['scanned_bytes'],used_bytes=used,files_done=stats['scanned_files'],
-                                 skipped=sum(n for n,_ in counts.values()),unknown=inaccessible,pct=None)
+                                 skipped=sum(n for n,_ in counts.values()),unknown=inaccessible,finished=finished,pct=None)
             api._stats=stats
-            api._status=status+' · '+summary
+            api._status=status+' · '+summary+(' · '+stats['thermal_unknown'] if stats.get('thermal_unknown') else '')
             api._current_file=''
             api._running=False
             api._worker_thread=None

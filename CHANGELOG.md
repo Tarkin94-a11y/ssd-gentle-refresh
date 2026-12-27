@@ -2,6 +2,26 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v13.1 · Calibrated scan thresholds and a physical disk benchmark
+
+[English guide](docs/GUIDE_13_1_EN.md) · [Český návod](docs/GUIDE_13_1_CS.md) · [Test results](docs/TESTS_13_1.md)
+
+### What's new
+
+- **Wizard calibration.** Before a regular Scan, the wizard can sample existing files in your selection to set AVG and P5. The results show the sample count, median, P90 and thresholds used. When samples are insufficient or unstable, the wizard keeps the previous calibration or drive profile. Pro lets you review the proposal first.
+- **Read-only benchmark.** Compare two runs on the same physical disk. Choose sampled or continuous reads, select blocks from 64 KiB to 16 MiB and export the graph as PNG. Requires administrator rights. The test can include other partitions on that disk and never adds files to the refresh queue.
+- **New Year fireworks.** A separate header switch lets you combine the silent animation with the Christmas lights. Reduced motion is respected.
+
+### Fixes
+
+- A failed settings save or worker startup releases the job lock so you can retry. Reset clears manual profile overrides. Fixed light-theme dialogs, progress reporting and cancellation of Windows checks.
+- V1–V4 recheck the target volume and file selection before deferred verification. V1 recovery checks the copy and destination. V4 no longer treats an incomplete scan as clearance to refresh.
+- The first SHA-256 mismatch is recorded before retrying. Interrupted reads and NTFS mapping failures remain distinguishable from content changes. Multiple incidents on one disk are retained. Active safety holds also block manual and automatic TRIM.
+- Improved temperature and SMART handling, including warnings when read-only scans lack temperature data. Reduced repeated probing of unsupported devices.
+- Fixed update shutdown, cleanup and recovery after a failed launch. Hardened saved queue validation, reporting and database error handling.
+
+**Windows 10/11 x64.** The portable EXE is unsigned. Keep Windows protections enabled. Verify the SHA-256 checksum and back up important files before refreshing.
+
 ## v13.0.1 · Alternating Christmas lights
 
 The Christmas lights alternate every 0.8 seconds. Use the tree in the header to toggle decorations. The lights stay steady when the browser reports a preference for reduced motion. Scanning, thresholds and refresh methods are unchanged.

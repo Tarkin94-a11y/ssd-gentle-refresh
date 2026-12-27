@@ -30,7 +30,7 @@ class DiagnosticAPI:
                 try:
                     self._worker_thread=threading.Thread(target=wide_worker,args=(self,root,v,float(threshold),block*2**20,min(70,int(thermal))),daemon=True)
                     self._worker_thread.start()
-                except Exception:
+                except BaseException:
                     self._running=False
                     self._job_kind=''
                     self._worker_thread=None
@@ -42,6 +42,10 @@ class DiagnosticAPI:
         with self._lock:
             if not root:return dict(info=getattr(self,'_sample',{}),running=self._running and self._job_kind=='sample')
             if self._running or self._starting or self._closing or self._probing:return dict(error='Busy')
+            self._starting=True
+        try:
+            if type(threshold) not in (int,float) or type(depth) is not int or not isinstance(root,str):
+                return dict(error='Quick / MB/s')
             if depth not in (25,200,1000) or not 0<threshold<1e6:return dict(error='Quick / MB/s')
             if not re.match(r'^[A-Za-z]:[\\/]',root) or not os.path.isdir(root):return dict(error='Local folder / Místní složka')
             v=resolve_volume_info(root)
@@ -51,26 +55,31 @@ class DiagnosticAPI:
             if game:
                 try:opts.update(game_options(dict(selection or {},game_root=game,game_archives=archives),root))
                 except (ValueError,OSError) as exc:return dict(error=str(exc))
-            self._pause_event.clear()
-            self._stop_event.clear()
-            self._pause_started_at=None
-            self._paused_accum_s=0
-            self._progress=self._empty_progress()
-            self._stats=self._empty_stats()
-            self._sample={}
-            self._running=True
-            self._job_kind='sample'
-            self._status='Quick · '+root
-            self._current_file=root
-            try:
-                self._worker_thread=threading.Thread(target=file_sampler,args=(self,root,v,depth,threshold,opts),daemon=True)
-                self._worker_thread.start()
-            except Exception:
-                self._running=False
-                self._job_kind=''
-                self._worker_thread=None
-                raise
-            return dict(ok=True)
+            with self._lock:
+                if self._closing or self._running or self._probing:return dict(error='Busy')
+                self._pause_event.clear()
+                self._stop_event.clear()
+                self._pause_started_at=None
+                self._paused_accum_s=0
+                self._progress=self._empty_progress()
+                self._stats=self._empty_stats()
+                self._sample={}
+                self._running=True
+                self._job_kind='sample'
+                self._status='Quick · '+root
+                self._current_file=root
+                try:
+                    self._worker_thread=threading.Thread(target=file_sampler,args=(self,root,v,depth,threshold,opts),daemon=True)
+                    self._worker_thread.start()
+                except BaseException:
+                    self._running=False
+                    self._job_kind=''
+                    self._worker_thread=None
+                    raise
+                return dict(ok=True)
+        except Exception as exc:return dict(error=str(exc))
+        finally:
+            with self._lock:self._starting=False
 
 
     def survey_view(self,root,stamp=0):
@@ -90,6 +99,7 @@ class DiagnosticAPI:
         return dict(ok=True,rows=[[r[k] for k in ('stamp','updated','depth','done','total','status')] for r in rows],
                     item=item,visits=visits,slow=slow,last=last)
 
+    @db_guard131
     def insight_view(self,target,rid='',query='',age=-1):
         vol=resolve_volume_info(target)
         disk=x_disk_id(vol)
@@ -119,6 +129,7 @@ class DiagnosticAPI:
                 if len(delays)>=200:break
             return dict(runs=runs,chosen=chosen,ages=stats,files=files,signs=signs,delays=delays,methods=method_stats(db,disk),matched=matched_methods(db,disk),retention=retention_summary(db,disk))
 
+    @db_guard131
     def insight_file(self,fid,index=-1):
         with closing(x_db(self)) as db:
             row=db.execute('select * from files where id=? and status=?',(int(fid),'scan')).fetchone()
@@ -163,6 +174,7 @@ class DiagnosticAPI:
         try:return game_selection(paths)
         except (ValueError,OSError) as exc:return {'error':str(exc)}
 
+    @db_guard131
     def library_view(self,extra=''):
         games=game_library(extra)
         with closing(x_db(self)) as db:
@@ -192,6 +204,18 @@ class DiagnosticAPI:
 
 
 
+    def measure131(self,cfg,baseline):
+        with self._lock:
+            if self._running or self._starting or self._closing or self._probing:return dict(ok=False,reason='busy')
+            self._probing=True
+        try:
+            value=float(baseline)
+            if not math.isfinite(value) or not 0<value<=1000000:return dict(ok=False,reason='scope')
+            return probe_files131(self,cfg,value)
+        except Exception as exc:return dict(ok=False,reason='io',error=str(exc))
+        finally:
+            with self._lock:self._probing=False
+
     def diag_preview(self,root):
         try:
             if not self._admin_mode:raise ValueError("Vyžaduje správce / Administrator required")
@@ -199,13 +223,16 @@ class DiagnosticAPI:
             return dict(ok=True,info=diag_info(root))
         except Exception as exc:return dict(ok=False,error=str(exc))
 
-    def diag_start(self,root,expected,mib,limit,retry,depth=10000,resume=0,partition=False):
+    def diag_start(self,root,expected,mib,limit,retry,depth=10000,resume=0,partition=False,benchmark='',kib=0):
+        if benchmark not in ('','sample','full') or (benchmark and (type(kib)!=int or kib not in BENCH_KIB
+                or partition or resume or retry or mib or depth!=10000)):
+            return dict(ok=False,error='Benchmark parameters')
         if type(partition)!=bool or (partition and (resume or depth!=10000)):
             return dict(ok=False,error='Full partition only')
+        if type(depth) is not int or depth not in (25,200,1000,10000) or type(resume) is not int or resume<0 or (resume and depth!=10000):
+            return dict(ok=False,error='Depth')
         preview=self.diag_preview(root)
         if not preview['ok']:return preview
-        if type(depth) is not int or depth not in (25,200,1000,10000) or type(resume) is not int or (resume and depth!=10000):
-            return dict(ok=False,error='Depth')
         if expected!=preview['info'] or type(mib) is not int or mib not in (0,1,2,4,8,16) or type(limit) not in (int,float) or not .1<=limit<=60000:
             return dict(ok=False,error="Disk / parameters")
         with self._lock:
@@ -219,24 +246,29 @@ class DiagnosticAPI:
             self._progress=self._empty_progress()
             self._progress.update(mode='exact',pct=0,total_bytes=expected['length'] if partition else expected['total'])
             self._stats=self._empty_stats()
-            self._job_kind='lba'
+            self._job_kind='benchmark' if benchmark else 'lba'
             self._current_file=root
             self._status='LBA · '+_tr(self._lang,'Pouze čtení','Read only')
             self._running=True
-            self._diag_raw={}
+            if benchmark:
+                self._bench131=dict(benchmark=benchmark,status='Starting',target=root,disk=expected['disk'],total=expected['total'],done=0)
+            else:self._diag_raw={}
             try:
-                self._worker_thread=threading.Thread(target=diag_worker,args=(self,root,preview['info'],mib*1048576,limit,retry is True,depth,resume,partition),daemon=True)
+                self._worker_thread=threading.Thread(target=diag_worker,args=(self,root,preview['info'],kib*1024 if benchmark else mib*1048576,limit,retry is True,depth,resume,partition,benchmark),daemon=True)
                 self._worker_thread.start()
-            except Exception as exc:
+            except BaseException as exc:
                 self._running=False
                 self._worker_thread=None
                 self._job_kind=''
                 self._status=str(exc)
+                if not isinstance(exc,Exception):raise
                 return dict(ok=False,error=str(exc))
         return dict(ok=True)
 
     def diag_view(self,raw=False,slot=-1,lba=''):
         with self._lock:
+            if raw=='benchmark':
+                return dict(data=getattr(self,'_bench131',{}),active=self._running and self._job_kind=='benchmark')
             files=self._diag_files
             d=self._diag_raw if raw else files
             active=self._running and self._job_kind=='lba'

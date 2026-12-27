@@ -86,14 +86,16 @@ def partition_offset(info,offset,n):
         raise ValueError('Invalid partition range')
     return start+offset
 
-def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=False):
+def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=False,benchmark=''):
     data=dict(diag_new(),**info)
     data.update(block=block,limit=limit,retry=retry,depth=depth,status='Running',stamp=time.time_ns()//1000000)
+    if benchmark:data.update(benchmark=benchmark,target=root)
     saved=thermal=0
     checkpoint=False
     h=buf=token=None
     last=0
     try:
+        set_prevent_sleep(True)
         token,ok=acquire_physical_disk_mutex(info['disk'])
         if not ok or not token:raise ValueError("Disk busy")
         h=diag_open(r"\\.\PhysicalDrive"+str(info['disk']),GENERIC_READ,FILE_FLAG_NO_BUFFERING)
@@ -110,7 +112,7 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
             data=survey_restore(api,info,resume)
             block,limit,retry=data['block'],data['limit'],data['retry']
             data['status']='Running'
-        checkpoint=not partition
+        checkpoint=not partition and not benchmark
         buf=AlignedBuffer(16*1048576)
         def read(off,n):
             if partition:off=partition_offset(info,off,n)
@@ -141,13 +143,21 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
                 saved=time.monotonic()
             last=time.monotonic()
             with api._lock:
-                api._diag_raw={k:v[:] if isinstance(v,list) else v for k,v in d.items()}
+                snapshot={k:v[:] if isinstance(v,list) else v for k,v in d.items()}
+                if benchmark:api._bench131=snapshot
+                else:api._diag_raw=snapshot
                 api._progress.update(pct=d['done']*100/d['goal'],total_bytes=d['goal'],done_bytes=d['done'])
-        diag_pass(data,read,lambda:check_pause_and_stop(api._stop_event,api._pause_event),report,not block,retry,limit)
+        check=lambda:check_pause_and_stop(api._stop_event,api._pause_event)
+        if benchmark:
+            bench_pass(data,read,check,report)
+            if diag_info(root)!=info:raise OSError('Disk changed')
+        else:
+            diag_pass(data,read,check,report,not block,retry,limit)
         data['status']="OK"
     except StopRequested:data['status']="Stop"
     except Exception as exc:data['status']=f"Error · LBA {data.get('at',0)//info['sector']} · {exc}"
     finally:
+        set_prevent_sleep(False)
         if h is not None:kernel32.CloseHandle(h)
         if buf:buf.close()
         if token:release_physical_disk_mutex(token)
@@ -155,8 +165,9 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
             try:survey_snapshot(api,data)
             except Exception:data['status']+=' · history unavailable'
         with api._lock:
-            api._diag_raw=data
-            api._status='LBA · '+data['status']
+            if benchmark:api._bench131=data
+            else:api._diag_raw=data
+            api._status=('Benchmark · ' if benchmark else 'LBA · ')+data['status']
             api._progress.update(pct=data['done']*100/data.get('goal',data['total']),total_bytes=data.get('goal',data['total']),done_bytes=data['done'])
             api._running=False
             api._worker_thread=None

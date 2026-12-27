@@ -47,7 +47,7 @@ class Full(unittest.TestCase):
     def request(self):
         self.prepare()
         self.api._admin_mode=True
-        m.resolve_volume_info.return_value=dict(real_root='D:'+m.os.sep,vol_guid='vol',drive_type=3,phys_nums=[1],fs_type='NTFS')
+        m.resolve_volume_info.return_value=dict(real_root='D:'+m.os.sep,vol_guid='vol',drive_type=3,final_path='D:'+m.os.sep,phys_nums=[1],fs_type='NTFS')
         target=self.api._data_dir
         self.api._last_dry_candidates=self.rows
         self.api._last_dry_meta=dict(protected=True,safe=True,full4=True,block_mb=16,min_size_mb=4,v4_scan=1,disk='VOL',target=target,ts=m.datetime.datetime.now().isoformat())

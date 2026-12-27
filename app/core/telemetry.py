@@ -20,7 +20,7 @@ _WMI_TEMP_LOCK = threading.Lock()
 
 
 def _normalize_temp_c(raw_val: int, allow_kelvin: bool = True) -> Optional[int]:
-    if 0 <= raw_val <= 115:
+    if 1 <= raw_val <= 115:
         return int(raw_val)
     # Defensive fallback for firmware reporting Kelvin instead of Celsius
     if allow_kelvin and 278 <= raw_val <= 388:
@@ -264,6 +264,8 @@ def _parse_ata_smart_sector(smart_512: bytes, info: Dict[str, Any], source: str)
             if 0 <= rv < 10_000_000:
                 realloc = rv
         elif attr_id == 231 and ssd_life is None and info.get("media_type") == "SSD":
+            if norm_val==0:
+                info['wear_uncertain']=True
             if 1 <= norm_val <= 100:
                 ssd_life = int(norm_val)
     found_temp = temp_194 if temp_194 is not None else temp_190
@@ -541,6 +543,23 @@ def _query_wmi_temp_cached(
     return (temp_c, max_c)
 
 
+_ata_retry={}
+_ata_retry_lock=threading.Lock()
+
+def _ata_deferred(info):
+    # Back off optional missing attributes only. Never supply cached temperatures.
+    if info.get('temp_c') is None or info.get('phys_num') is None:return False
+    key=(info.get('bus_type'),info.get('model'),info.get('serial'),info.get('firmware'))
+    with _ata_retry_lock:
+        prev,until,uncertain=_ata_retry.get(info['phys_num'],(None,0,False))
+    if key==prev and uncertain and time.monotonic()<until:info['wear_uncertain']=True
+    return key==prev and time.monotonic()<until
+
+def ata_incomplete(info):
+    return info.get('drive_type',DRIVE_FIXED)==DRIVE_FIXED and info.get('bus_type') in ('SATA','ATA','USB','SAS') and (
+        info.get('media_errors') is None or
+        (info.get('media_type')=='SSD' and info.get('health_pct') is None and info.get('pct_used') is None))
+
 def _query_ioctl_props(
     h_dev: int,
     info: Dict[str, Any],
@@ -565,6 +584,7 @@ def _query_ioctl_props(
             buf, len(buf), ctypes.byref(ret), None,
         ) and ret.value >= 32:
             raw = buf.raw[:ret.value]
+            info['serial']=_read_cstr_at(raw,struct.unpack_from('<I',raw,24)[0])[:128]
             if not info["model"]:
                 vendor_off, product_off = struct.unpack_from("<II", raw, 12)
                 if len(raw)>=24:info['firmware']=_read_cstr_at(raw,struct.unpack_from('<I',raw,20)[0])
@@ -677,17 +697,20 @@ def _query_ioctl_props(
             _query_nvme_identify_temp_limits(h_dev, info)
 
     # Clear speculative SATA Attr 231 if a later handle proves the device is actually an HDD
+    if info.get("media_type")=="HDD":info.pop("wear_uncertain",None)
     if info.get("media_type") == "HDD" and info.get("pct_used") is None and info.get("health_pct") is not None:
         info["health_pct"] = None
 
+    if info.get('drive_type',DRIVE_FIXED)!=DRIVE_FIXED:return
+    if diag is None and _ata_deferred(info):return
     # Stage 3: SATA / ATA SMART (never send ATA opcodes to ATAPI/RAID/unknown/NVMe)
-    if bus in ("SATA", "ATA") and (info["temp_c"] is None or diag is not None):
+    if bus in ("SATA", "ATA") and (info["temp_c"] is None or diag is not None or ata_incomplete(info)):
         _query_ata_smart_rcv(h_dev, phys_num, info, diag=diag)
-        if info["temp_c"] is None or diag is not None:
+        if info["temp_c"] is None or diag is not None or ata_incomplete(info):
             _query_ata_pass_through(h_dev, info, diag=diag)
 
     # Stage 4: T10 SAT-16 (0x85) only for fixed USB/SAS bridges (skip removable flash sticks/card readers)
-    if bus in ("USB", "SAS") and info.get("drive_type", DRIVE_FIXED) == DRIVE_FIXED and (info["temp_c"] is None or diag is not None):
+    if bus in ("USB", "SAS") and info.get("drive_type", DRIVE_FIXED) == DRIVE_FIXED and (info["temp_c"] is None or diag is not None or ata_incomplete(info)):
         _query_sat16_smart(h_dev, info, diag=diag)
 
 
@@ -757,29 +780,33 @@ def query_drive_telemetry(
     if kernel32 is not None:
         info["drive_type"] = int(kernel32.GetDriveTypeW(d_root))
         fs_buf = ctypes.create_unicode_buffer(64)
+        ctypes.set_last_error(0)
         if kernel32.GetVolumeInformationW(d_root, None, 0, None, None, None, fs_buf, 64):
             info["fs_type"] = fs_buf.value
             info["is_ready"] = True
         else:
             ev_fs = ctypes.get_last_error()
             info["is_ready"] = False
-            if ev_fs in (ERROR_ACCESS_DENIED, 32, 33):
+            if volume_locked_error(ev_fs):
                 info["is_locked"] = True
 
     phys_num = get_physical_drive_number(d_root)
     info["phys_num"] = phys_num
+    if collect_diag:
+        with _ata_retry_lock:_ata_retry.pop(phys_num,None)
 
     candidates: List[Tuple[str, int]] = [(f"\\\\.\\{d_dev}", 0), (f"\\\\.\\{d_dev}", GENERIC_READ)]
     if phys_num is not None:
         candidates.append((f"\\\\.\\PhysicalDrive{phys_num}", 0))
         candidates.append((f"\\\\.\\PhysicalDrive{phys_num}", GENERIC_READ))
-        if is_admin():
+        if info["drive_type"]==DRIVE_FIXED and is_admin():
             candidates.append((f"\\\\.\\PhysicalDrive{phys_num}", GENERIC_READ | GENERIC_WRITE))
 
     for dev_path, access in candidates:
-        if access == (GENERIC_READ | GENERIC_WRITE) and (info["temp_c"] is not None or info["bus_type"] not in ("SATA", "ATA", "USB", "SAS")):
+        if access == (GENERIC_READ | GENERIC_WRITE) and not collect_diag and _ata_deferred(info):continue
+        if access == (GENERIC_READ | GENERIC_WRITE) and ((info["temp_c"] is not None and not ata_incomplete(info)) or info["bus_type"] not in ("SATA", "ATA", "USB", "SAS")):
             continue
-        if not collect_diag and info["model"] and info["bus_type"] and info["sector_fmt"] and info["media_type"] and info["temp_c"] is not None:
+        if not collect_diag and not ata_incomplete(info) and info["model"] and info["bus_type"] and info["sector_fmt"] and info["media_type"] and info["temp_c"] is not None:
             if info["bus_type"] not in ("NVMe", "NVMe-oF") or info["pct_used"] is not None:
                 break
         h = kernel32.CreateFileW(
@@ -798,9 +825,14 @@ def query_drive_telemetry(
                 diag_lines.append(f"IOCTL exception: {e}")
         finally:
             kernel32.CloseHandle(h)
-        if collect_diag and info["temp_c"] is not None and info["model"] and info["sector_fmt"]:
-            break
+        # Explicit diagnostics visit the remaining compatible handles as well.
 
+    if phys_num is not None and info['drive_type']==DRIVE_FIXED and not _ata_deferred(info):
+        with _ata_retry_lock:
+            if ata_incomplete(info) and info.get('temp_c') is not None:
+                key=tuple(info.get(k) for k in ('bus_type','model','serial','firmware'))
+                _ata_retry[phys_num]=(key,time.monotonic()+120,bool(info.get('wear_uncertain')))
+            else:_ata_retry.pop(phys_num,None)
     # Stage 5: Admin-only cached WMI fallback (Intel VMD / AMD RAID / proprietary vendor stacks)
     if (info["temp_c"] is None or collect_diag) and phys_num is not None and is_admin():
         w_t, w_m = _query_wmi_temp_cached(phys_num, diag=diag_lines)

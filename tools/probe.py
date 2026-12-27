@@ -23,7 +23,7 @@ if local and os.getenv('GITHUB_ACTIONS')=='true':
 else:
     sys.stderr=log
 repo=here.parent
-raw=next((repo/'src').glob('ssd*13.0.1*.py')).read_bytes()
+raw=next((repo/'src').glob('ssd*13.1*.py')).read_bytes()
 assert hashlib.sha256(raw).hexdigest() in (repo/'tests/test_v100.py').read_text('utf8')
 m=types.ModuleType('ssd')
 m.__file__=str(run/'engine.py')
@@ -31,7 +31,7 @@ if not local and hasattr(sys,'monitoring'):
     import atexit
     monitor=sys.monitoring
     monitor.use_tool_id(2,'VHD coverage')
-    source=str(next((repo/'src').glob('ssd*13.0.1*.py')))
+    source=str(next((repo/'src').glob('ssd*13.1*.py')))
     lines=set()
     def event(code,line):
         if code.co_filename==source:lines.add(line)
@@ -41,7 +41,7 @@ if not local and hasattr(sys,'monitoring'):
         monitor.set_events(2,0)
         (run/'lines.json').write_text(json.dumps(dict(digest=hashlib.sha256(raw).hexdigest(),lines=sorted(lines))))
     atexit.register(report)
-exec(compile(raw,str(next((repo/'src').glob('ssd*13.0.1*.py'))),'exec'),m.__dict__)
+exec(compile(raw,str(next((repo/'src').glob('ssd*13.1*.py'))),'exec'),m.__dict__)
 actual_telemetry=m.query_drive_telemetry
 if local and os.getenv('GITHUB_ACTIONS')=='true':
     # Only for the disposable CI folder. Keep all other SMART fields intact.
@@ -49,6 +49,10 @@ if local and os.getenv('GITHUB_ACTIONS')=='true':
         return dict(actual_telemetry(*args, **kwargs), temp_c=37)
     m.query_drive_telemetry=ci_telemetry
     out('Temporary-folder integration test: simulated temperature 37 C')
+def wait_worker(api):
+    with api._lock:thread=api._worker_thread
+    if thread is not None:thread.join()
+    assert not api._running
 def guard(p):
     assert p.resolve().is_relative_to(root.resolve()) and not p.is_symlink()
     if local:return
@@ -96,7 +100,7 @@ def run_job(method,hard=False,fixture=''):
         res=api.start_job(cfg)
         out('start',method,res)
         assert res['ok'],res
-        api._worker_thread.join()
+        wait_worker(api)
         out('end',api._status,{k:v for k,v in api._stats.items() if v})
         out('log',[e['t'] for e in api._pending_logs if e['l'] in ('warn','err')][-6:])
     job()
@@ -138,7 +142,7 @@ def run_job(method,hard=False,fixture=''):
         check=api.verify_refresh(rid)
         out('verify',check)
         assert check.get('ok'),check
-        api._worker_thread.join()
+        wait_worker(api)
         result=api.comparison12(rid)['effect']
         out('result',result,api._review,api._status)
         assert result['verified']==1 and meta(p)==after
@@ -155,7 +159,7 @@ def run_job(method,hard=False,fixture=''):
         verify=api.lab_tick(True)
         out('manual verify',verify)
         assert verify.get('ok')
-        api._worker_thread.join()
+        wait_worker(api)
         with m.closing(m.x_db(api)) as db:
             status=db.execute('select done from due where path=?',(str(p),)).fetchall()
             out('due',list(map(tuple,status)),api._status)
@@ -228,7 +232,7 @@ def reload_test():
             cfg.update(version4=prev['version'])
         res=api.start_job(cfg)
         assert res['ok'],res
-        api._worker_thread.join()
+        wait_worker(api)
         out('end',api._status,{k:v for k,v in api._stats.items() if v})
         out('log',[e['t'] for e in api._pending_logs if e['l'] in ('warn','err')][-10:])
         out('queue',[c['path'] for c in api._last_dry_candidates],api._last_dry_meta)
@@ -308,7 +312,7 @@ if not local:
             guard(p)
             res=api.start_job(cfg)
             assert res['ok'],res
-            api._worker_thread.join()
+            wait_worker(api)
             out(method,api._status,{k:v for k,v in api._stats.items() if v})
         job()
         assert len(api._last_dry_candidates)==1

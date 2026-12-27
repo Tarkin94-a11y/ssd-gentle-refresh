@@ -77,7 +77,7 @@ class Final(unittest.TestCase):
         f=Path(self.api._data_dir)/'source.csv'
         f.write_text('path;avg_mb_s;cum_gib\nsample;150,5;1\nother;nan;1\n','utf8')
         self.api._graph_points=[dict(path='sample',avg=200.5)]
-        r=self.api.load_compare_csv(str(f))
+        r=self.api._compare_csv_file(str(f))
         self.assertEqual((r['total_base_rows'],r['matched'],r['improved'],r['mean_delta_mb']),(1,1,1,50))
         self.api._tmp_csv_path=str(f)
         self.api._csv_row_count=1
@@ -89,7 +89,7 @@ class Final(unittest.TestCase):
     def test_csv_empty(self):
         f=Path(self.api._data_dir)/'blank.csv'
         f.write_text('path;avg_mb_s\n','utf8')
-        self.assertFalse(self.api.load_compare_csv(str(f))['ok'])
+        self.assertFalse(self.api._compare_csv_file(str(f))['ok'])
     def test_graph(self):
         pts=[dict(id=i,avg=10 if i==400 else 100,p5=1 if i==400 else 60,status='error' if i==98 else 'ok') for i in range(600)]
         ids=[p['id'] for p in m.decimate_points_preserve_dips(pts,30)]
@@ -118,7 +118,7 @@ class Final(unittest.TestCase):
             self.assertIn('error',self.api.release_info())
     def test_version_protection(self):
         with patch.object(m,'update_directory',return_value=self.api._data_dir), patch.object(m,'latest_release',side_effect=ValueError()):
-            self.assertIn('error',self.api.release_info('v13.1','x'))
+            self.assertIn('error',self.api.release_info('v13.2','x'))
         self.assertFalse(self.api._starting)
     def volume_check(self,method):
         self.plan()
@@ -137,8 +137,8 @@ class Final(unittest.TestCase):
     def test_reject_other_repo_asset(self):
         class Response(io.BytesIO):
             status=200
-        name='SSDGentleRefresh_v13.1.exe'
-        meta=dict(tag_name='v13.1',draft=False,prerelease=False,immutable=True,assets=[dict(name=name,browser_download_url='https://github.com/Tarkin94-a11y/SSD_Gentle_Refresh/releases/download/v13.1/'+name,digest='sha256:'+'1'*64,state='uploaded',size=1000)])
+        name='SSDGentleRefresh_v13.2.exe'
+        meta=dict(tag_name='v13.2',draft=False,prerelease=False,immutable=True,assets=[dict(name=name,browser_download_url='https://github.com/Tarkin94-a11y/SSD_Gentle_Refresh/releases/download/v13.2/'+name,digest='sha256:'+'1'*64,state='uploaded',size=1000)])
         with patch.object(m,'update_open',return_value=Response(json.dumps(meta).encode())):
             self.assertRaises(ValueError,m.latest_release)
     def test_unknown_method(self):

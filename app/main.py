@@ -13,8 +13,7 @@ def main() -> None:
         if not _base:
             continue
         try:
-            cand = os.path.join(_base, "SSDGentleRefresh_WebView2_v919", f"pid_{os.getpid()}")
-            os.makedirs(cand, exist_ok=True)
+            cand = tempfile.mkdtemp(prefix="SSDGentleRefresh_WebView2_",dir=_base)
             wv2_dir = cand
             break
         except OSError:
@@ -31,7 +30,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v13.0.1")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v13.1")
     except Exception:
         pass
 
@@ -122,7 +121,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v13.0.1",
+                    "SSD Gentle Refresh v13.1",
                     0x10,
                 )
             sys.exit(1)
@@ -131,7 +130,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v13.0.1",
+                "SSD Gentle Refresh v13.1",
                 0x10,
             )
         sys.exit(1)
@@ -140,7 +139,7 @@ def main() -> None:
         try:
             api._after_exit()
         except Exception as exc:
-            user32.MessageBoxW(None,str(exc),"SSD Gentle Refresh · Update",0x10)
+            if user32 is not None:user32.MessageBoxW(None,str(exc),"SSD Gentle Refresh · Update",0x10)
         if wv2_dir and os.path.isdir(wv2_dir):
             shutil.rmtree(wv2_dir, ignore_errors=True)
 
@@ -150,7 +149,7 @@ if __name__ == "__main__":
         try:
             _update_worker(*sys.argv[2:])
         except Exception as exc:
-            user32.MessageBoxW(None,'Aktualizace se nezdařila / Update failed.\\n'+str(exc)+'\\n'+sys.executable,
+            if user32 is not None:user32.MessageBoxW(None,'Aktualizace se nezdařila / Update failed.\n'+str(exc)+'\n'+sys.executable,
                                "SSD Gentle Refresh",0x10)
             sys.exit(1)
     else:

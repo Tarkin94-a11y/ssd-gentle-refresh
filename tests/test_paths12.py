@@ -49,15 +49,15 @@ class Paths(unittest.TestCase):
         exe.write_bytes(b'old')
         new=self.home/'candidate.exe'
         new.write_bytes(b'new')
-        info=dict(m._binary_info(new),newer=True,tag='v13.1')
+        info=dict(m._binary_info(new),newer=True,tag='v13.2')
         stage=m._stage_update(exe,info,new)
         with patch.object(m,'_app_binary',return_value=stage/'Previous.exe'),patch.object(m,'latest_release',return_value=info),patch.object(m,'_launch_checked',return_value=True):
-            self.assertRaises(ValueError,m._update_worker,'v13.1','bad','restart','keep')
-            self.assertRaises(ValueError,m._update_worker,'v13.1',info['sha256'],'bad','keep')
-            m._update_worker('v13.1',info['sha256'],'restart','keep')
+            self.assertRaises(ValueError,m._update_worker,'v13.2','bad','restart','keep')
+            self.assertRaises(ValueError,m._update_worker,'v13.2',info['sha256'],'bad','keep')
+            m._update_worker('v13.2',info['sha256'],'restart','keep')
             self.assertEqual(exe.read_bytes(),b'new')
             self.assertTrue((stage/'success.json').is_file())
-            self.assertRaises(ValueError,m._update_worker,'v13.1',info['sha256'],'restart','keep')
+            self.assertRaises(ValueError,m._update_worker,'v13.2',info['sha256'],'restart','keep')
     def test_files(self):
         f=str(self.home/'missing')
         with patch.object(os,'startfile') as start,patch.object(m.subprocess,'Popen') as launch:
@@ -80,7 +80,7 @@ class Paths(unittest.TestCase):
         drives=[dict(drive='X:\\'),dict(drive='Y:\\')]
         with patch.object(m,'get_local_drives_info',return_value=drives):
             self.assertEqual(self.api.refresh_telemetry('Y:\\')['active'],drives[1])
-            self.assertEqual(self.api.refresh_telemetry('Z:\\')['active'],drives[0])
+            self.assertIsNone(self.api.refresh_telemetry('Z:\\')['active'])
     def test_order(self):
         a,b=dict(path='b',size=2,avg=10,p5=1),dict(path='a',size=1,avg=9,p5=3)
         for k in ['avg_asc','p5_asc','size_desc','size_asc','path_asc','keep']:

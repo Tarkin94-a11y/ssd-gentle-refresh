@@ -1,6 +1,7 @@
 def saved_seconds(size,before,after):
-    if not before or not after or min(before,after)<=0:return None
-    return size/1e6*(1/before-1/after)
+    if any(type(n) not in (int,float) or not math.isfinite(n) for n in (size,before,after)) or size<0 or min(before,after)<=0:return None
+    value=size/1e6*(1/before-1/after)
+    return value if math.isfinite(value) else None
 
 def budget_plan(items,limit,mode,selective):
     if mode not in ('gain','small','balance') or not math.isfinite(limit) or limit<=0:raise ValueError('GiB')
