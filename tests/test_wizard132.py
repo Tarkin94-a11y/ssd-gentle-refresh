@@ -52,10 +52,10 @@ class Wizard(unittest.TestCase):
         self.assertTrue(all(c['enabled'] for c in items))
 
     def test_thermal(self):
-        v=dict(real_root='X',vol_guid='vol',drive_type=3,phys_nums=[1])
+        v=dict(real_root='X',is_ready=True,vol_guid='vol',drive_type=3,phys_nums=[1])
         cfg=dict(target='data',block_mb=16)
         with patch.object(m.os.path,'isdir',return_value=True), patch.object(m,'resolve_volume_info',return_value=v),patch.object(m,'acquire_physical_disk_mutex',return_value=('token',True)),patch.object(m,'release_physical_disk_mutex'),patch.object(m,'device12') as get:
-            api=SimpleNamespace(_opt20={})
+            api=SimpleNamespace(_opt20={},_closing=False)
             get.return_value=dict(temp_c=60)
             self.assertEqual(m.probe_files131(api,cfg,3500)['reason'],'hot')
             get.return_value=dict(temp_c=60,crit_warning=1)

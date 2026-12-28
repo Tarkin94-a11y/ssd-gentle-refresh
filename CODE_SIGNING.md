@@ -1,6 +1,6 @@
 # Code signing policy and enrollment checklist
 
-The v13.2.1 build is unsigned. The project has no approved SignPath identity in this build. No publisher endorsement is implied. Do not turn off Windows protections to start a blocked build.
+The v13.2.3 build is unsigned. The project has no approved SignPath identity in this build. No publisher endorsement is implied. Do not turn off Windows protections to start a blocked build.
 
 ## Responsibility and approval
 
@@ -34,4 +34,4 @@ Only reviewed MIT project sources and approved dependencies belong in an artifac
 6. For suspected compromise, suspend releases, contact the signing provider and publish a security advisory with affected hashes and recovery instructions.
 
 ## Updater
-An empty pin set preserves the SHA-256 and immutable GitHub asset checks. When enrolled, Windows [Get-AuthenticodeSignature](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature) must return Valid and the signer must match a pinned fingerprint. Failure to query Windows stops installation. This is additional verification. It cannot confer trust on an unsigned executable.
+An empty pin set blocks installation via the updater. Downloads retain SHA-256 and immutable GitHub asset checks. When enrolled, Windows [Get-AuthenticodeSignature](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature) must return Valid and the signer must match a pinned fingerprint. Failure to query Windows stops installation. This is additional verification. It cannot confer trust on an unsigned executable.

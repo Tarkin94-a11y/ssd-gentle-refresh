@@ -1,4 +1,36 @@
+def _trim_volume1322(current,expected,drive):
+    return bool(expected.get('vol_guid') and expected.get('phys_nums') and current.get('is_ready')
+                and current.get('final_path') and not current.get('is_subst')
+                and current.get('drive_type')==DRIVE_FIXED and current.get('fs_type')=='NTFS'
+                and (current.get('real_root') or '').upper()==drive.upper()+'\\'
+                and all(current.get(k)==expected.get(k) for k in ('vol_guid','vol_serial','phys_nums','real_root','drive_type','fs_type')))
+
+def _guard_worker1322(fn):
+    from functools import wraps
+    @wraps(fn)
+    def protected(self,*args,**kwargs):
+        try:
+            return fn(self,*args,**kwargs)
+        except BaseException as exc:
+            with self._lock:
+                owner=self._worker_thread in (None,threading.current_thread())
+            if owner:
+                try:self._release_active_disk_mutex()
+                finally:
+                    with self._lock:
+                        self._worker_thread=None
+                        self._running=False
+                        self._job_kind=self._current_file=''
+                        self._status='Error / Chyba: '+str(exc)
+                        self._progress['finished']=False
+                        self._pause_event.clear()
+            raise
+        finally:
+            set_prevent_sleep(False)
+    return protected
+
 class WorkerAPI:
+    @_guard_worker1322
     def _worker_run(self, cfg: Dict[str, Any]) -> None:
         set_prevent_sleep(True)
         lang = self._lang
@@ -49,9 +81,10 @@ class WorkerAPI:
         v3 = method=="move" and not strict_move
         partial = {}
         pending = {}
+        outside=set()
         if apply_mode:
             done_set = load_done_log(self._log_path, log_thresh, full_refresh or cfg.get("full4"),
-                                     pending, move_mode and verify_move_sha, partial if move_mode else None, disk=cfg.get("disk20"))
+                                     pending, move_mode and verify_move_sha, partial if move_mode else None, disk=cfg.get("disk20"),target=target_path,outside=outside if use_dry_queue else None)
             if ignore_log:done_set.clear()
         safety_reason = ""
         retry_items = []
@@ -447,10 +480,13 @@ class WorkerAPI:
             set_status(title,'',stats)
             emit(title+'\n','info')
         try:
+            for other in sorted(outside):
+                emit(_tr(lang,'Starý záznam na jiné jednotce: ','Legacy record on another drive: ')+other+'\n','info')
             if cfg.get('x20'):
                 self._live20={}
                 self._review={}
                 session=XRun(self,cfg,target_drive_letter)
+                session.verify_guard=check_thermal_guard
                 sm=session.data['before']
                 if apply_mode and active_hold(session.db,session.disk):
                     raise RuntimeError('SMART · Scan V4')
@@ -464,7 +500,7 @@ class WorkerAPI:
                 if x_health(sm):
                     if apply_mode and (session.strict or session.opt.get('smart_guard')):
                         raise RuntimeError(smart_warning(lang))
-                    emit(smart_warning(lang)+'\\n','warn')
+                    emit(smart_warning(lang)+'\n','warn')
                 if apply_mode and (session.strict or session.opt.get('smart_guard')) and x_unsafe(sm):
 
                     raise RuntimeError(_tr(lang,'SMART nebo teplota chybí, případně disk hlásí problém. Zápis zablokován.','SMART or temperature unavailable or drive warning. Writes blocked.'))
@@ -504,22 +540,37 @@ class WorkerAPI:
                 stats["move_mode"] = "V2" if hybrid else ("V3" if v3 else "NTFS Move")
                 if session:
                     for row in session.db.execute("select id,path,data from journal where stage='PARTIAL_MOVE' and closed=0 order by id desc"):
-                        meta=json.loads(row["data"])
+                        meta=_db_object1322(row["data"])
                         if meta.get("disk")!=session.disk or not meta.get("identity"):
                             continue
-                        k=(os.path.normcase(row["path"]),int(meta["size"]),int(meta["mtime"]))
+                        k=(_path_key(row["path"]),int(meta["size"]),int(meta["mtime"]))
                         if k not in done_set and k not in pending:
                             partial.setdefault(k,dict(meta,jid=row["id"],pre_sha=meta.get("sha")))
             if apply_mode and session:
                 for row in session.db.execute("select id,path,data from journal where stage='PENDING_VERIFY' and closed=0 order by id"):
-                    meta=json.loads(row['data'])
+                    meta=_db_object1322(row['data'])
                     if meta.get('disk')!=session.disk or not meta.get('identity') or not meta.get('sha'):
                         continue
-                    k = (os.path.normcase(row['path']),int(meta['size']),int(meta['mtime']))
+                    k = (_path_key(row['path']),int(meta['size']),int(meta['mtime']))
                     partial.pop(k,None)
+                    if pending.get(k,{}).get('status')=='sha_mismatch' or pending.get(k,{}).get('sha_status')=='sha_mismatch':continue
                     pending[k]=dict(jid=row['id'],identity=meta['identity'],pre_sha=meta['sha'],
                             disk=session.disk,safe=meta.get('safe'),data_only4=meta.get('data_only4'),sha_status=meta.get('reason'),first_mismatch=meta.get('first_mismatch'),retry_sha=meta.get('retry_sha'),
                         size=k[1],mtime_ns=k[2],path=row['path'],engine='ntfs_move')
+            if use_dry_queue and pending:
+                selected={(_path_key(c['path']),int(c['size']),int(c['mtime_ns'])) for c in dry_snapshot}
+                unchecked={(_path_key(c['path']),int(c['size']),int(c['mtime_ns'])) for c in dry_all_snapshot if not c.get('enabled',True)}-selected
+                for key,rec in pending.items():
+                    path=display_path(rec['path'])
+                    mismatch=rec.get('status')=='sha_mismatch' or rec.get('sha_status')=='sha_mismatch'
+                    if key in unchecked and not mismatch and rec.get('sha_status')!='mapping_error':
+                        emit(_tr(lang,'Nevybráno, čeká na ověření: ','Unselected, pending verification: ')+path+'\n','warn')
+                        continue
+                    if rec.get('sha_status')=='mapping_error':
+                        raise MoveSafetyStop('APPLY blocked · NTFS mapping · '+path)
+                    if mismatch or key not in selected:
+                        why=_tr(lang,'Neshoda SHA-256','SHA-256 mismatch') if mismatch else _tr(lang,'Čeká na ověření mimo výběr','Pending outside selection')
+                        raise MoveSafetyStop('APPLY blocked · '+why+' · '+path)
             if hybrid and (cfg.get("move_unavailable") or not target_drive_letter):
                 emit(_tr(lang,"[NTFS] Move nedostupný. Pouze běžná data. Pro systémové soubory spusť jako správce na místním NTFS.\n",
                               "[NTFS] Move unavailable. Regular data only. For system files run as administrator on local NTFS.\n"),"warn")
@@ -594,7 +645,7 @@ class WorkerAPI:
             pending_here = set()
 
             def verify_pending():
-                key = (os.path.normcase(clean_path),file_size,mtime_ns)
+                key = (_path_key(clean_path),file_size,mtime_ns)
                 rec = pending.get(key)
                 if not rec:
                     return False
@@ -729,7 +780,7 @@ class WorkerAPI:
                     if session.opt['safe'] and dry_meta_in.get('ts'):
                         try:expired_day=v4_age(dry_meta_in,lang)>=86400
                         except ValueError as exc:raise MoveSafetyStop(str(exc)) from exc
-                    if expired_day and not cfg.get('full4') and not session.opt['selective'] and not partial.get((os.path.normcase(clean_p),fsize,orig_mtime_ns)):
+                    if expired_day and not cfg.get('full4') and not session.opt['selective'] and not partial.get((_path_key(clean_p),fsize,orig_mtime_ns)):
                         if not (math.isfinite(pre_avg) and pre_avg>0 and pre_p5 is not None and math.isfinite(pre_p5) and pre_p5>=0):
                             raise SourceModifiedError('V4 retest')
                         if pre_avg>=threshold and (avg_only or pre_p5>=threshold*.6):
@@ -745,7 +796,7 @@ class WorkerAPI:
                     check_thermal_guard(clean_p,force_now=True)
                 x_guard(win_p,snapshot)
                 check_move_handle(locked_handle,snapshot)
-                entry_key=(os.path.normcase(clean_p),fsize,orig_mtime_ns)
+                entry_key=(_path_key(clean_p),fsize,orig_mtime_ns)
                 old=partial.get(entry_key)
                 previous=[]
                 # A freshly measured and explicitly confirmed queue may start from scratch
@@ -872,8 +923,8 @@ class WorkerAPI:
                         rec["jid"] = session.jid
                         session.capture=False
                         session.phase("PENDING_VERIFY",first_mismatch=first_mismatch,retry_sha=post_sha if reason=='sha_mismatch' else None,data_only4=bool(cfg.get("data_only4")),sha=pre_sha,identity=snapshot,reason=reason,detail=str(detail))
-                    moved_here.add((os.path.normcase(clean_p),fsize,orig_mtime_ns))
-                    pending_here.add((os.path.normcase(clean_p),fsize,orig_mtime_ns))
+                    moved_here.add((_path_key(clean_p),fsize,orig_mtime_ns))
+                    pending_here.add((_path_key(clean_p),fsize,orig_mtime_ns))
                     write_jsonl_record(rec)
                     if log_file: log_file.flush()
                     stats["pending_verify"] += 1
@@ -883,11 +934,11 @@ class WorkerAPI:
                         done_dry_indices.discard(item_idx)
                     write_csv_row(pt_id or alloc_pt_id(),cum_gib,size_mib,before_avg,before_p5,None,reason,"NTFS Move",clean_p)
                     emit(_tr(lang,"[NTFS] Čeká na ověření","[NTFS] Pending verification")+f" · {clean_p} · {detail}\n","warn")
-                    pending[(os.path.normcase(clean_p),fsize,orig_mtime_ns)] = rec
+                    pending[(_path_key(clean_p),fsize,orig_mtime_ns)] = rec
 
                 if audit.get("map_error"):
                     stats["map_errors"]+=1
-                    partial.pop((os.path.normcase(clean_p),fsize,orig_mtime_ns),None)
+                    partial.pop((_path_key(clean_p),fsize,orig_mtime_ns),None)
                     pending_record("mapping_error",audit["map_error"])
                     if session:
                         session.data['alarm']=v4_hold(session.db,session.disk,dict(path=clean_p,expected=pre_sha),"Mapping error / manual verification required")
@@ -913,10 +964,17 @@ class WorkerAPI:
                             if session:
                                 session.phase("PENDING_VERIFY",sha=pre_sha,identity=snapshot,first_mismatch=first_mismatch,
                                               reason="retry_sha",data_only4=bool(cfg.get("data_only4")))
-                            after_avg,_,_,post_bytes,post_sha = scan_file_blocks(
+                            if session:
+                                session.after_blocks=[]
+                                session.start_capture()
+                            try:
+                                after_avg,_,_,post_bytes,post_sha = scan_file_blocks(
                                 win_p,buf,block_size,self._stop_event,self._pause_event,
                                 use_backup_semantics=use_backup_semantics,compute_sha=True,file_size_hint=fsize,
                                 scan_identity=snapshot,progress_cb=_sub_cb(0.75,1.0,"Retry SHA"))
+                            finally:
+                                if session:session.capture=False
+                            if session:session.after_blocks=session.blocks
                             if post_bytes!=fsize or not post_sha:
                                 pending_record("incomplete_retry",f"{post_bytes}/{fsize}")
                                 raise MoveSafetyStop("Incomplete SHA-256 retry · "+clean_p)
@@ -937,7 +995,7 @@ class WorkerAPI:
                         pending_record("modified_during_move")
                         raise MoveSafetyStop("File changed during verification · "+clean_p)
                     except (MoveSafetyStop,StopRequested):
-                        if (os.path.normcase(clean_p),fsize,orig_mtime_ns) not in moved_here:
+                        if (_path_key(clean_p),fsize,orig_mtime_ns) not in moved_here:
                             pending_record("verify_stopped")
                         raise
                     except OSError as err:
@@ -1142,13 +1200,13 @@ class WorkerAPI:
                             else:
                                 win_path, file_size, mtime_ns = item[:3]
                             clean_path = display_path(win_path)
-                            rec_pending=pending.get((os.path.normcase(clean_path),file_size,mtime_ns))
+                            rec_pending=pending.get((_path_key(clean_path),file_size,mtime_ns))
                             if rec_pending and session:
                                 try:
-                                    normalized=os.path.normcase(os.path.normpath(display_path(clean_path)))
+                                    normalized=_path_key(clean_path)
                                     denied=(os.path.normcase(clean_path)!=normalized or
-                                        (use_dry_queue and os.path.normcase(os.path.normpath(display_path(item.get('path',''))))!=normalized) or
-                                        (rec_pending.get('disk')!=session.disk and
+                                        (use_dry_queue and _path_key(item.get('path',''))!=normalized) or
+                                        (str(rec_pending.get('disk') or '').upper()!=session.disk and
                                          (rec_pending.get('disk') or not session.disk or not rec_pending.get('pre_sha') or
                                           rec_pending.get('identity')!=x_fingerprint(os.lstat(win_path)))) or
                                         x_excluded(clean_path,session.opt) or
@@ -1178,7 +1236,7 @@ class WorkerAPI:
                         if use_dry_queue:
                             cand = item
                             win_path = str(cand["win_path"])
-                            clean_path = str(cand.get("path") or display_path(win_path))
+                            clean_path = os.path.normpath(display_path(str(cand.get("path") or win_path)))
                             expected_size = int(cand["size"])
                             expected_mtime_ns = int(cand["mtime_ns"])
                             avg_mb = cand.get("avg")
@@ -1195,7 +1253,7 @@ class WorkerAPI:
                                 update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
 
                             if cfg.get('queue_volume'):
-                                if (os.path.normcase(display_path(win_path))!=os.path.normcase(clean_path) or
+                                if (_path_key(win_path)!=_path_key(clean_path) or
                                         queue_volume(resolve_volume_info(clean_path))!=cfg['queue_volume']):
                                     raise MoveSafetyStop(_tr(lang,'Změna cílového svazku. Zopakuj Scan.','Target volume changed. Repeat Scan.'))
                                 try:
@@ -1214,7 +1272,7 @@ class WorkerAPI:
                                 identity=cand.get('identity',[])
                                 if session.strict:
                                     try:
-                                        if os.path.normcase(display_path(win_path))!=os.path.normcase(clean_path):raise ValueError()
+                                        if _path_key(win_path)!=_path_key(clean_path):raise ValueError()
                                         if os.path.normcase(os.path.commonpath([target_path,clean_path]))!=os.path.normcase(os.path.normpath(target_path)):raise ValueError()
                                         if x_disk_id(resolve_volume_info(clean_path))!=session.disk:raise ValueError()
                                         x_guard(win_path,identity)
@@ -1365,7 +1423,7 @@ class WorkerAPI:
                                     seen_queue_inodes.add(ino_key)
 
                             if not ignore_log:
-                                key = (os.path.normcase(clean_path), file_size, mtime_ns)
+                                key = (_path_key(clean_path), file_size, mtime_ns)
                                 if key in done_set:
                                     stats["log_skipped"] += 1
                                     done_dry_indices.add(item_idx)
@@ -1448,7 +1506,7 @@ class WorkerAPI:
                                     emit(f"[Stat] {clean_path} · {err}\n","err")
                                     continue
                             if apply_mode and not ignore_log:
-                                key = (os.path.normcase(clean_path), file_size, mtime_ns)
+                                key = (_path_key(clean_path), file_size, mtime_ns)
                                 if key in done_set:
                                     stats["log_skipped"] += 1
                                     prog_done_bytes += file_size
@@ -1551,12 +1609,12 @@ class WorkerAPI:
                                             continue
                                     if not cfg.get('full4') or cfg.get('measure4'):
                                         session.result(clean_path,file_size,mtime_ns,avg_mb,p5_mb,threshold,bool(confirmed),confirmed)
-                                    if session.opt['selective'] and not confirmed:
-                                        if avg_mb<threshold or (not avg_only and p5_mb<p5_threshold):
-                                            stats['jitter_files']+=1
-                                            prog_done_bytes+=read_bytes
-                                            prog_files_done+=1
-                                            continue
+
+
+
+
+
+
                                 stats["scanned_files"] += 1
                                 stats["scanned_bytes"] += read_bytes
                                 cum_gib = stats["scanned_bytes"] / (1024 ** 3)
@@ -1606,6 +1664,15 @@ class WorkerAPI:
                                     update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
                                     continue
 
+                                if session and session.opt['selective'] and not confirmed:
+                                    stats['jitter_files']+=1
+                                    stats['jitter_bytes']+=read_bytes
+                                    self._add_graph_point(dict(id=cur_pt_id,path=clean_path,size_mib=size_mib,cum_gib=cum_gib,avg=avg_mb,p5=p5_mb,after_avg=None,status='jitter',engine=''))
+                                    write_csv_row(cur_pt_id,cum_gib,size_mib,avg_mb,p5_mb,None,'jitter','',clean_path)
+                                    prog_done_bytes+=read_bytes
+                                    prog_files_done+=1
+                                    update_progress(in_flight_bytes=0,cur_file_pct=None,cur_phase='')
+                                    continue
                                 if session and session.opt['selective'] and confirmed:
                                     confirm_tag='Selective · confirmed'
                                 elif no_jitter:
@@ -1616,6 +1683,11 @@ class WorkerAPI:
                                             win_path, slowest_off, buf, block_size,
                                             use_backup_semantics=use_backup_semantics,
                                         )
+                                    except SourceModifiedError:
+                                        stats['modified_skipped']+=1
+                                        prog_done_bytes+=read_bytes
+                                        prog_files_done+=1
+                                        continue
                                     except OSError as e:
                                         check_media(e,clean_path)
                                         stats["errors"] += 1
@@ -1660,6 +1732,7 @@ class WorkerAPI:
                                                 if len(cand_offsets) >= 2:
                                                     break
                                             probe_speeds = [retest_mb]
+                                            changed_probe=False
                                             all_fast = bool(cand_offsets)
                                             for p_off in cand_offsets:
                                                 check_pause_and_stop(self._stop_event, self._pause_event)
@@ -1672,12 +1745,20 @@ class WorkerAPI:
                                                     if sp < threshold:
                                                         all_fast = False
                                                         break
+                                                except SourceModifiedError:
+                                                    changed_probe=True
+                                                    break
                                                 except OSError as err:
                                                     check_media(err,clean_path)
                                                     if session and session.strict:
                                                         raise MoveSafetyStop(_tr(lang,'Neúspěšný retest','Retest failed')+' · '+clean_path+' · '+str(err)) from err
                                                     all_fast = False
                                                     break
+                                            if changed_probe:
+                                                stats['modified_skipped']+=1
+                                                prog_done_bytes+=read_bytes
+                                                prog_files_done+=1
+                                                continue
                                             if all_fast:
                                                 is_jitter_hit = True
                                                 retest_mb = min(probe_speeds)
@@ -1721,6 +1802,11 @@ class WorkerAPI:
                                             win_path, slowest_off, buf, block_size,
                                             use_backup_semantics=use_backup_semantics,
                                         )
+                                    except SourceModifiedError:
+                                        stats['modified_skipped']+=1
+                                        prog_done_bytes+=read_bytes
+                                        prog_files_done+=1
+                                        continue
                                     except OSError as e:
                                         check_media(e,clean_path)
                                         stats["errors"] += 1
@@ -1880,7 +1966,7 @@ class WorkerAPI:
                             need_tbw_bytes = file_size
                         if move_spans is not None:
                             need_tbw_bytes=sum(b-a for a,b in move_spans)*vol_ctx.cluster_size
-                        resume=partial.get((os.path.normcase(clean_path),file_size,mtime_ns))
+                        resume=partial.get((_path_key(clean_path),file_size,mtime_ns))
                         if resume and prefer_move and vol_ctx is not None:
                             # Exact budget is enforced against fresh extents under the lock.
                             need_tbw_bytes=0
@@ -2260,7 +2346,7 @@ class WorkerAPI:
                     if stats["integrity_errors"]:
                         emit(f"SHA-256 · {stats['integrity_errors']}\n","err")
                 if stats["moved_unverified"]:
-                    emit(_tr(lang, f"NTFS Move bez SHA:     {stats['moved_unverified']} souborů\n", f"NTFS Move (no SHA):    {stats['moved_unverified']} files\n"), "warn")
+                    emit(_tr(lang, f"NTFS Move bez potvrzené SHA:     {stats['moved_unverified']} souborů\n", f"NTFS Move (SHA unverified):    {stats['moved_unverified']} files\n"), "warn")
                 if stats["partial_moves"]:
                     emit(_tr(lang, f"Částečné NTFS Move:    {stats['partial_moves']} přerušených přesunů\n", f"Partial NTFS Moves:    {stats['partial_moves']} interrupted moves\n"), "warn")
                 if stats["recovered_replace_warnings"]:
@@ -2284,7 +2370,7 @@ class WorkerAPI:
                 if stats["cloud_apply_skipped"]:
                     emit(_tr(lang, f"Cloud-sync (bez zp):   {stats['cloud_apply_skipped']} souborů\n", f"Cloud-sync (no write): {stats['cloud_apply_skipped']} files\n"), "warn")
             elif not full_refresh:
-                can_publish_dry_sum = (not cfg.get("xmode") and not root_blocked_onedrive and not unreadable_dirs and (scan_completed_ok or stopped_by_user))
+                can_publish_dry_sum = (not (strict_move and (not scan_completed_ok or stopped_by_user or safety_reason or stats["errors"])) and not cfg.get("xmode") and not root_blocked_onedrive and not unreadable_dirs and (scan_completed_ok or stopped_by_user))
                 if not can_publish_dry_sum:
                     emit(
                         _tr(
@@ -2308,7 +2394,7 @@ class WorkerAPI:
                         "ok",
                     )
                 elif not stopped_by_user:
-                    emit(_tr(lang, "Fronta pro APPLY:      0 studených souborů (fronta vyčištěna).\n", "Queue for APPLY:       0 cold files (queue cleared).\n"), "info")
+                    emit(_tr(lang, "Fronta pro APPLY:      0 studených souborů.\n", "Queue for APPLY:       0 cold files.\n"), "info")
                 else:
                     emit(_tr(lang, "Fronta pro APPLY:      Uložená fronta zůstala zachována (DRY-RUN zastaven bez nálezů).\n", "Queue for APPLY:       Saved queue preserved (DRY-RUN stopped with no hits).\n"), "info")
             if stats["hardlink_dedup"]:
@@ -2349,6 +2435,7 @@ class WorkerAPI:
             if not safety_reason and not stopped_by_user and not tbw_limit_reached and not root_blocked_onedrive:
                 if file_pass:
                     update_progress(cur_phase=_tr(lang,'Dokončeno','Done'))
+                    with self._lock:self._progress['finished']=bool(scan_completed_ok and not stats['errors'] and not unreadable_dirs)
                 elif prog_mode == "exact":
                     update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase=_tr(lang, "Dokončeno", "Done"), force_pct=100.0)
                 else:
@@ -2504,7 +2591,7 @@ class WorkerAPI:
                 try:
                     current=resolve_volume_info(launch_auto_trim_drive+'\\')
                     with closing(x_db(self)) as db:
-                        if (not queue_volume(current) or (cfg.get('disk20') and x_disk_id(current)!=cfg['disk20']) or
+                        if (not _trim_volume1322(current,cfg.get('trim_volume',{}),launch_auto_trim_drive) or (cfg.get('disk20') and x_disk_id(current)!=cfg['disk20']) or
                             active_hold(db,x_disk_id(current))):
                             raise ValueError('Volume changed or blocked')
                 except (OSError,ValueError,sqlite3.Error) as err:
@@ -2536,7 +2623,7 @@ class WorkerAPI:
                         self._progress["cur_phase"] = "Auto-TRIM"
                         self._pause_event.clear()
                         try:
-                            t_trim = threading.Thread(target=self._worker_trim, args=(launch_auto_trim_drive,), daemon=True)
+                            t_trim = threading.Thread(target=self._worker_trim, args=(launch_auto_trim_drive,cfg["trim_volume"]), daemon=True)
                             self._worker_thread = t_trim
                             t_trim.start()
                             auto_trim_started = True
@@ -2558,7 +2645,7 @@ class WorkerAPI:
                         f"{final_msg} (Auto-TRIM selhal: {auto_trim_err})",
                         f"{final_msg} (Auto-TRIM failed: {auto_trim_err})",
                     )
-                set_prevent_sleep(False)
+
                 self._release_active_disk_mutex()
                 with self._lock:
                     self._running = False

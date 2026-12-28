@@ -1,7 +1,7 @@
 class AnalyticsAPI:
     def review_result(self, choice='', version=-1, wizard_cap=None):
         with self._lock:
-            if self._running or self._starting or self._closing:return {}
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):return {}
             report=dict(self._review)
             if report.get('mode')!='DRY-RUN':return report
             if wizard_cap is not None:
@@ -15,10 +15,11 @@ class AnalyticsAPI:
             if choice:
                 if version!=self._dry_queue_ver or choice not in ('recommended','all'):
                     return dict(error='Scan changed')
+                old=QueueAPI._begin_queue_edit(self)
                 for item in self._last_dry_candidates:
                     item['enabled']=choice=='all' or recommend_file(item)
                 self._dry_queue_ver+=1
-                if not self._save_dry_queue_locked():return dict(error=self._queue_error)
+                if not QueueAPI._commit_queue_edit(self,old):return dict(error=self._queue_error)
             candidates=self._last_dry_candidates
             best=[c for c in candidates if recommend_file(c)]
             def budget(items):
@@ -114,9 +115,14 @@ class AnalyticsAPI:
         return dict(invalid=invalid,runs=runs,run=run,cells=cells,items=items,journal=journal,incidents=incidents,due=due,plan=plan[0] if plan else None,live=self._live20)
 
     def calibration(self,target,block=16):
-        if self._running or self._starting or self._closing or not os.path.isdir(target):
-            return {}
-        return profile12(self,resolve_volume_info(os.path.abspath(target)),int(block)) or {}
+        with self._lock:
+            if self._running or self._starting or self._closing or self._probing:return {}
+            self._probing=True
+        try:
+            if not os.path.isdir(target):return {}
+            return profile12(self,resolve_volume_info(os.path.abspath(target)),int(block)) or {}
+        finally:
+            with self._lock:self._probing=False
 
     def verify_refresh(self,rid):
         with self._lock:
@@ -131,8 +137,12 @@ class AnalyticsAPI:
                 if not queue_volume(resolve_volume_info(target))==run['disk'] or not run['disk']:
                     return dict(error='Volume changed / Svazek se změnil')
                 tasks=[]
+                invalid=0
                 for f in db.execute("select * from files where run=? and status='refreshed'",(rid,)):
-                    extra=json.loads(f['extra'])
+                    extra=_history_dict132(f['extra'])
+                    if extra is None:
+                        invalid+=1
+                        continue
                     if not (extra.get('verified12') and extra.get('id_after12') and extra.get('digest12')):continue
                     meta=dict(identity=extra['id_after12'],size=f['size'],mtime=f['mtime'],
                               safe=run['data']['policy'].get('safe',False),sha=extra['digest12'],
@@ -142,16 +152,24 @@ class AnalyticsAPI:
                     key=db.execute("insert into due(disk,path,due,boot,data,done) values(?,?,?,'',?,-3)",
                                    (run['disk'],f['path'],int(time.time()),payload)).lastrowid
                     tasks.append(dict(id=key,path=f['path'],disk=run['disk'],data=payload))
-                if not tasks:return dict(error='No SHA-verified files / Bez ověřených souborů')
+                if not tasks:return dict(invalid=invalid,error='No SHA-verified files / Bez ověřených souborů')
                 db.commit()
                 cfg=dict(target=target,method='replace',apply=False,auto_trim=False,full_refresh=False,
                          block_mb=block,planned_volume=run['disk'],thermal_guard=True)
-                result=self._start_job_inner(cfg,'VERIFY',tasks)
-                if not result.get('ok'):
-                    db.executemany("delete from due where id=? and done=-3",[(r['id'],) for r in tasks])
-                    db.commit()
-                return result
-        except (ValueError,OSError,KeyError,sqlite3.Error) as exc:
+                started=False
+                try:
+                    result=self._start_job_inner(cfg,'VERIFY',tasks)
+                    started=bool(result.get('ok'))
+                    return dict(result,invalid=invalid)
+                finally:
+                    if not started:
+                        db.executemany("delete from due where id=? and done=-3",[(r['id'],) for r in tasks])
+                        db.commit()
+
+
+
+
+        except (ValueError,RuntimeError,TypeError,AttributeError,OSError,KeyError,sqlite3.Error) as exc:
             return dict(error=str(exc))
         finally:
             with self._lock:self._starting=False
@@ -170,7 +188,7 @@ class AnalyticsAPI:
                     lookup[metric]={}
                 verified_maps=recheck_maps12(db,rid) if rechecked else {}
                 for row in db.execute("select extra,path from files where run=? and status='refreshed'",(rid,)):
-                    e=json.loads(row[0])
+                    e=_db_object1322(row[0])
                     if rechecked:e['post12']=verified_maps.get(row[1],[])
                     if not e.get('post12'):continue
                     post={k:n for k,n,*_ in e['post12']}
@@ -188,7 +206,7 @@ class AnalyticsAPI:
                        on a.disk=b.disk and a.path=b.path and a.size=b.size and a.mtime=b.mtime
                        where a.run=? and b.run=? and a.status='scan' and b.status='scan' and a.avg>0 and b.avg>0"""
                 for path,now,then,ne,oe in db.execute(sql,(rid,other)):
-                    aa,bb=json.loads(ne),json.loads(oe)
+                    aa,bb=_db_object1322(ne),_db_object1322(oe)
                     if aa.get('busy') or bb.get('busy') or not aa.get('id_before12') or aa['id_before12']!=bb.get('id_before12'):continue
                     changed.append([path,then,now,round(100*(now/then-1),1)])
                 result.update(matched=len(changed),changes=sorted(changed,key=lambda r:r[3])[:100])
@@ -202,13 +220,15 @@ class AnalyticsAPI:
 
     @db_guard131
     def decline12(self,fid):
-        return trend12([r for r in self.lab_trend(fid) if r['status'] in ('scan','verified')])
+        rows=self.lab_trend(fid)
+        if isinstance(rows,dict):return rows
+        return trend12([r for r in rows if r['status'] in ('scan','verified')])
 
     @db_guard131
     def lab_export(self,rid):
         try:
             with closing(x_db(self)) as db:content=x_report_html(db,str(rid),self._lang)
+            path=os.path.join(self._data_dir,'sgr-report-'+uuid.uuid4().hex[:12]+'.html')
+            with open(path,'x',encoding='utf-8') as f:f.write(content)
+            return path
         except (ValueError,sqlite3.Error,OSError) as exc:return dict(error=str(exc))
-        path=os.path.join(self._data_dir,'sgr-report-'+uuid.uuid4().hex[:12]+'.html')
-        with open(path,'x',encoding='utf-8') as f:f.write(content)
-        return path

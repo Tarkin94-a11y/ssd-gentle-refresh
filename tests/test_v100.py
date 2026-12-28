@@ -4,9 +4,9 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v13.2.1_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v13.2.3_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != '4eb66ff0678d2f4cb327504de3e908b04e215580a1d13eab3d5816e1a058910f':
+if hashlib.sha256(raw).hexdigest() != '0c01456377c5fe7126a387c441d307f978760711cf9db9f3f85d0ec4ff0b6eeb':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 m = ModuleType('review')
 m.__file__ = str(source)
@@ -61,6 +61,9 @@ class Audit(unittest.TestCase):
                  max_write_gb=1,block_mb=4,include_system=True,full_refresh=True,verify_move_sha=False,
                  no_jitter=True,skip_onedrive=False,ignore_log=True,thermal_guard=False,auto_trim=False)
         cfg.update(kw)
+        if cfg.get('auto_trim'):
+            m.resolve_volume_info.return_value.update(drive_type=3,is_ready=True)
+            cfg['trim_volume']=dict(m.resolve_volume_info.return_value)
         self.fakeos.replace=os.replace
         self.fakeos.remove=os.remove
         with patch.multiple(m,refresh_single_file_replace=self.replace,os=self.fakeos):
@@ -160,7 +163,7 @@ class Audit(unittest.TestCase):
         self.api._admin_mode=True
         self.worker(target=r'C:\test',real_root='D:\\',final_target=r'D:\test',auto_trim=True)
         self.replace.assert_called_once()
-        self.assertEqual(m.threading.Thread.call_args.kwargs['args'],('D:',))
+        self.assertEqual(m.threading.Thread.call_args.kwargs['args'],('D:',m.resolve_volume_info.return_value))
     def test_jitter(self):
         self.scan.return_value=(1300,400,0,N,None)
         with patch.object(m,'confirm_slow_zone',return_value=610) as check:
@@ -370,7 +373,7 @@ class Audit(unittest.TestCase):
         self.api._admin_mode=True
         m.threading.Thread.return_value.start.side_effect=RuntimeError('simulated thread failure')
         self.api._active_disk_mutex=object()
-        try: self.worker(auto_trim=True)
+        try: self.worker(auto_trim=True,real_root='D:'+os.sep)
         except RuntimeError: pass
         m.threading.Thread.return_value.start.assert_called_once()
         self.assertEqual((self.api._running,self.api._active_disk_mutex is not None),(False,False))

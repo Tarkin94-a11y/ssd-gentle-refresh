@@ -336,6 +336,7 @@ class JobAPI:
                 "thermal_guard": bool(raw_cfg.get("thermal_guard", True)),
                 "thermal_max_c": thermal_max_c,
                 "fs_type": fs_type,
+                "trim_volume": dict(vol_info),
                 "vol_guid": vol_info.get("vol_guid", ""),
                 "real_root": vol_info.get("real_root", ""),
                 "final_target": vol_info.get("final_path", abs_target),

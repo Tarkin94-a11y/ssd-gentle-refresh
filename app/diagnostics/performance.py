@@ -65,7 +65,7 @@ def probe_files131(api,cfg,baseline):
         return dict(ok=False,reason='scope')
     volume=resolve_volume_info(target)
     root=volume.get('real_root')
-    if not root or not volume.get('vol_guid') or volume.get('drive_type') not in (2,3) or len(volume.get('phys_nums',[]))!=1:
+    if api._closing or volume.get("is_subst") or not volume.get("is_ready") or not root or not volume.get('vol_guid') or volume.get('drive_type') not in (2,3) or len(volume.get('phys_nums',[]))!=1:
         return dict(ok=False,reason='scope')
     opt=dict(api._opt20)
     opt['safe']=cfg.get('method')=='safe'
@@ -83,10 +83,11 @@ def probe_files131(api,cfg,baseline):
         device=device12(root)
         temp=device.get('temp_c')
         if x_health(device):return dict(ok=False,reason='smart',temp=temp)
-        if (temp or 0)>=60:return dict(ok=False,reason='hot',temp=temp)
+        if type(temp) not in (int,float) or not math.isfinite(temp) or temp<=0:return dict(ok=False,reason='smart')
+        if temp>=60:return dict(ok=False,reason='hot',temp=temp)
         api._wizard_probe=dict(stage='files',temp=temp)
         load=XLoad(num)
-        past=profile12(api,volume,block)
+        past=profile12(api,volume,block,device)
         start=time.monotonic()
         class Deadline:
             def is_set(self):return time.monotonic()-start>2 or api._closing
@@ -118,13 +119,18 @@ def probe_files131(api,cfg,baseline):
                 except OSError as e:
                     if getattr(e,'winerror',None) not in (2,3,5,32,33):raise
                 except SourceModifiedError:continue
+        if api._closing:return dict(ok=False,reason='busy')
         after=load.sample()
         end=device12(root)
         if x_health(end):return dict(ok=False,reason='smart',temp=end.get('temp_c'))
-        if link_key(device)!=link_key(end) or queue_volume(resolve_volume_info(target))!=queue_volume(volume):
+        final=resolve_volume_info(target)
+        if (api._closing or final.get('is_subst') or not final.get('is_ready') or final.get('phys_nums')!=volume['phys_nums']
+                or link_key(device)!=link_key(end) or queue_volume(final)!=queue_volume(volume)):
             return dict(ok=False,reason='changed')
-        peak=max(temp or 0,end.get('temp_c') or 0) or None
-        if (peak or 0)>=60:return dict(ok=False,reason='hot',temp=peak)
+        last=end.get('temp_c')
+        if type(last) not in (int,float) or not math.isfinite(last) or last<=0:return dict(ok=False,reason='smart')
+        peak=max(temp,last)
+        if peak>=60:return dict(ok=False,reason='hot',temp=peak)
         if x_busy(after):return dict(ok=False,reason='busy')
         if len(samples)<7:return dict(ok=False,reason='few',count=len(samples))
         p=preflight_profile(samples,block,device,peak,False,baseline,past)
@@ -133,5 +139,8 @@ def probe_files131(api,cfg,baseline):
         p.pop('key')
         return dict(p,ok=True,guid=volume['vol_guid'].upper())
     finally:
-        if load:load.close()
-        release_physical_disk_mutex(token)
+        try:
+            if load:load.close()
+        finally:
+            api._wizard_probe={}
+            release_physical_disk_mutex(token)

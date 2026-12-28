@@ -67,7 +67,7 @@ def wide_worker(api,root,volume,threshold,block,thermal):
             with api._lock:
                 api._current_file=display_path(current)
                 api._stats=dict(stats)
-                api._progress.update(skipped=sum(n for n,_ in counts.values()),done_bytes=stats['scanned_bytes'],used_bytes=used,files_done=stats['scanned_files'])
+                api._progress.update(skipped_bytes=sum(b for _,b in counts.values()),skipped=sum(n for n,_ in counts.values()),done_bytes=stats['scanned_bytes'],used_bytes=used,files_done=stats['scanned_files'])
     try:
         set_prevent_sleep(True)
         token,ok=acquire_physical_disk_mutex(volume['phys_nums'][0])
@@ -164,7 +164,7 @@ def wide_worker(api,root,volume,threshold,block,thermal):
             tr('Podrobnosti v Export CSV. Fronta obnovy se nezměnila.','See Export CSV for details. Refresh queue unchanged.')+'\n','info')
         with api._lock:
             api._progress.update(mode='all_files',done_bytes=stats['scanned_bytes'],used_bytes=used,files_done=stats['scanned_files'],
-                                 skipped=sum(n for n,_ in counts.values()),unknown=inaccessible,finished=finished,pct=None)
+                                 skipped_bytes=sum(b for _,b in counts.values()),skipped=sum(n for n,_ in counts.values()),unknown=inaccessible,finished=finished,pct=None)
             api._stats=stats
             api._status=status+' · '+summary+(' · '+stats['thermal_unknown'] if stats.get('thermal_unknown') else '')
             api._current_file=''

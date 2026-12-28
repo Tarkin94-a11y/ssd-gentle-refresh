@@ -6,9 +6,11 @@ UPDATE_TAG = 'v' + VERSION.split()[0]
 
 def _discard_stage132(exe,stage):
     try:
-        if stage.resolve()!=stage or stage.parent!=exe.parent or not stage.name.startswith('sgr20.update-'):return
-        for name in ('Next.exe','Previous.exe'):
+        if stage.resolve()!=stage or stage.parent!=exe.parent or not re.fullmatch(r'sgr20\.update-[a-f0-9]{32}',stage.name):return
+        for name in ('Next.exe','Previous.exe','Restore.exe','ready'):
             (stage/name).unlink(missing_ok=True)
+        for tmp in stage.glob('ready-*'):
+            if re.fullmatch('ready-[0-9a-f]{32}',tmp.name):tmp.unlink(missing_ok=True)
         stage.rmdir()
     except OSError:pass
 
@@ -47,7 +49,7 @@ def _cached_release(info):
     file = folder / info['name']
     if not os.path.lexists(file):
         verified_download(info['tag'], str(folder), info['sha256'])
-    verify_saved_update(file, info)
+    verify_saved_update(file,info,verify_signer=bool(SIGNERS12))
     return file
 
 
@@ -227,17 +229,18 @@ def _prune_updates(exe):
             if not re.fullmatch(r'sgr20\.update-[a-f0-9]{32}',stage.name) or stage.resolve()!=stage:
                 continue
             marker=stage/'success.json'
-            if not marker.is_file() or marker.stat().st_size>512:
+            if marker.is_symlink() or marker.resolve()!=marker or not marker.is_file() or marker.stat().st_size>512:
                 continue
             data=json.loads(marker.read_text('utf8'))
             if not isinstance(data,dict):continue
-            if data.get('keep') is not False or _binary_info(stage/'Previous.exe')!=data['previous']:
+            if (stage/'Previous.exe').resolve()!=stage/'Previous.exe' or data.get('keep') is not False or _binary_info(stage/'Previous.exe')!=data['previous']:
                 continue
-            (stage/'Previous.exe').unlink()
-            for tmp in stage.glob('ready-*'):
-                if re.fullmatch('ready-[0-9a-f]{32}',tmp.name) and not tmp.is_symlink():tmp.unlink(missing_ok=True)
-            (stage/'ready').unlink(missing_ok=True)
             marker.unlink()
-            stage.rmdir()
+            _discard_stage132(exe,stage)
+
+
+
+
+
         except (OSError,ValueError,TypeError,KeyError):
             continue

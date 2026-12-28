@@ -2,6 +2,25 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v13.2.3 · APPLY queue and history
+
+- Queue comparisons normalize Windows path prefixes, separators and case. Legacy records without volume IDs on other letters are logged separately unless the same volume is identified.
+- An ordinary pending check on an unchecked file is deferred. SHA-256 mismatches and NTFS mapping errors still block queued writes on the affected volume.
+- Failed edits restore queue state. Negative sizes and timestamps are rejected. Summaries skip damaged records and count them. Invalid journal data still stops writes.
+- Profile errors are reported. The limit is 100 profiles. Confirming history removal archives the JSONL file in its original folder.
+- Includes recovery path, volume GUID, ATA, SUBST, pause timing, calibration and UI fixes.
+
+This EXE is unsigned. Without a trusted certificate fingerprint, in-app update installation is blocked, including installation on exit. Downloads still use SHA-256 checks.
+
+## v13.2.2 · Verification and worker safeguards
+
+- The effectiveness panel handles SHA-256 mismatches. Repeated verification of an identical incident no longer appends duplicate rows.
+- ATA wear uncertainty survives retry deferral without a serial number. Unresolved legacy verification records outside the queue block queued writes.
+- TRIM rechecks volume identity. Recovery checks free space, directory handles and long filenames. A requested Windows RE check must pass before writes.
+- Includes fixes for worker cleanup, SQLite errors, update staging, diagnostic sampling, light theme contrast, progress, preferences and the component inventory.
+
+This local build is unsigned. Authenticode publisher verification remains disabled.
+
 ## v13.2.1 · V4 scan and journal recovery safeguards
 
 [Illustrated guide](docs/GUIDE_13_2_1_EN.md) · [Czech guide](docs/GUIDE_13_2_1_CS.md) · [Czech release notes](docs/RELEASES_CS.md) · [Tests](docs/TESTS_13_2_1.md)

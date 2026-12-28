@@ -4,7 +4,7 @@ SIGNERS12 = frozenset()
 
 def check_publisher12(path):
     if not SIGNERS12:
-        return
+        raise ValueError('Instalace zablokována, chybí otisk vydavatele. / Installation blocked: no trusted publisher configured.')
     code = ("$s=Get-AuthenticodeSignature -LiteralPath $env:SGR_SIGNED_PATH;"
             "if($s.Status -ne 'Valid' -or !$s.SignerCertificate){throw 'Signature'};"
             "$h=[Security.Cryptography.SHA256]::Create();"
@@ -62,7 +62,7 @@ def verified_download(tag,folder,expected=None):
             verify_saved_update(candidate,info)
         identity=os.lstat(candidate)
         os.rename(candidate,dest)  # Windows refuses to overwrite an existing destination.
-        try:verify_saved_update(dest,info)
+        try:verify_saved_update(dest,info,verify_signer=bool(SIGNERS12))
         except Exception:
             try:
                 current=os.lstat(dest)

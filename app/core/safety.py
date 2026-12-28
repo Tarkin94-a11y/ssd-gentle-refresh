@@ -325,8 +325,21 @@ def x_check(stop,pause):
         run.power_at=time.monotonic()+2
         if x_power():
             run.log('Baterie • čekám na napájení','Battery • waiting for AC','warn')
-            while x_power():
-                if stop.wait(.5):raise StopRequested()
+            api=getattr(run,'api',None)
+            start=time.perf_counter()
+            if api:
+                with api._lock:
+                    paused=api._paused_accum_s+max(0,start-(api._pause_started_at or start))
+            try:
+                while x_power() or pause.is_set():
+                    if stop.wait(.25):raise StopRequested()
+            finally:
+                run.power_at=0
+                if api:
+                    with api._lock:
+                        end=time.perf_counter()
+                        manual=api._paused_accum_s+max(0,end-(api._pause_started_at or end))-paused
+                        api._paused_accum_s+=max(0,end-start-manual)
 
 def x_throttle(n):
     r=getattr(_X,'run',None)
@@ -350,9 +363,9 @@ def db_guard131(fn):
         try:return fn(self,*args,**kwargs)
         except (sqlite3.Error,OSError,ValueError,TypeError,AttributeError,KeyError,OverflowError) as exc:
             message='SSD Lab · '+str(exc)
-            if fn.__name__ in ('lab_pending','lab_trend'):
-                self._emit_log(message+'\n','warn')
-                return 0 if fn.__name__=='lab_pending' else []
+            if fn.__name__ in ('lab_pending','lab_trend'):self._emit_log(message+'\n','warn')
+
+
             return dict(ok=False,error=message)
     return guarded
 
@@ -373,6 +386,21 @@ def _history_dict132(raw):
     except (ValueError,TypeError,RecursionError):
         return None
 
+_required1322={
+    'calibration12':'disk block data','v4hold':'disk stamp reason sample',
+    'runs':'id ts disk target mode data','files':'id run ts disk path size mtime avg p5 score lim after status extra',
+    'journal':'id run path ts stage data closed','due':'id disk path due boot data done',
+    'surveys':'device stamp updated body','plan':'id epoch config','integrity131':'disk stamp reason sample'}
+def _schema_columns1322(db):
+    return all(set(cols.split())<={r[1] for r in db.execute(f'pragma table_info({table})')}
+               for table,cols in _required1322.items())
+
+def _db_object1322(raw):
+    obj=_history_dict132(raw)
+    if obj is None:raise ValueError('Invalid database JSON object')
+    return obj
+
+
 def x_db(api):
     db=sqlite3.connect(os.path.join(api._data_dir,'sgr20.sqlite'),timeout=8)
     db.row_factory=sqlite3.Row
@@ -380,7 +408,7 @@ def x_db(api):
         with _schema131_lock:
             tables={r[0] for r in db.execute("select name from sqlite_master where type='table'")}
             indexes={r[0] for r in db.execute("select name from sqlite_master where type='index'")}
-            ready=('incident_legacy131' not in tables and
+            ready=(not tables.intersection({'incident_legacy131','incident_pk132'}) and _schema_columns1322(db) and
                    {'by_path','by_run','j_open','by_due_file','by_incident'}<=indexes and
                    db.execute('pragma journal_mode').fetchone()[0]=='wal')
             if ready and {'v4hold','integrity131','runs','files','due','plan','journal','surveys','calibration12'}<=tables and not any(r['pk'] for r in db.execute('pragma table_info(integrity131)')):return db
@@ -390,7 +418,11 @@ def x_db(api):
         raise
 
 def _init_db131(db):
-    db.execute('pragma journal_mode=WAL')
+    existing={r[0] for r in db.execute("select name from sqlite_master where type='table'")}
+    for table,cols in _required1322.items():
+        if table in existing and not set(cols.split())<={r[1] for r in db.execute(f'pragma table_info({table})')}:
+            raise sqlite3.DatabaseError('Incomplete SSD Lab schema: '+table)
+    if db.execute('pragma journal_mode=WAL').fetchone()[0]!='wal':raise sqlite3.OperationalError('SQLite WAL unavailable')
     db.executescript("""
     BEGIN IMMEDIATE;
     CREATE TABLE IF NOT EXISTS calibration12(disk TEXT,block INTEGER,data TEXT,PRIMARY KEY(disk,block));
@@ -409,14 +441,18 @@ def _init_db131(db):
     """)
     # Recheck the schema inside BEGIN IMMEDIATE. Preserve all independent incidents.
     if any(r['pk'] for r in db.execute('pragma table_info(integrity131)')):
-        db.execute('alter table integrity131 rename to incident_pk132')
+        db.execute('alter table integrity131 rename to incident_migrate1322')
         db.execute('create table integrity131(disk TEXT,stamp TEXT,reason TEXT,sample TEXT)')
-        db.execute('insert into integrity131 select disk,stamp,reason,sample from incident_pk132')
-        db.execute('drop table incident_pk132')
+        db.execute('insert into integrity131 select disk,stamp,reason,sample from incident_migrate1322')
+        db.execute('drop table incident_migrate1322')
     def import_incidents(table,where):
         db.execute(f"""INSERT INTO integrity131 SELECT s.disk,s.stamp,s.reason,s.sample FROM {table} s
             WHERE {where} AND NOT EXISTS (SELECT 1 FROM integrity131 t WHERE
             t.disk IS s.disk AND t.stamp IS s.stamp AND t.reason IS s.reason AND t.sample IS s.sample)""")
+    if not _schema_columns1322(db):raise sqlite3.DatabaseError('Incomplete SSD Lab schema')
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='incident_pk132'").fetchone():
+        import_incidents("incident_pk132","1")
+        db.execute('drop table incident_pk132')
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='incident_legacy131'").fetchone():
         import_incidents("incident_legacy131","1")
         db.execute('drop table incident_legacy131')
@@ -427,5 +463,5 @@ def _init_db131(db):
     return db
 
 def x_boot():
-    kernel32.GetTickCount64.restype=ctypes.c_ulonglong
+
     return str(int(time.time()-kernel32.GetTickCount64()/1000))

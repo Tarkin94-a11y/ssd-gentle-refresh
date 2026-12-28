@@ -9,6 +9,7 @@ class Device(unittest.TestCase):
         self.enterContext(patch.object(m,'get_app_dir',return_value=str(self.home)))
         self.enterContext(patch.object(m,'is_admin',return_value=False))
         self.api=m.RefreshBackendAPI()
+        self.enterContext(patch.object(m,'system32_113',return_value=m.system32_113()))
         self.k=self.enterContext(patch.object(m,'kernel32'))
         self.u=self.enterContext(patch.object(m,'user32'))
         self.k.DeviceIoControl.return_value=0

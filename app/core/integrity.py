@@ -102,6 +102,10 @@ def _verified_refresh_handle(path: str, expected_size: int, digest: str, block_s
             sha = hashlib.sha256()
             remaining = expected_size
             while remaining:
+                run=getattr(_X,'run',None)
+                if run and hasattr(run,'api'):
+                    check_pause_and_stop(run.api._stop_event,run.api._pause_event)
+                    if getattr(run,'verify_guard',None):run.verify_guard(display_path(path))
                 requested = min(remaining, len(buf))
                 if not kernel32.ReadFile(h, buf, requested, ctypes.byref(count), None):
                     raise ctypes.WinError(ctypes.get_last_error())

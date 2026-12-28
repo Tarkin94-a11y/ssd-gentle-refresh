@@ -1,7 +1,7 @@
 # Windows integrity checks intentionally have no repair or restore action.
 def system32_113():
     name=ctypes.create_unicode_buffer(32768)
-    if not 0<ctypes.windll.kernel32.GetSystemDirectoryW(name,len(name))<len(name):
+    if not 0<kernel32.GetSystemDirectoryW(name,len(name))<len(name):
         raise OSError('System32')
     if ctypes.sizeof(ctypes.c_void_p)==4:
         native=os.path.join(os.path.dirname(name.value),'Sysnative')
@@ -104,8 +104,8 @@ def run113(exe,args,timeout,env_extra=None):
     if event is not None and event.is_set():raise StopRequested()
     deadline=time.monotonic()+timeout
     # Avoid pipe-reader threads hanging on inherited descriptors.
-    with tempfile.TemporaryFile() as output:
-        params.update(stdout=output,stderr=subprocess.DEVNULL)
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        params.update(stdout=output,stderr=errors)
         p=_managed_child(command,**params)
         try:
             while True:
@@ -119,12 +119,16 @@ def run113(exe,args,timeout,env_extra=None):
                 except subprocess.TimeoutExpired:continue
         finally:_finish_group(p)
         output.seek(0)
-        return code,output.read()
+        raw=output.read()
+        if code:
+            errors.seek(0)
+            raw+=errors.read(4096)
+        return code,raw
 
 def ps113(code,timeout=60,env_extra=None):
     script="$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$WarningPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"+code
     rc,raw=run113(r'WindowsPowerShell\v1.0\powershell.exe',['-NoProfile','-NonInteractive','-NoLogo','-Command',script],timeout,**({'env_extra':env_extra} if env_extra else {}))
-    if rc:raise OSError('PowerShell')
+    if rc:raise OSError('PowerShell '+str(rc)+' · '+raw.decode('utf8','replace').strip()[:256])
     return json.loads(raw.decode('utf-8-sig').strip())
 
 def text113(raw):
@@ -227,7 +231,9 @@ def _windows_plan113(session,plan,post,step,lang):
     if plan.get('winre'):
         step('WinRE')
         row['WinRE']=safe113(re113)
-        if row['WinRE']!='OK':session.log('WinRE není ověřeno.','WinRE is not confirmed.','warn')
+        if row['WinRE']!='OK':
+            session.log('WinRE není ověřeno.','WinRE is not confirmed.','warn')
+            if not post:raise MoveSafetyStop(tr('WinRE není ověřeno. Zkontroluj prostředí pro obnovení.','Windows RE not confirmed. Check the recovery environment.'))
     if plan.get('point'):
         key=tr('Bod obnovení','Restore point')
         if post and not data.get('point'):return all(v=='OK' for v in row.values())
@@ -254,7 +260,7 @@ def x_bitlocker(letter):
     letter=letter.upper()
     try:
         p=subprocess.run([os.path.join(system32_113(),'manage-bde.exe'),'-status',letter],
-            stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=8,creationflags=CREATE_NO_WINDOW)
+            stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=8,creationflags=CREATE_NO_WINDOW)
         return '' if p.returncode else p.stdout.decode('oem','replace').strip()[:2500]
     except Exception:return ''
 

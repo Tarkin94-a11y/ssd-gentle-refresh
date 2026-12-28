@@ -187,7 +187,7 @@ def _atomic_write_json(path: str, payload: Any) -> None:
     tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
     try:
         with open(tmp_path, "x", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
+            json.dump(payload, f, ensure_ascii=False, indent=2, allow_nan=False)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp_path, path)
@@ -217,6 +217,8 @@ def get_local_drives_info() -> List[Dict[str, Any]]:
             letter = f"{chr(65 + i)}:\\"
             dtype = kernel32.GetDriveTypeW(letter)
             if dtype in (DRIVE_FIXED, DRIVE_REMOVABLE):
+                dos=ctypes.create_unicode_buffer(32768)
+                if kernel32.QueryDosDeviceW(letter[:2],dos,len(dos)) and re.match(r"^\\\?\?\\[A-Za-z]:\\",dos.value):continue
                 locked_removable=False
                 # Skip empty removable card readers / floppies
                 if dtype == DRIVE_REMOVABLE:

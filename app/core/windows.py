@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v13.2.1 WebView
+# SSD Gentle Refresh v13.2.3 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "13.2.1 WebView"
+VERSION = "13.2.3 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -515,6 +515,16 @@ if kernel32 is not None and advapi32 is not None:
     ]
     kernel32.GetVolumeInformationW.restype = wt.BOOL
 
+    kernel32.CopyFileW.argtypes=[wt.LPCWSTR,wt.LPCWSTR,wt.BOOL]
+    kernel32.CopyFileW.restype=wt.BOOL
+    kernel32.GetWindowsDirectoryW.argtypes=kernel32.GetSystemDirectoryW.argtypes=[wt.LPWSTR,wt.UINT]
+    kernel32.GetWindowsDirectoryW.restype=kernel32.GetSystemDirectoryW.restype=wt.UINT
+    kernel32.GetSystemPowerStatus.argtypes=[wt.LPVOID]
+    kernel32.GetSystemPowerStatus.restype=wt.BOOL
+    kernel32.SetThreadPriority.argtypes=[wt.HANDLE,ctypes.c_int]
+    kernel32.SetThreadPriority.restype=wt.BOOL
+    kernel32.GetTickCount64.argtypes=[]
+    kernel32.GetTickCount64.restype=ctypes.c_ulonglong
     kernel32.GetVolumePathNameW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
     kernel32.GetVolumePathNameW.restype = wt.BOOL
 
@@ -823,10 +833,10 @@ def resolve_volume_info(path: str) -> Dict[str, Any]:
     # Detect subst drive via QueryDosDeviceW
     m_drv = re.match(r"^([A-Za-z]:)", clean)
     if m_drv:
-        qbuf = ctypes.create_unicode_buffer(1024)
-        if kernel32.QueryDosDeviceW(m_drv.group(1), qbuf, 1024) > 0:
+        qbuf = ctypes.create_unicode_buffer(32768)
+        if kernel32.QueryDosDeviceW(m_drv.group(1), qbuf, 32768) > 0:
             dos_tgt = qbuf.value
-            if dos_tgt.startswith("\\??\\"):
+            if dos_tgt.startswith("\\??\\") and not re.fullmatch(r"\\\?\?\\Volume\{[0-9a-fA-F-]{36}\}\\?",dos_tgt,re.I):
                 mapped = dos_tgt[4:]
                 if not re.match(r'^[A-Za-z]:\\', mapped):
                     out['is_ready']=False
@@ -843,18 +853,18 @@ def resolve_volume_info(path: str) -> Dict[str, Any]:
         )
         if is_valid_handle(hf):
             try:
-                fbuf = ctypes.create_unicode_buffer(1024)
-                fl = kernel32.GetFinalPathNameByHandleW(hf, fbuf, 1024, 0)
-                if 0 < fl < 1024:
+                fbuf = ctypes.create_unicode_buffer(32768)
+                fl = kernel32.GetFinalPathNameByHandleW(hf, fbuf, 32768, 0)
+                if 0 < fl < 32768:
                     out["final_path"] = display_path(fbuf.value)
             finally:
                 kernel32.CloseHandle(hf)
     except Exception:
         pass
     # GetVolumePathNameW on final_path
-    vbuf = ctypes.create_unicode_buffer(512)
+    vbuf = ctypes.create_unicode_buffer(32768)
     probe_p = out["final_path"] or clean
-    if kernel32.GetVolumePathNameW(probe_p, vbuf, 512):
+    if kernel32.GetVolumePathNameW(probe_p, vbuf, len(vbuf)):
         out["real_root"] = vbuf.value
     elif re.fullmatch(r'[A-Za-z]:\\',probe_p) and m_drv and not out["is_subst"]:
         out["real_root"] = probe_p[:2].upper() + "\\"

@@ -58,7 +58,7 @@ class Final(unittest.TestCase):
         p.write_text('{"size":1}\nnot-json\n{"size":2}\n','utf8')
         h=self.api.get_history(1)
         self.assertEqual((h['total'],h['rows']),(2,[dict(size=2)]))
-        self.assertTrue(self.api.delete_history()['ok'])
+        self.assertTrue(self.api.delete_history(True)['ok'])
         self.assertFalse(self.api.get_history()['exists'])
     def test_language(self):
         for lang in ('cs','en'):

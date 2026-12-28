@@ -23,6 +23,23 @@ class V3(unittest.TestCase):
         self.replace.assert_not_called()
     def logs(self):
         return [json.loads(x) for x in Path(self.api._log_path).read_text('utf-8-sig').splitlines() if x.strip()]
+    def test_old_pending_outside_queue(self):
+        for status in ('sha_mismatch','pending_verify'):
+            rec=dict(path=r'C:\test\other',size=N,mtime_ns=1,status=status,pre_sha='hash',identity=[1])
+            Path(self.api._log_path).write_text(json.dumps(rec)+'\n',encoding='utf8')
+            self.job(use_dry_queue=True,full_refresh=False,dry_all_candidates=[dict(path=path,win_path=path,size=N,mtime_ns=1)],dry_run_order=[0])
+            self.assertIn('APPLY blocked',self.api._status)
+            self.move.assert_not_called()
+    def test_unselected_pending(self):
+        other=dict(path=r'C:\test\other',win_path=r'C:\test\other',size=N,mtime_ns=1,enabled=False)
+        selected=dict(path=r'\\?\C:\test\a',win_path=path,size=N,mtime_ns=1,enabled=True)
+        for status in ('pending_verify','sha_mismatch'):
+            rec=dict(other,status=status,pre_sha='hash',identity=[1])
+            Path(self.api._log_path).write_text(json.dumps(rec)+'\n',encoding='utf8')
+            self.job(use_dry_queue=True,full_refresh=False,dry_all_candidates=[selected,other],dry_run_order=[0])
+            self.assertEqual('APPLY blocked' in self.api._status,status=='sha_mismatch')
+            if status=='sha_mismatch':self.assertIn(other['path'],self.api._status)
+
     def test_normal(self):
         self.job()
         self.assertEqual(self.move.call_count,1)

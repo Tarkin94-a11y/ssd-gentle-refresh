@@ -55,19 +55,30 @@ def detail_map(run):
                 p99=ordered[math.ceil(.99*len(times))-1] if len(times)>=100 else None,maximum=ordered[-1])
 
 
-def matched_methods(db,disk):
+def _method_row1323(row,invalid):
+    meta=_history_dict132(row['extra'])
+    d=_history_dict132(row['data'])
+    if (meta is None or not d or not isinstance(d.get('policy'),dict)
+            or not isinstance(d.get('method'),str) or type(d.get('block')) is not int
+            or type(meta.get('cost',row['size'])) not in (int,float)):
+        if invalid is not None:invalid.add(('files',row['id']))
+        return None
+    return (meta,d) if meta.get('verified12') else None
+
+
+def matched_methods(db,disk,invalid=None):
     # Compare equal-size cohorts of distinct files with similar starting speeds.
     groups={}
     seen=set()
-    sql="""select f.path,f.avg,f.after,f.size,f.extra,r.data from files f join runs r on f.run=r.id
+    sql="""select f.id,f.path,f.avg,f.after,f.size,f.extra,r.data from files f join runs r on f.run=r.id
            where f.disk=? and f.status='refreshed' and f.avg>0 and f.after>0 order by f.id desc"""
     for row in db.execute(sql,(disk,)):
         path=os.path.normcase(row['path'])
         if path in seen:continue
-        meta=json.loads(row['extra'])
-        if not meta.get('verified12'):continue
+        pair=_method_row1323(row,invalid)
+        if not pair:continue
+        meta,d=pair
         seen.add(path)
-        d=json.loads(row['data'])
         key='V4' if d['policy'].get('safe') else {'move':'V3','hybrid':'V2','replace':'V1'}.get(d['method'],'?')
         mb=d['block']
         size=x_bucket(row['size'])
@@ -84,28 +95,33 @@ def matched_methods(db,disk):
                             written=sum(v[1] for v in group[:count])))
     return out
 
-def retention_summary(db,disk):
+def retention_summary(db,disk,invalid=None):
     groups={}
-    for row in db.execute('select data from due where disk=? and done=1',(disk,)):
-        meta=json.loads(row['data'])
+    for row in db.execute('select id,data from due where disk=? and done=1',(disk,)):
+        meta=_history_dict132(row['data'])
+        if (meta is None or any(meta.get(k) is not None and type(meta[k]) not in (int,float)
+                for k in ('before','measured','after','created','checked','block'))
+                or not isinstance(meta.get('method12','?'),str)):
+            if invalid is not None:invalid.add(('due',row['id']))
+            continue
         if not meta.get('after') or not meta.get('measured') or not meta.get('before'):continue
         if not meta.get('created') or not meta.get('checked'):continue
         days=max(0,(meta['checked']-meta['created'])/86400)
         if days<.75:continue
         at=min((1,7,30,90,180),key=lambda d:abs(days-d))
-        key=(at,meta.get('method12','?'),meta.get('block'))
+        key=(at,meta.get('method12','?'),meta.get('block') or 0)
         groups.setdefault(key,[]).append((days,meta['before'],meta['after'],meta['measured']))
     return [dict(days=k[0],method=k[1],block=k[2],n=len(v),values=[statistics.median(z) for z in zip(*v,strict=True)]) for k,v in sorted(groups.items())]
 
 
-def method_stats(db,disk):
+def method_stats(db,disk,invalid=None):
     result={}
-    sql="""select f.avg,f.after,f.size,f.extra,r.data from files f join runs r on f.run=r.id
+    sql="""select f.id,f.avg,f.after,f.size,f.extra,r.data from files f join runs r on f.run=r.id
            where f.disk=? and f.status='refreshed' and f.avg>0 and f.after>0"""
     for row in db.execute(sql,(disk,)):
-        meta=json.loads(row['extra'])
-        if not meta.get('verified12'):continue
-        d=json.loads(row['data'])
+        pair=_method_row1323(row,invalid)
+        if not pair:continue
+        meta,d=pair
         key=('V4' if d['policy'].get('safe') else {'move':'V3','hybrid':'V2','replace':'V1'}.get(d['method'],'?'))
         group=result.setdefault((key,d['block']),dict(method=key,block=d['block'],count=0,size=0,cost=0,before=0,after=0))
         group['cost']+=meta.get('cost',row['size'])

@@ -33,7 +33,7 @@ def x_report_html(db,rid,lang):
     if d.get("stats",{}).get("move_mode"):
         allocations=[]
         for f in db.execute("select path,extra from files where run=? and status='refreshed'",(rid,)):
-            extra=json.loads(f["extra"])
+            extra=_history_dict132(f["extra"]) or {}
             loc=extra.get("allocation")
             if loc:
                 allocations.append([f["path"],loc["before"],loc["after"],loc["matched"],loc["checked"],extra.get("sha")])

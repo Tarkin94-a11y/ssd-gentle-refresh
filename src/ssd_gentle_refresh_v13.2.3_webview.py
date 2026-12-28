@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v13.2.1 WebView
+# SSD Gentle Refresh v13.2.3 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "13.2.1 WebView"
+VERSION = "13.2.3 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -515,6 +515,16 @@ if kernel32 is not None and advapi32 is not None:
     ]
     kernel32.GetVolumeInformationW.restype = wt.BOOL
 
+    kernel32.CopyFileW.argtypes=[wt.LPCWSTR,wt.LPCWSTR,wt.BOOL]
+    kernel32.CopyFileW.restype=wt.BOOL
+    kernel32.GetWindowsDirectoryW.argtypes=kernel32.GetSystemDirectoryW.argtypes=[wt.LPWSTR,wt.UINT]
+    kernel32.GetWindowsDirectoryW.restype=kernel32.GetSystemDirectoryW.restype=wt.UINT
+    kernel32.GetSystemPowerStatus.argtypes=[wt.LPVOID]
+    kernel32.GetSystemPowerStatus.restype=wt.BOOL
+    kernel32.SetThreadPriority.argtypes=[wt.HANDLE,ctypes.c_int]
+    kernel32.SetThreadPriority.restype=wt.BOOL
+    kernel32.GetTickCount64.argtypes=[]
+    kernel32.GetTickCount64.restype=ctypes.c_ulonglong
     kernel32.GetVolumePathNameW.argtypes = [wt.LPCWSTR, wt.LPWSTR, wt.DWORD]
     kernel32.GetVolumePathNameW.restype = wt.BOOL
 
@@ -823,10 +833,10 @@ def resolve_volume_info(path: str) -> Dict[str, Any]:
     # Detect subst drive via QueryDosDeviceW
     m_drv = re.match(r"^([A-Za-z]:)", clean)
     if m_drv:
-        qbuf = ctypes.create_unicode_buffer(1024)
-        if kernel32.QueryDosDeviceW(m_drv.group(1), qbuf, 1024) > 0:
+        qbuf = ctypes.create_unicode_buffer(32768)
+        if kernel32.QueryDosDeviceW(m_drv.group(1), qbuf, 32768) > 0:
             dos_tgt = qbuf.value
-            if dos_tgt.startswith("\\??\\"):
+            if dos_tgt.startswith("\\??\\") and not re.fullmatch(r"\\\?\?\\Volume\{[0-9a-fA-F-]{36}\}\\?",dos_tgt,re.I):
                 mapped = dos_tgt[4:]
                 if not re.match(r'^[A-Za-z]:\\', mapped):
                     out['is_ready']=False
@@ -843,18 +853,18 @@ def resolve_volume_info(path: str) -> Dict[str, Any]:
         )
         if is_valid_handle(hf):
             try:
-                fbuf = ctypes.create_unicode_buffer(1024)
-                fl = kernel32.GetFinalPathNameByHandleW(hf, fbuf, 1024, 0)
-                if 0 < fl < 1024:
+                fbuf = ctypes.create_unicode_buffer(32768)
+                fl = kernel32.GetFinalPathNameByHandleW(hf, fbuf, 32768, 0)
+                if 0 < fl < 32768:
                     out["final_path"] = display_path(fbuf.value)
             finally:
                 kernel32.CloseHandle(hf)
     except Exception:
         pass
     # GetVolumePathNameW on final_path
-    vbuf = ctypes.create_unicode_buffer(512)
+    vbuf = ctypes.create_unicode_buffer(32768)
     probe_p = out["final_path"] or clean
-    if kernel32.GetVolumePathNameW(probe_p, vbuf, 512):
+    if kernel32.GetVolumePathNameW(probe_p, vbuf, len(vbuf)):
         out["real_root"] = vbuf.value
     elif re.fullmatch(r'[A-Za-z]:\\',probe_p) and m_drv and not out["is_subst"]:
         out["real_root"] = probe_p[:2].upper() + "\\"
@@ -1206,7 +1216,8 @@ def _query_ata_smart_rcv(
     in_buf.irDriveRegs.bCylHighReg = 0xC2
     in_buf.irDriveRegs.bDriveHeadReg = 0xA0
     in_buf.irDriveRegs.bCommandReg = 0xB0  # SMART
-    in_buf.bDriveNumber = 0
+    if type(phys_num) is not int or not 0<=phys_num<=255:return False
+    in_buf.bDriveNumber = phys_num
     out_buf = ctypes.create_string_buffer(16 + 512)
     ret = wt.DWORD(0)
     ok = kernel32.DeviceIoControl(
@@ -1430,7 +1441,7 @@ def _query_wmi_temp_cached(
         if os.name == "nt":
             kw["creationflags"] = CREATE_NO_WINDOW
         proc = subprocess.run([ps_exe, "-NoProfile", "-NonInteractive", "-Command", ps_cmd], env=_system_env132(), **kw)
-        if type(proc.returncode) is int and proc.returncode:raise OSError("Storage reliability query failed")
+        if type(proc.returncode) is int and proc.returncode:raise OSError("Storage reliability query failed: "+str(proc.stderr or "")[:256])
         out = (proc.stdout or "").strip()
         if out and "," in out:
             t_s, m_s = out.splitlines()[0].split(",", 1)
@@ -1465,8 +1476,9 @@ def _ata_deferred(info):
     key=_device_key132(info)
     with _ata_retry_lock:
         prev,until,uncertain=_ata_retry.get(info['phys_num'],(None,0,False))
-    if info.get('media_type')!='HDD' and info.get('serial') and key==prev and uncertain and time.monotonic()<until:info['wear_uncertain']=True
-    return key==prev and time.monotonic()<until
+    deferred=key==prev and time.monotonic()<until
+    if deferred and uncertain and info.get('media_type')!='HDD':info['wear_uncertain']=True
+    return deferred
 
 def ata_incomplete(info):
     return info.get('drive_type',DRIVE_FIXED)==DRIVE_FIXED and info.get('bus_type') in ('SATA','ATA','USB','SAS') and (
@@ -1964,7 +1976,7 @@ def _atomic_write_json(path: str, payload: Any) -> None:
     tmp_path = f"{path}.{uuid.uuid4().hex}.tmp"
     try:
         with open(tmp_path, "x", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
+            json.dump(payload, f, ensure_ascii=False, indent=2, allow_nan=False)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp_path, path)
@@ -1994,6 +2006,8 @@ def get_local_drives_info() -> List[Dict[str, Any]]:
             letter = f"{chr(65 + i)}:\\"
             dtype = kernel32.GetDriveTypeW(letter)
             if dtype in (DRIVE_FIXED, DRIVE_REMOVABLE):
+                dos=ctypes.create_unicode_buffer(32768)
+                if kernel32.QueryDosDeviceW(letter[:2],dos,len(dos)) and re.match(r"^\\\?\?\\[A-Za-z]:\\",dos.value):continue
                 locked_removable=False
                 # Skip empty removable card readers / floppies
                 if dtype == DRIVE_REMOVABLE:
@@ -2135,6 +2149,25 @@ def display_path(path: str) -> str:
     return path
 
 
+def _path_key(path):
+    return os.path.normcase(os.path.normpath(display_path(str(path).replace('/','\\'))))
+
+
+def _legacy_other_volume(path,target,disk):
+    # For older log entries the path is the only scope available.
+    drive=os.path.splitdrive(path)[0]
+    target_drive=os.path.splitdrive(_path_key(target))[0]
+    if not all(re.fullmatch('[a-zA-Z]:',d) for d in (drive,target_drive)):return False
+    if drive==target_drive:return False
+    try:
+        if disk and kernel32.GetDriveTypeW(drive+'\\') in (2,3):
+            volume=resolve_volume_info(path)
+            if volume.get('is_ready') and volume.get('vol_guid') and volume.get('final_path'):
+                return x_disk_id(volume)!=str(disk).upper()
+    except (ValueError,OSError):pass
+    return True
+
+
 def is_cloud_reparse_tag(tag: int) -> bool:
     return (tag & ~IO_REPARSE_TAG_CLOUD_MASK) == IO_REPARSE_TAG_CLOUD
 
@@ -2249,7 +2282,7 @@ def decimate_points_preserve_dips(
     return out
 
 
-def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pending=None, require_sha=False, partial=None, disk=None) -> Set[Tuple[str, int, int]]:
+def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pending=None, require_sha=False, partial=None, disk=None, target=None, outside=None) -> Set[Tuple[str, int, int]]:
     done: Set[Tuple[str, int, int]] = set()
     if not os.path.exists(log_path):
         return done
@@ -2263,13 +2296,17 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pendi
                     rec = json.loads(line)
                     if not isinstance(rec, dict) or 'path' not in rec:
                         continue
-                    key = (os.path.normcase(os.path.normpath(display_path(str(rec["path"])))),
+                    key = (_path_key(rec["path"]),
                            int(rec["size"]), int(rec["mtime_ns"]))
                     status = rec.get("status")
-                    if disk and rec.get("disk") != disk:
+                    if disk and str(rec.get('disk') or '').upper()!=str(disk).upper():
                         # Old pending records remain visible but may never authorize a write.
                         if rec.get("disk") or status not in ("pending_verify","sha_mismatch","moved_verify_stopped","modified_during_move"):
                             continue
+                    if (target and not rec.get('disk') and status in ('pending_verify','sha_mismatch','moved_verify_stopped','modified_during_move')
+                            and _legacy_other_volume(key[0],target,disk)):
+                        if outside is not None:outside.add(key[0])
+                        continue
                     if status=="mapping_error":
                         if partial is not None:partial.pop(key,None)
                         done.discard(key)
@@ -3070,7 +3107,7 @@ def iter_eligible_files(
             if name_lower in SKIP_FILE_NAMES:
                 scan_skip(stats,'reserved',st.st_size)
                 continue
-            pending_read=verify_keys and (os.path.normcase(display_path(entry_path)),st.st_size,st.st_mtime_ns) in verify_keys
+            pending_read=verify_keys and (_path_key(entry_path),st.st_size,st.st_mtime_ns) in verify_keys
             if st.st_size == 0 or (st.st_size < min_size_bytes and not pending_read):
                 scan_skip(stats,'small',st.st_size)
                 continue
@@ -3087,7 +3124,7 @@ def iter_eligible_files(
 
             if st.st_nlink > 1:
                 if not allow_hardlinks and (not verify_keys or
-                        (os.path.normcase(display_path(entry_path)),st.st_size,st.st_mtime_ns) not in verify_keys):
+                        (_path_key(entry_path),st.st_size,st.st_mtime_ns) not in verify_keys):
                     scan_skip(stats,'hard',st.st_size)
                     continue
                 if st.st_ino:
@@ -3362,6 +3399,10 @@ def _verified_refresh_handle(path: str, expected_size: int, digest: str, block_s
             sha = hashlib.sha256()
             remaining = expected_size
             while remaining:
+                run=getattr(_X,'run',None)
+                if run and hasattr(run,'api'):
+                    check_pause_and_stop(run.api._stop_event,run.api._pause_event)
+                    if getattr(run,'verify_guard',None):run.verify_guard(display_path(path))
                 requested = min(remaining, len(buf))
                 if not kernel32.ReadFile(h, buf, requested, ctypes.byref(count), None):
                     raise ctypes.WinError(ctypes.get_last_error())
@@ -4225,8 +4266,21 @@ def x_check(stop,pause):
         run.power_at=time.monotonic()+2
         if x_power():
             run.log('Baterie • čekám na napájení','Battery • waiting for AC','warn')
-            while x_power():
-                if stop.wait(.5):raise StopRequested()
+            api=getattr(run,'api',None)
+            start=time.perf_counter()
+            if api:
+                with api._lock:
+                    paused=api._paused_accum_s+max(0,start-(api._pause_started_at or start))
+            try:
+                while x_power() or pause.is_set():
+                    if stop.wait(.25):raise StopRequested()
+            finally:
+                run.power_at=0
+                if api:
+                    with api._lock:
+                        end=time.perf_counter()
+                        manual=api._paused_accum_s+max(0,end-(api._pause_started_at or end))-paused
+                        api._paused_accum_s+=max(0,end-start-manual)
 
 def x_throttle(n):
     r=getattr(_X,'run',None)
@@ -4250,9 +4304,9 @@ def db_guard131(fn):
         try:return fn(self,*args,**kwargs)
         except (sqlite3.Error,OSError,ValueError,TypeError,AttributeError,KeyError,OverflowError) as exc:
             message='SSD Lab · '+str(exc)
-            if fn.__name__ in ('lab_pending','lab_trend'):
-                self._emit_log(message+'\n','warn')
-                return 0 if fn.__name__=='lab_pending' else []
+            if fn.__name__ in ('lab_pending','lab_trend'):self._emit_log(message+'\n','warn')
+
+
             return dict(ok=False,error=message)
     return guarded
 
@@ -4273,6 +4327,21 @@ def _history_dict132(raw):
     except (ValueError,TypeError,RecursionError):
         return None
 
+_required1322={
+    'calibration12':'disk block data','v4hold':'disk stamp reason sample',
+    'runs':'id ts disk target mode data','files':'id run ts disk path size mtime avg p5 score lim after status extra',
+    'journal':'id run path ts stage data closed','due':'id disk path due boot data done',
+    'surveys':'device stamp updated body','plan':'id epoch config','integrity131':'disk stamp reason sample'}
+def _schema_columns1322(db):
+    return all(set(cols.split())<={r[1] for r in db.execute(f'pragma table_info({table})')}
+               for table,cols in _required1322.items())
+
+def _db_object1322(raw):
+    obj=_history_dict132(raw)
+    if obj is None:raise ValueError('Invalid database JSON object')
+    return obj
+
+
 def x_db(api):
     db=sqlite3.connect(os.path.join(api._data_dir,'sgr20.sqlite'),timeout=8)
     db.row_factory=sqlite3.Row
@@ -4280,7 +4349,7 @@ def x_db(api):
         with _schema131_lock:
             tables={r[0] for r in db.execute("select name from sqlite_master where type='table'")}
             indexes={r[0] for r in db.execute("select name from sqlite_master where type='index'")}
-            ready=('incident_legacy131' not in tables and
+            ready=(not tables.intersection({'incident_legacy131','incident_pk132'}) and _schema_columns1322(db) and
                    {'by_path','by_run','j_open','by_due_file','by_incident'}<=indexes and
                    db.execute('pragma journal_mode').fetchone()[0]=='wal')
             if ready and {'v4hold','integrity131','runs','files','due','plan','journal','surveys','calibration12'}<=tables and not any(r['pk'] for r in db.execute('pragma table_info(integrity131)')):return db
@@ -4290,7 +4359,11 @@ def x_db(api):
         raise
 
 def _init_db131(db):
-    db.execute('pragma journal_mode=WAL')
+    existing={r[0] for r in db.execute("select name from sqlite_master where type='table'")}
+    for table,cols in _required1322.items():
+        if table in existing and not set(cols.split())<={r[1] for r in db.execute(f'pragma table_info({table})')}:
+            raise sqlite3.DatabaseError('Incomplete SSD Lab schema: '+table)
+    if db.execute('pragma journal_mode=WAL').fetchone()[0]!='wal':raise sqlite3.OperationalError('SQLite WAL unavailable')
     db.executescript("""
     BEGIN IMMEDIATE;
     CREATE TABLE IF NOT EXISTS calibration12(disk TEXT,block INTEGER,data TEXT,PRIMARY KEY(disk,block));
@@ -4309,14 +4382,18 @@ def _init_db131(db):
     """)
     # Recheck the schema inside BEGIN IMMEDIATE. Preserve all independent incidents.
     if any(r['pk'] for r in db.execute('pragma table_info(integrity131)')):
-        db.execute('alter table integrity131 rename to incident_pk132')
+        db.execute('alter table integrity131 rename to incident_migrate1322')
         db.execute('create table integrity131(disk TEXT,stamp TEXT,reason TEXT,sample TEXT)')
-        db.execute('insert into integrity131 select disk,stamp,reason,sample from incident_pk132')
-        db.execute('drop table incident_pk132')
+        db.execute('insert into integrity131 select disk,stamp,reason,sample from incident_migrate1322')
+        db.execute('drop table incident_migrate1322')
     def import_incidents(table,where):
         db.execute(f"""INSERT INTO integrity131 SELECT s.disk,s.stamp,s.reason,s.sample FROM {table} s
             WHERE {where} AND NOT EXISTS (SELECT 1 FROM integrity131 t WHERE
             t.disk IS s.disk AND t.stamp IS s.stamp AND t.reason IS s.reason AND t.sample IS s.sample)""")
+    if not _schema_columns1322(db):raise sqlite3.DatabaseError('Incomplete SSD Lab schema')
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='incident_pk132'").fetchone():
+        import_incidents("incident_pk132","1")
+        db.execute('drop table incident_pk132')
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='incident_legacy131'").fetchone():
         import_incidents("incident_legacy131","1")
         db.execute('drop table incident_legacy131')
@@ -4327,14 +4404,14 @@ def _init_db131(db):
     return db
 
 def x_boot():
-    kernel32.GetTickCount64.restype=ctypes.c_ulonglong
+
     return str(int(time.time()-kernel32.GetTickCount64()/1000))
 
 
 # Windows integrity checks intentionally have no repair or restore action.
 def system32_113():
     name=ctypes.create_unicode_buffer(32768)
-    if not 0<ctypes.windll.kernel32.GetSystemDirectoryW(name,len(name))<len(name):
+    if not 0<kernel32.GetSystemDirectoryW(name,len(name))<len(name):
         raise OSError('System32')
     if ctypes.sizeof(ctypes.c_void_p)==4:
         native=os.path.join(os.path.dirname(name.value),'Sysnative')
@@ -4437,8 +4514,8 @@ def run113(exe,args,timeout,env_extra=None):
     if event is not None and event.is_set():raise StopRequested()
     deadline=time.monotonic()+timeout
     # Avoid pipe-reader threads hanging on inherited descriptors.
-    with tempfile.TemporaryFile() as output:
-        params.update(stdout=output,stderr=subprocess.DEVNULL)
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        params.update(stdout=output,stderr=errors)
         p=_managed_child(command,**params)
         try:
             while True:
@@ -4452,12 +4529,16 @@ def run113(exe,args,timeout,env_extra=None):
                 except subprocess.TimeoutExpired:continue
         finally:_finish_group(p)
         output.seek(0)
-        return code,output.read()
+        raw=output.read()
+        if code:
+            errors.seek(0)
+            raw+=errors.read(4096)
+        return code,raw
 
 def ps113(code,timeout=60,env_extra=None):
     script="$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$WarningPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"+code
     rc,raw=run113(r'WindowsPowerShell\v1.0\powershell.exe',['-NoProfile','-NonInteractive','-NoLogo','-Command',script],timeout,**({'env_extra':env_extra} if env_extra else {}))
-    if rc:raise OSError('PowerShell')
+    if rc:raise OSError('PowerShell '+str(rc)+' · '+raw.decode('utf8','replace').strip()[:256])
     return json.loads(raw.decode('utf-8-sig').strip())
 
 def text113(raw):
@@ -4560,7 +4641,9 @@ def _windows_plan113(session,plan,post,step,lang):
     if plan.get('winre'):
         step('WinRE')
         row['WinRE']=safe113(re113)
-        if row['WinRE']!='OK':session.log('WinRE není ověřeno.','WinRE is not confirmed.','warn')
+        if row['WinRE']!='OK':
+            session.log('WinRE není ověřeno.','WinRE is not confirmed.','warn')
+            if not post:raise MoveSafetyStop(tr('WinRE není ověřeno. Zkontroluj prostředí pro obnovení.','Windows RE not confirmed. Check the recovery environment.'))
     if plan.get('point'):
         key=tr('Bod obnovení','Restore point')
         if post and not data.get('point'):return all(v=='OK' for v in row.values())
@@ -4587,7 +4670,7 @@ def x_bitlocker(letter):
     letter=letter.upper()
     try:
         p=subprocess.run([os.path.join(system32_113(),'manage-bde.exe'),'-status',letter],
-            stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=8,creationflags=CREATE_NO_WINDOW)
+            stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=8,creationflags=CREATE_NO_WINDOW)
         return '' if p.returncode else p.stdout.decode('oem','replace').strip()[:2500]
     except Exception:return ''
 
@@ -4635,7 +4718,16 @@ def v4_hold(db,disk,sample,reason):
         for name in ('first_mismatch','retry_sha'):
             if sample.get(name):clean[name]=sample[name]
         clean.update(path=sample.get('path') or '',expected=sample.get('expected') or '')
-    db.execute('insert or replace into '+table+' values(?,?,?,?)',(disk,stamp,reason,x_json(clean)))
+        payload=json.dumps(clean,ensure_ascii=False,sort_keys=True)
+        db.execute("""insert into integrity131(disk,stamp,reason,sample)
+            select ?,?,?,? where not exists(
+                select 1 from integrity131 where disk is ? and reason is ?
+                and (sample=? or (case when json_valid(sample) then
+                json_extract(sample,'$.path') is ? and json_extract(sample,'$.expected') is ?
+                and json_extract(sample,'$.first_mismatch') is ? and json_extract(sample,'$.retry_sha') is ? end)))""",
+            (disk,stamp,reason,payload,disk,reason,payload,clean['path'],clean['expected'],clean.get('first_mismatch'),clean.get('retry_sha')))
+    else:
+        db.execute('insert or replace into v4hold values(?,?,?,?)',(disk,stamp,reason,x_json(clean)))
     db.commit()
     return dict(time=stamp,reason=reason,last=clean)
 
@@ -4826,7 +4918,7 @@ SIGNERS12 = frozenset()
 
 def check_publisher12(path):
     if not SIGNERS12:
-        return
+        raise ValueError('Instalace zablokována, chybí otisk vydavatele. / Installation blocked: no trusted publisher configured.')
     code = ("$s=Get-AuthenticodeSignature -LiteralPath $env:SGR_SIGNED_PATH;"
             "if($s.Status -ne 'Valid' -or !$s.SignerCertificate){throw 'Signature'};"
             "$h=[Security.Cryptography.SHA256]::Create();"
@@ -4884,7 +4976,7 @@ def verified_download(tag,folder,expected=None):
             verify_saved_update(candidate,info)
         identity=os.lstat(candidate)
         os.rename(candidate,dest)  # Windows refuses to overwrite an existing destination.
-        try:verify_saved_update(dest,info)
+        try:verify_saved_update(dest,info,verify_signer=bool(SIGNERS12))
         except Exception:
             try:
                 current=os.lstat(dest)
@@ -4902,9 +4994,11 @@ UPDATE_TAG = 'v' + VERSION.split()[0]
 
 def _discard_stage132(exe,stage):
     try:
-        if stage.resolve()!=stage or stage.parent!=exe.parent or not stage.name.startswith('sgr20.update-'):return
-        for name in ('Next.exe','Previous.exe'):
+        if stage.resolve()!=stage or stage.parent!=exe.parent or not re.fullmatch(r'sgr20\.update-[a-f0-9]{32}',stage.name):return
+        for name in ('Next.exe','Previous.exe','Restore.exe','ready'):
             (stage/name).unlink(missing_ok=True)
+        for tmp in stage.glob('ready-*'):
+            if re.fullmatch('ready-[0-9a-f]{32}',tmp.name):tmp.unlink(missing_ok=True)
         stage.rmdir()
     except OSError:pass
 
@@ -4943,7 +5037,7 @@ def _cached_release(info):
     file = folder / info['name']
     if not os.path.lexists(file):
         verified_download(info['tag'], str(folder), info['sha256'])
-    verify_saved_update(file, info)
+    verify_saved_update(file,info,verify_signer=bool(SIGNERS12))
     return file
 
 
@@ -5123,18 +5217,19 @@ def _prune_updates(exe):
             if not re.fullmatch(r'sgr20\.update-[a-f0-9]{32}',stage.name) or stage.resolve()!=stage:
                 continue
             marker=stage/'success.json'
-            if not marker.is_file() or marker.stat().st_size>512:
+            if marker.is_symlink() or marker.resolve()!=marker or not marker.is_file() or marker.stat().st_size>512:
                 continue
             data=json.loads(marker.read_text('utf8'))
             if not isinstance(data,dict):continue
-            if data.get('keep') is not False or _binary_info(stage/'Previous.exe')!=data['previous']:
+            if (stage/'Previous.exe').resolve()!=stage/'Previous.exe' or data.get('keep') is not False or _binary_info(stage/'Previous.exe')!=data['previous']:
                 continue
-            (stage/'Previous.exe').unlink()
-            for tmp in stage.glob('ready-*'):
-                if re.fullmatch('ready-[0-9a-f]{32}',tmp.name) and not tmp.is_symlink():tmp.unlink(missing_ok=True)
-            (stage/'ready').unlink(missing_ok=True)
             marker.unlink()
-            stage.rmdir()
+            _discard_stage132(exe,stage)
+
+
+
+
+
         except (OSError,ValueError,TypeError,KeyError):
             continue
 
@@ -5405,19 +5500,30 @@ def detail_map(run):
                 p99=ordered[math.ceil(.99*len(times))-1] if len(times)>=100 else None,maximum=ordered[-1])
 
 
-def matched_methods(db,disk):
+def _method_row1323(row,invalid):
+    meta=_history_dict132(row['extra'])
+    d=_history_dict132(row['data'])
+    if (meta is None or not d or not isinstance(d.get('policy'),dict)
+            or not isinstance(d.get('method'),str) or type(d.get('block')) is not int
+            or type(meta.get('cost',row['size'])) not in (int,float)):
+        if invalid is not None:invalid.add(('files',row['id']))
+        return None
+    return (meta,d) if meta.get('verified12') else None
+
+
+def matched_methods(db,disk,invalid=None):
     # Compare equal-size cohorts of distinct files with similar starting speeds.
     groups={}
     seen=set()
-    sql="""select f.path,f.avg,f.after,f.size,f.extra,r.data from files f join runs r on f.run=r.id
+    sql="""select f.id,f.path,f.avg,f.after,f.size,f.extra,r.data from files f join runs r on f.run=r.id
            where f.disk=? and f.status='refreshed' and f.avg>0 and f.after>0 order by f.id desc"""
     for row in db.execute(sql,(disk,)):
         path=os.path.normcase(row['path'])
         if path in seen:continue
-        meta=json.loads(row['extra'])
-        if not meta.get('verified12'):continue
+        pair=_method_row1323(row,invalid)
+        if not pair:continue
+        meta,d=pair
         seen.add(path)
-        d=json.loads(row['data'])
         key='V4' if d['policy'].get('safe') else {'move':'V3','hybrid':'V2','replace':'V1'}.get(d['method'],'?')
         mb=d['block']
         size=x_bucket(row['size'])
@@ -5434,28 +5540,33 @@ def matched_methods(db,disk):
                             written=sum(v[1] for v in group[:count])))
     return out
 
-def retention_summary(db,disk):
+def retention_summary(db,disk,invalid=None):
     groups={}
-    for row in db.execute('select data from due where disk=? and done=1',(disk,)):
-        meta=json.loads(row['data'])
+    for row in db.execute('select id,data from due where disk=? and done=1',(disk,)):
+        meta=_history_dict132(row['data'])
+        if (meta is None or any(meta.get(k) is not None and type(meta[k]) not in (int,float)
+                for k in ('before','measured','after','created','checked','block'))
+                or not isinstance(meta.get('method12','?'),str)):
+            if invalid is not None:invalid.add(('due',row['id']))
+            continue
         if not meta.get('after') or not meta.get('measured') or not meta.get('before'):continue
         if not meta.get('created') or not meta.get('checked'):continue
         days=max(0,(meta['checked']-meta['created'])/86400)
         if days<.75:continue
         at=min((1,7,30,90,180),key=lambda d:abs(days-d))
-        key=(at,meta.get('method12','?'),meta.get('block'))
+        key=(at,meta.get('method12','?'),meta.get('block') or 0)
         groups.setdefault(key,[]).append((days,meta['before'],meta['after'],meta['measured']))
     return [dict(days=k[0],method=k[1],block=k[2],n=len(v),values=[statistics.median(z) for z in zip(*v,strict=True)]) for k,v in sorted(groups.items())]
 
 
-def method_stats(db,disk):
+def method_stats(db,disk,invalid=None):
     result={}
-    sql="""select f.avg,f.after,f.size,f.extra,r.data from files f join runs r on f.run=r.id
+    sql="""select f.id,f.avg,f.after,f.size,f.extra,r.data from files f join runs r on f.run=r.id
            where f.disk=? and f.status='refreshed' and f.avg>0 and f.after>0"""
     for row in db.execute(sql,(disk,)):
-        meta=json.loads(row['extra'])
-        if not meta.get('verified12'):continue
-        d=json.loads(row['data'])
+        pair=_method_row1323(row,invalid)
+        if not pair:continue
+        meta,d=pair
         key=('V4' if d['policy'].get('safe') else {'move':'V3','hybrid':'V2','replace':'V1'}.get(d['method'],'?'))
         group=result.setdefault((key,d['block']),dict(method=key,block=d['block'],count=0,size=0,cost=0,before=0,after=0))
         group['cost']+=meta.get('cost',row['size'])
@@ -5701,6 +5812,7 @@ def diag_pass(data,read,check,report,adaptive,retry,limit):
     total=data['total']
     ranges=survey_plan(total,data.get('sector',512),data.get('depth',10000))
     data.update(goal=sum(end-start for start,end in ranges),limit=limit)
+    if not data['goal']:raise ValueError('Empty diagnostic range')
     for k in ('elapsed_ms','max_ms','slow','first_hits'):data.setdefault(k,0)
     for k in ('counts','last_seen'):data.setdefault(k,[0]*MAP_N)
     if adaptive:
@@ -5765,7 +5877,8 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
             data.update(total=info['length'],partition=True,target=root)
         initial=x_smart(root[:2])
         warn_read113(api,initial,data)
-        if (initial.get('temp_c') or 0)>=70 or x_health(initial):raise ValueError('SMART / temperature')
+        read_temperature131(api,initial,data,70)
+        if x_health(initial):raise ValueError('SMART / temperature')
         if resume:
             data=survey_restore(api,info,resume)
             block,limit,retry=data['block'],data['limit'],data['retry']
@@ -5795,7 +5908,8 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
                 d['temp']=tel.get('temp_c')
                 d['model']=tel.get('model')
                 warn_read113(api,tel,d)
-                if (d['temp'] or 0)>=70 or x_health(tel):raise ValueError('SMART / temperature')
+                read_temperature131(api,tel,d,70)
+                if x_health(tel):raise ValueError('SMART / temperature')
             if checkpoint and time.monotonic()-saved>=10:
                 survey_snapshot(api,d)
                 saved=time.monotonic()
@@ -5804,7 +5918,7 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
                 snapshot={k:v[:] if isinstance(v,list) else v for k,v in d.items()}
                 if benchmark:api._bench131=snapshot
                 else:api._diag_raw=snapshot
-                api._progress.update(pct=d['done']*100/d['goal'],total_bytes=d['goal'],done_bytes=d['done'])
+                api._progress.update(pct=d['done']*100/max(1,d['goal']),total_bytes=d['goal'],done_bytes=d['done'])
         check=lambda:check_pause_and_stop(api._stop_event,api._pause_event)
         if benchmark:
             bench_pass(data,read,check,report)
@@ -5826,7 +5940,7 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
             if benchmark:api._bench131=data
             else:api._diag_raw=data
             api._status=('Benchmark · ' if benchmark else 'LBA · ')+data['status']
-            api._progress.update(pct=data['done']*100/data.get('goal',data['total']),total_bytes=data.get('goal',data['total']),done_bytes=data['done'])
+            api._progress.update(pct=data['done']*100/max(1,data.get('goal',data['total'])),total_bytes=data.get('goal',data['total']),done_bytes=data['done'])
             api._running=False
             api._worker_thread=None
             api._job_kind=''
@@ -5985,7 +6099,9 @@ def device12(root):
             return {}
         d=query_drive_telemetry(root)
         if str(d.get('bus_type','')).upper()=='NVME':
-            d=query_drive_telemetry(root,get_pcie_link_map())
+            pm=get_pcie_link_map().get(d.get('phys_num')) or {}
+            for k in ('cur_gen','cur_width','max_gen','max_width'):
+                if k in pm:d['pcie_'+k]=pm[k]
         return d
     except Exception:
         return {}
@@ -6009,7 +6125,7 @@ def learn12(run):
         if result and valid_profile(result,d,result['block'],time.time()):
             previous=run.db.execute('select data from calibration12 where disk=? and block=?',(run.disk,result['block'])).fetchone()
             if previous:
-                past=json.loads(previous[0])
+                past=_db_object1322(previous[0])
                 if valid_profile(past,d,result['block'],time.time()) and result['median']<past['median']*.7:
                     run.log('Pokles mediánu přes 30 %. Ponechána původní kalibrace.','Median dropped over 30%. Keeping previous calibration.','warn')
                     return
@@ -6019,15 +6135,15 @@ def learn12(run):
         run.log('Kalibrace nedostupná · '+str(exc),'Calibration unavailable · '+str(exc),'warn')
 
 
-def profile12(api,volume,block):
+def profile12(api,volume,block,device=None):
     if not getattr(api,'_opt20',{}).get('calibrate12') or not volume.get('vol_guid') or len(volume.get('phys_nums',[]))!=1:
         return None
     try:
         with closing(x_db(api)) as db:
             row=db.execute('select data from calibration12 where disk=? and block=?',(queue_volume(volume),int(block))).fetchone()
         if row:
-            profile=json.loads(row[0])
-            d=device12(volume.get('real_root'))
+            profile=_db_object1322(row[0])
+            d=device if device is not None else device12(volume.get('real_root'))
             if not x_health(d) and valid_profile(profile,d,int(block),time.time()):
                 return {k:v for k,v in profile.items() if k!='key'}
     except Exception:
@@ -6102,7 +6218,7 @@ def probe_files131(api,cfg,baseline):
         return dict(ok=False,reason='scope')
     volume=resolve_volume_info(target)
     root=volume.get('real_root')
-    if not root or not volume.get('vol_guid') or volume.get('drive_type') not in (2,3) or len(volume.get('phys_nums',[]))!=1:
+    if api._closing or volume.get("is_subst") or not volume.get("is_ready") or not root or not volume.get('vol_guid') or volume.get('drive_type') not in (2,3) or len(volume.get('phys_nums',[]))!=1:
         return dict(ok=False,reason='scope')
     opt=dict(api._opt20)
     opt['safe']=cfg.get('method')=='safe'
@@ -6120,10 +6236,11 @@ def probe_files131(api,cfg,baseline):
         device=device12(root)
         temp=device.get('temp_c')
         if x_health(device):return dict(ok=False,reason='smart',temp=temp)
-        if (temp or 0)>=60:return dict(ok=False,reason='hot',temp=temp)
+        if type(temp) not in (int,float) or not math.isfinite(temp) or temp<=0:return dict(ok=False,reason='smart')
+        if temp>=60:return dict(ok=False,reason='hot',temp=temp)
         api._wizard_probe=dict(stage='files',temp=temp)
         load=XLoad(num)
-        past=profile12(api,volume,block)
+        past=profile12(api,volume,block,device)
         start=time.monotonic()
         class Deadline:
             def is_set(self):return time.monotonic()-start>2 or api._closing
@@ -6155,13 +6272,18 @@ def probe_files131(api,cfg,baseline):
                 except OSError as e:
                     if getattr(e,'winerror',None) not in (2,3,5,32,33):raise
                 except SourceModifiedError:continue
+        if api._closing:return dict(ok=False,reason='busy')
         after=load.sample()
         end=device12(root)
         if x_health(end):return dict(ok=False,reason='smart',temp=end.get('temp_c'))
-        if link_key(device)!=link_key(end) or queue_volume(resolve_volume_info(target))!=queue_volume(volume):
+        final=resolve_volume_info(target)
+        if (api._closing or final.get('is_subst') or not final.get('is_ready') or final.get('phys_nums')!=volume['phys_nums']
+                or link_key(device)!=link_key(end) or queue_volume(final)!=queue_volume(volume)):
             return dict(ok=False,reason='changed')
-        peak=max(temp or 0,end.get('temp_c') or 0) or None
-        if (peak or 0)>=60:return dict(ok=False,reason='hot',temp=peak)
+        last=end.get('temp_c')
+        if type(last) not in (int,float) or not math.isfinite(last) or last<=0:return dict(ok=False,reason='smart')
+        peak=max(temp,last)
+        if peak>=60:return dict(ok=False,reason='hot',temp=peak)
         if x_busy(after):return dict(ok=False,reason='busy')
         if len(samples)<7:return dict(ok=False,reason='few',count=len(samples))
         p=preflight_profile(samples,block,device,peak,False,baseline,past)
@@ -6170,8 +6292,11 @@ def probe_files131(api,cfg,baseline):
         p.pop('key')
         return dict(p,ok=True,guid=volume['vol_guid'].upper())
     finally:
-        if load:load.close()
-        release_physical_disk_mutex(token)
+        try:
+            if load:load.close()
+        finally:
+            api._wizard_probe={}
+            release_physical_disk_mutex(token)
 
 
 def game_sensitive12(path):
@@ -6263,8 +6388,8 @@ def effectiveness12(db,rid):
     summary=dict(total=0,sha=0,allocation=0,mapped=0,paired=0,unknown=0,recovered=0,improved=0,
                  slow=0,regressed=0,changed_id=0,eligible=0,verified=0,longterm=0,mismatch=0,failed=0,bytes=0)
     checks={}
-    for row in db.execute("select path,data,done from due where json_valid(data) and json_extract(data,'$.origin')=? order by id",(rid,)):
-        meta=json.loads(row['data'])
+    for row in db.execute("select path,data,done from due where case when json_valid(data) then case when json_type(data)='object' then json_extract(data,'$.origin') end end=? order by id",(rid,)):
+        meta=_db_object1322(row['data'])
         if row['done']==1 and meta.get('days',0)>=30:summary['longterm']+=1
         # A later throughput measurement cannot resolve a recorded integrity incident.
         if row['done']==-2 or (meta.get('manual12') and checks.get(row['path'],(0,))[0]!=-2):
@@ -6313,9 +6438,9 @@ def effectiveness12(db,rid):
 
 def repeat_warning12(db,disk,path,size,mtime,identity):
     row=db.execute("""select data from due where disk=? and path=? and done=1
-        and json_extract(data,'$.manual12')=1 order by id desc limit 1""",(disk,path)).fetchone()
+        and case when json_valid(data) then json_extract(data,'$.manual12') end=1 order by id desc limit 1""",(disk,path)).fetchone()
     if not row:return False
-    m=json.loads(row[0])
+    m=_db_object1322(row[0])
     return (m.get('identity') and m['identity']==identity and m.get('size')==size and m.get('mtime')==str(mtime) and
             classify(m.get('before'),m.get('measured'),m.get('p5'),m.get('limit'),m.get('avg_only')) in ('slow','regressed'))
 
@@ -6357,6 +6482,7 @@ class XRun:
         self.mode=cfg.get('xmode') or ('APPLY' if cfg['apply'] else 'DRY-RUN')
         self.data={'before':x_smart(drive),'bitlocker':x_bitlocker(drive),'cluster':self.cs,'capacity':self.capacity,
                    'status':'RUNNING','policy':self.opt,'block':cfg['block_mb'],'method':cfg['method'],'io':[]}
+        self.data['full4']=bool(cfg.get('full4'))
         self.db.execute('insert into runs values(?,?,?,?,?,?)',(self.id,int(self.start),self.disk,cfg['target'],self.mode,x_json(self.data)))
         self.db.commit()
         for row in self.db.execute('select avg,size from files where disk=? and avg>0 order by id desc limit 2000',(self.disk,)):
@@ -6399,7 +6525,7 @@ class XRun:
             if self.cfg['apply']:
                 pairs=[]
                 for row in self.db.execute("select * from files where run=? and status='refreshed'",(self.id,)):
-                    details=json.loads(row['extra'])
+                    details=_db_object1322(row['extra'])
                     pairs.append(dict(size=row['size'],avg=row['avg'],p5=row['p5'],slow=details.get('slow'),
                                       after=row['after'],after_avg=row['after'],after_p5=details.get('after_p5'),
                                       after_slow=details.get('after_slow')))
@@ -6588,7 +6714,7 @@ class XRun:
         self.current=None
     def recheck(self,items,buf,block):
         for row in items:
-            p=row['path']; meta=json.loads(row['data'])
+            p=row['path']; meta=_db_object1322(row['data'])
             check_pause_and_stop(self.api._stop_event,self.api._pause_event)
             if not self.before_file(p,meta['size']):
                 if meta.get('manual12'):self.db.execute('update due set done=-1 where id=?',(row['id'],))
@@ -6624,7 +6750,7 @@ class XRun:
                     if meta.get('manual12') and meta.get('origin'):
                         original=self.db.execute("select extra from files where run=? and path=? and status='refreshed' order by id desc limit 1",(meta['origin'],p)).fetchone()
                         if original:
-                            e=json.loads(original[0])
+                            e=_db_object1322(original[0])
                             volume=x_disk_report(self.db,meta['origin'])
                             if volume and e.get('layout12') and meta.get('identity')==e.get('id_after12') and sum(b[1] for b in self.blocks)==st.st_size:
                                 meta['post12']=byte_map(self.blocks,e['layout12'],e.get('cluster12'),volume['data'].get('capacity'),meta.get('limit'))
@@ -6675,7 +6801,7 @@ def x_file_hash(p):
 def x_disk_report(db,rid):
     row=db.execute('select * from runs where id=?',(rid,)).fetchone()
     if not row:return None
-    r=dict(row);r['data']=json.loads(r['data'])
+    r=dict(row);r['data']=_db_object1322(r['data'])
     return r
 
 def x_files(db,rid,limit=500):
@@ -6738,7 +6864,7 @@ def x_report_html(db,rid,lang):
     if d.get("stats",{}).get("move_mode"):
         allocations=[]
         for f in db.execute("select path,extra from files where run=? and status='refreshed'",(rid,)):
-            extra=json.loads(f["extra"])
+            extra=_history_dict132(f["extra"]) or {}
             loc=extra.get("allocation")
             if loc:
                 allocations.append([f["path"],loc["before"],loc["after"],loc["matched"],loc["checked"],extra.get("sha")])
@@ -6815,6 +6941,10 @@ def file_sampler(api,root,volume,depth,threshold,options):
                             check_pause_and_stop(api._stop_event,api._pause_event)
                             values.append(confirm_slow_zone(path,offset,buf,block))
                     speed=statistics.median(values)
+            except OSError as exc:
+                if not isinstance(exc,(PermissionError,FileNotFoundError)) and getattr(exc,'winerror',None) not in (32,33):raise
+                data['skipped']+=1
+                continue
             except (ValueError,SourceModifiedError,PermissionError,FileNotFoundError):
                 data['skipped']+=1
                 continue
@@ -6916,7 +7046,7 @@ def wide_worker(api,root,volume,threshold,block,thermal):
             with api._lock:
                 api._current_file=display_path(current)
                 api._stats=dict(stats)
-                api._progress.update(skipped=sum(n for n,_ in counts.values()),done_bytes=stats['scanned_bytes'],used_bytes=used,files_done=stats['scanned_files'])
+                api._progress.update(skipped_bytes=sum(b for _,b in counts.values()),skipped=sum(n for n,_ in counts.values()),done_bytes=stats['scanned_bytes'],used_bytes=used,files_done=stats['scanned_files'])
     try:
         set_prevent_sleep(True)
         token,ok=acquire_physical_disk_mutex(volume['phys_nums'][0])
@@ -7013,7 +7143,7 @@ def wide_worker(api,root,volume,threshold,block,thermal):
             tr('Podrobnosti v Export CSV. Fronta obnovy se nezměnila.','See Export CSV for details. Refresh queue unchanged.')+'\n','info')
         with api._lock:
             api._progress.update(mode='all_files',done_bytes=stats['scanned_bytes'],used_bytes=used,files_done=stats['scanned_files'],
-                                 skipped=sum(n for n,_ in counts.values()),unknown=inaccessible,finished=finished,pct=None)
+                                 skipped_bytes=sum(b for _,b in counts.values()),skipped=sum(n for n,_ in counts.values()),unknown=inaccessible,finished=finished,pct=None)
             api._stats=stats
             api._status=status+' · '+summary+(' · '+stats['thermal_unknown'] if stats.get('thermal_unknown') else '')
             api._current_file=''
@@ -7135,11 +7265,15 @@ class DiagnosticAPI:
             files=[]
             stats=[]
             signs=[]
+            invalid=set()
             if chosen:
                 rid=chosen['id']
                 stats=age_summary(db.execute("select ts,size,mtime,avg,p5,lim from files where run=? and status='scan'",(rid,)))
-                data=json.loads(db.execute("select data from runs where id=?",(rid,)).fetchone()[0])
-                signs=explain_run(data,stats)
+                data=_history_dict132(db.execute("select data from runs where id=?",(rid,)).fetchone()[0])
+                if data is None:invalid.add(('runs',rid))
+                else:
+                    try:signs=explain_run(data,stats)
+                    except (TypeError,AttributeError,ValueError):invalid.add(('runs',rid))
                 for row in db.execute("select id,ts,path,size,mtime,avg,p5,score,lim from files where run=? and status='scan' order by score desc,id desc",(rid,)):
                     days=data_age(row['ts'],row['mtime'])
                     if (age!=-1 and age_group(days)!=age) or query.lower() not in row['path'].lower():continue
@@ -7147,19 +7281,22 @@ class DiagnosticAPI:
                     files.append(dict(row,days=days,last=recent))
                     if len(files)>=200:break
             delays=[]
-            for row in db.execute("select path,due,done,data from due where disk=? order by id desc limit 1000",(disk,)):
-                x=json.loads(row['data'])
+            for row in db.execute("select id,path,due,done,data from due where disk=? order by id desc limit 1000",(disk,)):
+                x=_history_dict132(row['data'])
+                if x is None or not isinstance(x.get('origin',''),str):
+                    invalid.add(('due',row['id']))
+                    continue
                 if query.lower() not in row['path'].lower():continue
                 delays.append(dict(path=row['path'],days=x.get('days'),due=row['due'],done=row['done'],measured=x.get('measured'),before=x.get('before'),after=x.get('after'),origin=x.get('origin','')[:8],ts=x.get('checked')))
                 if len(delays)>=200:break
-            return dict(runs=runs,chosen=chosen,ages=stats,files=files,signs=signs,delays=delays,methods=method_stats(db,disk),matched=matched_methods(db,disk),retention=retention_summary(db,disk))
+            return dict(runs=runs,chosen=chosen,ages=stats,files=files,signs=signs,delays=delays,methods=method_stats(db,disk,invalid),matched=matched_methods(db,disk,invalid),retention=retention_summary(db,disk,invalid),invalid=len(invalid))
 
     @db_guard131
     def insight_file(self,fid,index=-1):
         with closing(x_db(self)) as db:
             row=db.execute('select * from files where id=? and status=?',(int(fid),'scan')).fetchone()
             if not row:return dict(error='Scan?')
-            details=json.loads(row['extra']).get('detail12')
+            details=_db_object1322(row['extra']).get('detail12')
             trend=[dict(r) for r in db.execute('select ts,status,avg,p5,after from files where disk=? and path=? order by id desc limit 20',(row['disk'],row['path']))]
         if index==-1:return dict(path=row['path'],detail=details,trend=trend)
         with self._lock:
@@ -7185,14 +7322,15 @@ class DiagnosticAPI:
 
     def plan_budget(self,limit,mode,commit=-1):
         with self._lock:
-            if self._running or self._starting or self._closing:return dict(error='Busy')
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):return dict(error='Busy')
             if commit!=-1 and self._dry_queue_ver!=commit:return dict(error='Změna fronty / Queue changed')
             plan=budget_plan(self._last_dry_candidates,float(limit)*2**30,mode,self._opt20['selective'])
             if commit!=-1 and plan['rows']:
+                old=QueueAPI._begin_queue_edit(self)
                 selected={r['path'] for r in plan['rows']}
                 for c in self._last_dry_candidates:c['enabled']=bool(c.get('enabled',True) and c['path'] in selected)
                 self._dry_queue_ver+=1
-                if not self._save_dry_queue_locked():return dict(error=self._queue_error)
+                if not QueueAPI._commit_queue_edit(self,old):return dict(error=self._queue_error)
             return dict(plan,version=self._dry_queue_ver,summary=self._dry_queue_summary_locked())
 
     def game_selection(self,paths):
@@ -7240,7 +7378,7 @@ class DiagnosticAPI:
             return probe_files131(self,cfg,value)
         except Exception as exc:return dict(ok=False,reason='io',error=str(exc))
         finally:
-            with self._lock:self._probing=False
+            with self._lock:self._wizard_probe={};self._probing=False
 
     def diag_preview(self,root):
         try:
@@ -7367,18 +7505,33 @@ class UpdaterAPI:
     def update_ready(self):
         with self._lock:
             stage=getattr(self,'_update_stage',None)
-            if stage is not None and self._checking_start:
-                tmp=stage/('ready-'+uuid.uuid4().hex)
-                try:
-                    with tmp.open('x',encoding='ascii') as f:
-                        f.write(UPDATE_TAG)
-                        f.flush()
-                        os.fsync(f.fileno())
+            if stage is None or not self._checking_start:return True
+        tmp=stage/('ready-'+uuid.uuid4().hex)
+        try:
+            with tmp.open('x',encoding='ascii') as f:
+                f.write(UPDATE_TAG)
+                f.flush()
+                os.fsync(f.fileno())
+            with self._lock:
+                if stage==self._update_stage and self._checking_start:
                     os.replace(tmp,stage/'ready')
-                finally:
-                    tmp.unlink(missing_ok=True)
-                self._checking_start=False
-            return True
+                    self._checking_start=False
+        finally:
+            tmp.unlink(missing_ok=True)
+        return True
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     def install_update(self, tag, digest, restart=True, keep=True, on_exit=False):
         abandoned=None
@@ -7396,6 +7549,7 @@ class UpdaterAPI:
             if not info.get('newer') or info['tag']!=tag or info['sha256']!=digest:
                 raise ValueError('Release changed / Vydání se změnilo')
             cached=_cached_release(info)
+            check_publisher12(cached)
             with self._lock:
                 if self._closing:raise ValueError('Closing')
                 if on_exit:
@@ -7455,14 +7609,20 @@ class UpdaterAPI:
             verify_saved_update(target,expected,verify_signer=False)
             _spawn_app(target)
         elif self._install_plan:
-            _start_worker(*self._install_plan)
+            try:_start_worker(*self._install_plan)
+            except BaseException:
+                _discard_stage132(*self._install_plan[:2])
+                raise
         elif self._exit_release and not self._opt20['diagnostic']:
             info,cached=self._exit_release
             if (self._opt20['install_exit'] and self._opt20['auto_download'] and self._opt20['check_updates']
                     and self._opt20['skipped_release']!=info['tag']):
                 exe=_app_binary()
                 stage=_stage_update(exe,info,cached)
-                _start_worker(exe,stage,info,False,True)
+                try:_start_worker(exe,stage,info,False,True)
+                except BaseException:
+                    _discard_stage132(*(exe,stage))
+                    raise
 
 
 
@@ -7470,7 +7630,7 @@ class UpdaterAPI:
         try:
             if skip:release_version(skip)
             with self._lock:
-                if self._starting or self._running or self._closing:raise ValueError('Busy')
+                if self._starting or self._running or self._closing or getattr(self,'_probing',False):raise ValueError('Busy')
                 auto=enabled is True and download is True and not self._opt20['diagnostic']
                 opt=dict(self._opt20,check_updates=enabled is True,skipped_release=skip,
                          auto_download=auto,install_exit=auto and install is True)
@@ -7545,10 +7705,10 @@ class WizardAPI:
             row=db.execute("select data from runs where mode='DRY-RUN' and target=? and disk=? order by rowid desc limit 1",
                            (target,guid)).fetchone()
             if row:
-                d=json.loads(row['data'])
+                d=_db_object1322(row['data'])
                 policy=d.get('policy') or {}
                 if (d.get('complete12') and not d.get('warning') and not d.get('alarm')
-                    and not d.get('stats',{}).get('errors') and not policy.get('full4')
+                    and not d.get('stats',{}).get('errors') and not (d.get('full4') or (d.get('cfg') or {}).get('full4'))
                     and (not (game.get('game_root') or policy.get('game_root')) or game_settings(game)==game_settings(policy))):
                     return dict(size=d.get('stats',{}).get('scanned_bytes',0))
         return {}
@@ -7561,7 +7721,7 @@ class WizardAPI:
         with closing(x_db(self)) as db:
             row=db.execute("select id,ts,target,data from runs where mode='DRY-RUN' order by rowid desc limit 1").fetchone()
             if not row:return {}
-            d=json.loads(row['data'])
+            d=_db_object1322(row['data'])
             if not isinstance(d.get('stats'),dict):return {}
             policy=d.get('policy') or {}
             return dict(id=row['id'],ts=row['ts'],target=row['target'],status=d.get('status'),stats=d['stats'],
@@ -7596,8 +7756,10 @@ class WizardAPI:
         free=shutil.disk_usage(target).free
         with closing(x_db(self)) as db:
             hold=active_hold(db,disk)
+        wear=wear113(d)
+        hot=(d.get('temp_c') or 0)>=70
         result=dict(guid=disk,free=free,temp=d.get('temp_c'),ntfs=vol.get('fs_type')=='NTFS',
-                    smart='alarm' if x_health(d) else ('unknown' if x_unsafe(d) else 'ok'),
+                    smart='alarm' if x_health(d) or hot or (wear is not None and wear<10) else ('warning' if wear is not None and wear<30 else 'unknown' if x_unsafe(d) else 'ok'),
                     hold=hold['reason'] if hold else '',version=version)
         if not meta and game and game.get('game_root'):
             try:
@@ -7616,7 +7778,7 @@ class WizardAPI:
 class AnalyticsAPI:
     def review_result(self, choice='', version=-1, wizard_cap=None):
         with self._lock:
-            if self._running or self._starting or self._closing:return {}
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):return {}
             report=dict(self._review)
             if report.get('mode')!='DRY-RUN':return report
             if wizard_cap is not None:
@@ -7630,10 +7792,11 @@ class AnalyticsAPI:
             if choice:
                 if version!=self._dry_queue_ver or choice not in ('recommended','all'):
                     return dict(error='Scan changed')
+                old=QueueAPI._begin_queue_edit(self)
                 for item in self._last_dry_candidates:
                     item['enabled']=choice=='all' or recommend_file(item)
                 self._dry_queue_ver+=1
-                if not self._save_dry_queue_locked():return dict(error=self._queue_error)
+                if not QueueAPI._commit_queue_edit(self,old):return dict(error=self._queue_error)
             candidates=self._last_dry_candidates
             best=[c for c in candidates if recommend_file(c)]
             def budget(items):
@@ -7729,9 +7892,14 @@ class AnalyticsAPI:
         return dict(invalid=invalid,runs=runs,run=run,cells=cells,items=items,journal=journal,incidents=incidents,due=due,plan=plan[0] if plan else None,live=self._live20)
 
     def calibration(self,target,block=16):
-        if self._running or self._starting or self._closing or not os.path.isdir(target):
-            return {}
-        return profile12(self,resolve_volume_info(os.path.abspath(target)),int(block)) or {}
+        with self._lock:
+            if self._running or self._starting or self._closing or self._probing:return {}
+            self._probing=True
+        try:
+            if not os.path.isdir(target):return {}
+            return profile12(self,resolve_volume_info(os.path.abspath(target)),int(block)) or {}
+        finally:
+            with self._lock:self._probing=False
 
     def verify_refresh(self,rid):
         with self._lock:
@@ -7746,8 +7914,12 @@ class AnalyticsAPI:
                 if not queue_volume(resolve_volume_info(target))==run['disk'] or not run['disk']:
                     return dict(error='Volume changed / Svazek se změnil')
                 tasks=[]
+                invalid=0
                 for f in db.execute("select * from files where run=? and status='refreshed'",(rid,)):
-                    extra=json.loads(f['extra'])
+                    extra=_history_dict132(f['extra'])
+                    if extra is None:
+                        invalid+=1
+                        continue
                     if not (extra.get('verified12') and extra.get('id_after12') and extra.get('digest12')):continue
                     meta=dict(identity=extra['id_after12'],size=f['size'],mtime=f['mtime'],
                               safe=run['data']['policy'].get('safe',False),sha=extra['digest12'],
@@ -7757,16 +7929,24 @@ class AnalyticsAPI:
                     key=db.execute("insert into due(disk,path,due,boot,data,done) values(?,?,?,'',?,-3)",
                                    (run['disk'],f['path'],int(time.time()),payload)).lastrowid
                     tasks.append(dict(id=key,path=f['path'],disk=run['disk'],data=payload))
-                if not tasks:return dict(error='No SHA-verified files / Bez ověřených souborů')
+                if not tasks:return dict(invalid=invalid,error='No SHA-verified files / Bez ověřených souborů')
                 db.commit()
                 cfg=dict(target=target,method='replace',apply=False,auto_trim=False,full_refresh=False,
                          block_mb=block,planned_volume=run['disk'],thermal_guard=True)
-                result=self._start_job_inner(cfg,'VERIFY',tasks)
-                if not result.get('ok'):
-                    db.executemany("delete from due where id=? and done=-3",[(r['id'],) for r in tasks])
-                    db.commit()
-                return result
-        except (ValueError,OSError,KeyError,sqlite3.Error) as exc:
+                started=False
+                try:
+                    result=self._start_job_inner(cfg,'VERIFY',tasks)
+                    started=bool(result.get('ok'))
+                    return dict(result,invalid=invalid)
+                finally:
+                    if not started:
+                        db.executemany("delete from due where id=? and done=-3",[(r['id'],) for r in tasks])
+                        db.commit()
+
+
+
+
+        except (ValueError,RuntimeError,TypeError,AttributeError,OSError,KeyError,sqlite3.Error) as exc:
             return dict(error=str(exc))
         finally:
             with self._lock:self._starting=False
@@ -7785,7 +7965,7 @@ class AnalyticsAPI:
                     lookup[metric]={}
                 verified_maps=recheck_maps12(db,rid) if rechecked else {}
                 for row in db.execute("select extra,path from files where run=? and status='refreshed'",(rid,)):
-                    e=json.loads(row[0])
+                    e=_db_object1322(row[0])
                     if rechecked:e['post12']=verified_maps.get(row[1],[])
                     if not e.get('post12'):continue
                     post={k:n for k,n,*_ in e['post12']}
@@ -7803,7 +7983,7 @@ class AnalyticsAPI:
                        on a.disk=b.disk and a.path=b.path and a.size=b.size and a.mtime=b.mtime
                        where a.run=? and b.run=? and a.status='scan' and b.status='scan' and a.avg>0 and b.avg>0"""
                 for path,now,then,ne,oe in db.execute(sql,(rid,other)):
-                    aa,bb=json.loads(ne),json.loads(oe)
+                    aa,bb=_db_object1322(ne),_db_object1322(oe)
                     if aa.get('busy') or bb.get('busy') or not aa.get('id_before12') or aa['id_before12']!=bb.get('id_before12'):continue
                     changed.append([path,then,now,round(100*(now/then-1),1)])
                 result.update(matched=len(changed),changes=sorted(changed,key=lambda r:r[3])[:100])
@@ -7817,19 +7997,37 @@ class AnalyticsAPI:
 
     @db_guard131
     def decline12(self,fid):
-        return trend12([r for r in self.lab_trend(fid) if r['status'] in ('scan','verified')])
+        rows=self.lab_trend(fid)
+        if isinstance(rows,dict):return rows
+        return trend12([r for r in rows if r['status'] in ('scan','verified')])
 
     @db_guard131
     def lab_export(self,rid):
         try:
             with closing(x_db(self)) as db:content=x_report_html(db,str(rid),self._lang)
+            path=os.path.join(self._data_dir,'sgr-report-'+uuid.uuid4().hex[:12]+'.html')
+            with open(path,'x',encoding='utf-8') as f:f.write(content)
+            return path
         except (ValueError,sqlite3.Error,OSError) as exc:return dict(error=str(exc))
-        path=os.path.join(self._data_dir,'sgr-report-'+uuid.uuid4().hex[:12]+'.html')
-        with open(path,'x',encoding='utf-8') as f:f.write(content)
-        return path
 
 
 class QueueAPI:
+    def _begin_queue_edit(self):
+        meta=getattr(self,'_last_dry_meta',None)
+        return ([dict(c) for c in self._last_dry_candidates],dict(meta) if meta is not None else None,
+                self._dry_queue_ver,getattr(self,'_queue_persisted',False),getattr(self,'_queue_reloaded',False))
+
+    def _commit_queue_edit(self,old):
+        self._editing_queue=True
+        try:
+            if self._save_dry_queue_locked():return True
+            if not getattr(self,"_queue_error",""):self._queue_error=_tr(getattr(self,"_lang","en"),'Frontu nelze uložit.','Cannot save queue.')
+        except (OSError,ValueError,TypeError) as exc:
+            self._queue_error=str(exc)
+        finally:self._editing_queue=False
+        self._last_dry_candidates,self._last_dry_meta,self._dry_queue_ver,self._queue_persisted,self._queue_reloaded=old
+        return False
+
     def _save_dry_queue_locked(self) -> bool:
         try:
             if not self._last_dry_candidates or not self._last_dry_meta:
@@ -7846,6 +8044,7 @@ class QueueAPI:
             self._queue_persisted=False
             self._queue_error=_tr(self._lang,'Frontu nelze uložit. Zkontroluj oprávnění a volné místo. Zopakuj Scan.',
                                   'Could not save queue. Check permissions and free space. Repeat Scan.')
+            if getattr(self,"_editing_queue",False):return False
             # Quarantine stale data if the filesystem still allows a rename.
             try:os.replace(self._queue_path,self._queue_path+'.stale')
             except FileNotFoundError:pass
@@ -7861,17 +8060,21 @@ class QueueAPI:
             with open(self._queue_path, "r", encoding="utf-8") as f:
                 raw = json.load(f)
             if not isinstance(raw, dict):
-                return
+                raise ValueError('Invalid queue structure')
             cands_raw = raw.get("candidates")
             meta_raw = raw.get("meta")
             if not isinstance(cands_raw, list) or not isinstance(meta_raw, dict) or not cands_raw:
-                return
+                raise ValueError('Invalid queue structure')
             clean_cands: List[Dict[str, Any]] = []
             for c in cands_raw:
                 if not isinstance(c, dict) or not c.get("win_path") or not c.get("path"):
                     continue
+                if any(type(c.get(k)) is not int or c[k]<0 for k in ('size','mtime_ns')):
+                    raise ValueError('Invalid size or mtime_ns')
+                if not all(isinstance(c[k],str) for k in ('path','win_path')) or _path_key(c['path'])!=_path_key(c['win_path']):
+                    raise ValueError('Queue path mismatch')
                 clean_cands.append({
-                    "path": str(c["path"]),
+                    "path": os.path.normpath(display_path(c["path"])),
                     "win_path": str(c["win_path"]),
                     "size": int(c.get("size", 0)),
                     "mtime_ns": int(c.get("mtime_ns", 0)),
@@ -7882,6 +8085,7 @@ class QueueAPI:
                     **{k:c[k] for k in ('identity','ranges','metrics') if k in c},
                     "enabled": bool(c.get("enabled", True)),
                 })
+            if len(clean_cands)!=len(cands_raw):raise ValueError('Invalid queue item')
             if clean_cands:
                 try:
                     t_val = float(meta_raw.get("threshold", 0.0))
@@ -7895,8 +8099,10 @@ class QueueAPI:
                 self._queue_persisted = True
                 self._queue_reloaded = True
                 self._dry_queue_ver = 1
-        except (OSError, ValueError, TypeError):
-            pass
+        except (OSError,ValueError,TypeError,KeyError,OverflowError,RecursionError) as exc:
+            self._queue_error=_tr(self._lang,'Frontu nelze načíst: ','Cannot read queue: ')+str(exc)
+            self._emit_log(self._queue_error+'\n','warn')
+
 
     def _empty_progress(self) -> Dict[str, Any]:
         return {
@@ -7980,19 +8186,20 @@ class QueueAPI:
             if expected_version != self._dry_queue_ver:
                 return dict(ok=False,error=_tr(self._lang,"Fronta se změnila. Zkontroluj výběr.","Queue changed. Review selection."),
                             dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
-            if self._running or self._starting or self._closing:
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze frontu měnit.", "Cannot modify queue while a job is running.")}
             if not isinstance(disabled_paths, (list, tuple, set)):
                 return dict(ok=False,error='Invalid selection')
             if any(not isinstance(p,str) or not p.strip() for p in disabled_paths):
                 return dict(ok=False,error='Invalid path')
-            dis_set = {os.path.normcase(str(p)) for p in disabled_paths}
+            old=self._begin_queue_edit()
+            dis_set = {_path_key(p) for p in disabled_paths}
             for c in self._last_dry_candidates:
-                c["enabled"] = os.path.normcase(str(c.get("path", ""))) not in dis_set
+                c["enabled"] = _path_key(c["path"]) not in dis_set
             if sort_mode and sort_mode != "keep":
                 self._last_dry_candidates = sort_dry_candidates(self._last_dry_candidates, sort_mode)
             self._dry_queue_ver += 1
-            if not self._save_dry_queue_locked():
+            if not self._commit_queue_edit(old):
                 return dict(ok=False,error=self._queue_error,dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             q = self._dry_queue_summary_locked()
             ver = self._dry_queue_ver
@@ -8003,16 +8210,17 @@ class QueueAPI:
             if expected_version != self._dry_queue_ver:
                 return dict(ok=False,error=_tr(self._lang,"Fronta se změnila. Zkontroluj výběr.","Queue changed. Review selection."),
                             dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
-            if self._running or self._starting or self._closing:
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze z fronty mazat.", "Cannot remove queue items while a job is running.")}
             if not isinstance(paths, (list, tuple, set)):
                 paths = []
-            rem_set = {os.path.normcase(str(p)) for p in paths}
+            rem_set = {_path_key(p) for p in paths}
             if not rem_set:
                 return {"ok": True, "dry_queue": self._dry_queue_summary_locked(), "dry_queue_ver": self._dry_queue_ver}
+            old=self._begin_queue_edit()
             self._last_dry_candidates = [
                 c for c in self._last_dry_candidates
-                if os.path.normcase(str(c.get("path", ""))) not in rem_set
+                if _path_key(c["path"]) not in rem_set
             ]
             if not self._last_dry_candidates:
                 self._last_dry_meta = None
@@ -8020,7 +8228,7 @@ class QueueAPI:
                 self._last_dry_meta["count"] = len(self._last_dry_candidates)
                 self._last_dry_meta["total_bytes"] = sum(int(c.get("size", 0)) for c in self._last_dry_candidates)
             self._dry_queue_ver += 1
-            if not self._save_dry_queue_locked():
+            if not self._commit_queue_edit(old):
                 return dict(ok=False,error=self._queue_error,dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             q = self._dry_queue_summary_locked()
             ver = self._dry_queue_ver
@@ -8031,12 +8239,13 @@ class QueueAPI:
             if expected_version != self._dry_queue_ver:
                 return dict(ok=False,error=_tr(self._lang,"Fronta se změnila. Zkontroluj výběr.","Queue changed. Review selection."),
                             dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
-            if self._running or self._starting or self._closing:
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze frontu vyčistit.", "Cannot clear queue while a job is running.")}
+            old=self._begin_queue_edit()
             self._last_dry_candidates = []
             self._last_dry_meta = None
             self._dry_queue_ver += 1
-            if not self._save_dry_queue_locked():
+            if not self._commit_queue_edit(old):
                 return dict(ok=False,error=self._queue_error,dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             q = self._dry_queue_summary_locked()
             ver = self._dry_queue_ver
@@ -8382,6 +8591,7 @@ class JobAPI:
                 "thermal_guard": bool(raw_cfg.get("thermal_guard", True)),
                 "thermal_max_c": thermal_max_c,
                 "fs_type": fs_type,
+                "trim_volume": dict(vol_info),
                 "vol_guid": vol_info.get("vol_guid", ""),
                 "real_root": vol_info.get("real_root", ""),
                 "final_target": vol_info.get("final_path", abs_target),
@@ -8477,7 +8687,39 @@ class JobAPI:
         return {"ok": True}
 
 
+def _trim_volume1322(current,expected,drive):
+    return bool(expected.get('vol_guid') and expected.get('phys_nums') and current.get('is_ready')
+                and current.get('final_path') and not current.get('is_subst')
+                and current.get('drive_type')==DRIVE_FIXED and current.get('fs_type')=='NTFS'
+                and (current.get('real_root') or '').upper()==drive.upper()+'\\'
+                and all(current.get(k)==expected.get(k) for k in ('vol_guid','vol_serial','phys_nums','real_root','drive_type','fs_type')))
+
+def _guard_worker1322(fn):
+    from functools import wraps
+    @wraps(fn)
+    def protected(self,*args,**kwargs):
+        try:
+            return fn(self,*args,**kwargs)
+        except BaseException as exc:
+            with self._lock:
+                owner=self._worker_thread in (None,threading.current_thread())
+            if owner:
+                try:self._release_active_disk_mutex()
+                finally:
+                    with self._lock:
+                        self._worker_thread=None
+                        self._running=False
+                        self._job_kind=self._current_file=''
+                        self._status='Error / Chyba: '+str(exc)
+                        self._progress['finished']=False
+                        self._pause_event.clear()
+            raise
+        finally:
+            set_prevent_sleep(False)
+    return protected
+
 class WorkerAPI:
+    @_guard_worker1322
     def _worker_run(self, cfg: Dict[str, Any]) -> None:
         set_prevent_sleep(True)
         lang = self._lang
@@ -8528,9 +8770,10 @@ class WorkerAPI:
         v3 = method=="move" and not strict_move
         partial = {}
         pending = {}
+        outside=set()
         if apply_mode:
             done_set = load_done_log(self._log_path, log_thresh, full_refresh or cfg.get("full4"),
-                                     pending, move_mode and verify_move_sha, partial if move_mode else None, disk=cfg.get("disk20"))
+                                     pending, move_mode and verify_move_sha, partial if move_mode else None, disk=cfg.get("disk20"),target=target_path,outside=outside if use_dry_queue else None)
             if ignore_log:done_set.clear()
         safety_reason = ""
         retry_items = []
@@ -8926,10 +9169,13 @@ class WorkerAPI:
             set_status(title,'',stats)
             emit(title+'\n','info')
         try:
+            for other in sorted(outside):
+                emit(_tr(lang,'Starý záznam na jiné jednotce: ','Legacy record on another drive: ')+other+'\n','info')
             if cfg.get('x20'):
                 self._live20={}
                 self._review={}
                 session=XRun(self,cfg,target_drive_letter)
+                session.verify_guard=check_thermal_guard
                 sm=session.data['before']
                 if apply_mode and active_hold(session.db,session.disk):
                     raise RuntimeError('SMART · Scan V4')
@@ -8943,7 +9189,7 @@ class WorkerAPI:
                 if x_health(sm):
                     if apply_mode and (session.strict or session.opt.get('smart_guard')):
                         raise RuntimeError(smart_warning(lang))
-                    emit(smart_warning(lang)+'\\n','warn')
+                    emit(smart_warning(lang)+'\n','warn')
                 if apply_mode and (session.strict or session.opt.get('smart_guard')) and x_unsafe(sm):
 
                     raise RuntimeError(_tr(lang,'SMART nebo teplota chybí, případně disk hlásí problém. Zápis zablokován.','SMART or temperature unavailable or drive warning. Writes blocked.'))
@@ -8983,22 +9229,37 @@ class WorkerAPI:
                 stats["move_mode"] = "V2" if hybrid else ("V3" if v3 else "NTFS Move")
                 if session:
                     for row in session.db.execute("select id,path,data from journal where stage='PARTIAL_MOVE' and closed=0 order by id desc"):
-                        meta=json.loads(row["data"])
+                        meta=_db_object1322(row["data"])
                         if meta.get("disk")!=session.disk or not meta.get("identity"):
                             continue
-                        k=(os.path.normcase(row["path"]),int(meta["size"]),int(meta["mtime"]))
+                        k=(_path_key(row["path"]),int(meta["size"]),int(meta["mtime"]))
                         if k not in done_set and k not in pending:
                             partial.setdefault(k,dict(meta,jid=row["id"],pre_sha=meta.get("sha")))
             if apply_mode and session:
                 for row in session.db.execute("select id,path,data from journal where stage='PENDING_VERIFY' and closed=0 order by id"):
-                    meta=json.loads(row['data'])
+                    meta=_db_object1322(row['data'])
                     if meta.get('disk')!=session.disk or not meta.get('identity') or not meta.get('sha'):
                         continue
-                    k = (os.path.normcase(row['path']),int(meta['size']),int(meta['mtime']))
+                    k = (_path_key(row['path']),int(meta['size']),int(meta['mtime']))
                     partial.pop(k,None)
+                    if pending.get(k,{}).get('status')=='sha_mismatch' or pending.get(k,{}).get('sha_status')=='sha_mismatch':continue
                     pending[k]=dict(jid=row['id'],identity=meta['identity'],pre_sha=meta['sha'],
                             disk=session.disk,safe=meta.get('safe'),data_only4=meta.get('data_only4'),sha_status=meta.get('reason'),first_mismatch=meta.get('first_mismatch'),retry_sha=meta.get('retry_sha'),
                         size=k[1],mtime_ns=k[2],path=row['path'],engine='ntfs_move')
+            if use_dry_queue and pending:
+                selected={(_path_key(c['path']),int(c['size']),int(c['mtime_ns'])) for c in dry_snapshot}
+                unchecked={(_path_key(c['path']),int(c['size']),int(c['mtime_ns'])) for c in dry_all_snapshot if not c.get('enabled',True)}-selected
+                for key,rec in pending.items():
+                    path=display_path(rec['path'])
+                    mismatch=rec.get('status')=='sha_mismatch' or rec.get('sha_status')=='sha_mismatch'
+                    if key in unchecked and not mismatch and rec.get('sha_status')!='mapping_error':
+                        emit(_tr(lang,'Nevybráno, čeká na ověření: ','Unselected, pending verification: ')+path+'\n','warn')
+                        continue
+                    if rec.get('sha_status')=='mapping_error':
+                        raise MoveSafetyStop('APPLY blocked · NTFS mapping · '+path)
+                    if mismatch or key not in selected:
+                        why=_tr(lang,'Neshoda SHA-256','SHA-256 mismatch') if mismatch else _tr(lang,'Čeká na ověření mimo výběr','Pending outside selection')
+                        raise MoveSafetyStop('APPLY blocked · '+why+' · '+path)
             if hybrid and (cfg.get("move_unavailable") or not target_drive_letter):
                 emit(_tr(lang,"[NTFS] Move nedostupný. Pouze běžná data. Pro systémové soubory spusť jako správce na místním NTFS.\n",
                               "[NTFS] Move unavailable. Regular data only. For system files run as administrator on local NTFS.\n"),"warn")
@@ -9073,7 +9334,7 @@ class WorkerAPI:
             pending_here = set()
 
             def verify_pending():
-                key = (os.path.normcase(clean_path),file_size,mtime_ns)
+                key = (_path_key(clean_path),file_size,mtime_ns)
                 rec = pending.get(key)
                 if not rec:
                     return False
@@ -9208,7 +9469,7 @@ class WorkerAPI:
                     if session.opt['safe'] and dry_meta_in.get('ts'):
                         try:expired_day=v4_age(dry_meta_in,lang)>=86400
                         except ValueError as exc:raise MoveSafetyStop(str(exc)) from exc
-                    if expired_day and not cfg.get('full4') and not session.opt['selective'] and not partial.get((os.path.normcase(clean_p),fsize,orig_mtime_ns)):
+                    if expired_day and not cfg.get('full4') and not session.opt['selective'] and not partial.get((_path_key(clean_p),fsize,orig_mtime_ns)):
                         if not (math.isfinite(pre_avg) and pre_avg>0 and pre_p5 is not None and math.isfinite(pre_p5) and pre_p5>=0):
                             raise SourceModifiedError('V4 retest')
                         if pre_avg>=threshold and (avg_only or pre_p5>=threshold*.6):
@@ -9224,7 +9485,7 @@ class WorkerAPI:
                     check_thermal_guard(clean_p,force_now=True)
                 x_guard(win_p,snapshot)
                 check_move_handle(locked_handle,snapshot)
-                entry_key=(os.path.normcase(clean_p),fsize,orig_mtime_ns)
+                entry_key=(_path_key(clean_p),fsize,orig_mtime_ns)
                 old=partial.get(entry_key)
                 previous=[]
                 # A freshly measured and explicitly confirmed queue may start from scratch
@@ -9351,8 +9612,8 @@ class WorkerAPI:
                         rec["jid"] = session.jid
                         session.capture=False
                         session.phase("PENDING_VERIFY",first_mismatch=first_mismatch,retry_sha=post_sha if reason=='sha_mismatch' else None,data_only4=bool(cfg.get("data_only4")),sha=pre_sha,identity=snapshot,reason=reason,detail=str(detail))
-                    moved_here.add((os.path.normcase(clean_p),fsize,orig_mtime_ns))
-                    pending_here.add((os.path.normcase(clean_p),fsize,orig_mtime_ns))
+                    moved_here.add((_path_key(clean_p),fsize,orig_mtime_ns))
+                    pending_here.add((_path_key(clean_p),fsize,orig_mtime_ns))
                     write_jsonl_record(rec)
                     if log_file: log_file.flush()
                     stats["pending_verify"] += 1
@@ -9362,11 +9623,11 @@ class WorkerAPI:
                         done_dry_indices.discard(item_idx)
                     write_csv_row(pt_id or alloc_pt_id(),cum_gib,size_mib,before_avg,before_p5,None,reason,"NTFS Move",clean_p)
                     emit(_tr(lang,"[NTFS] Čeká na ověření","[NTFS] Pending verification")+f" · {clean_p} · {detail}\n","warn")
-                    pending[(os.path.normcase(clean_p),fsize,orig_mtime_ns)] = rec
+                    pending[(_path_key(clean_p),fsize,orig_mtime_ns)] = rec
 
                 if audit.get("map_error"):
                     stats["map_errors"]+=1
-                    partial.pop((os.path.normcase(clean_p),fsize,orig_mtime_ns),None)
+                    partial.pop((_path_key(clean_p),fsize,orig_mtime_ns),None)
                     pending_record("mapping_error",audit["map_error"])
                     if session:
                         session.data['alarm']=v4_hold(session.db,session.disk,dict(path=clean_p,expected=pre_sha),"Mapping error / manual verification required")
@@ -9392,10 +9653,17 @@ class WorkerAPI:
                             if session:
                                 session.phase("PENDING_VERIFY",sha=pre_sha,identity=snapshot,first_mismatch=first_mismatch,
                                               reason="retry_sha",data_only4=bool(cfg.get("data_only4")))
-                            after_avg,_,_,post_bytes,post_sha = scan_file_blocks(
+                            if session:
+                                session.after_blocks=[]
+                                session.start_capture()
+                            try:
+                                after_avg,_,_,post_bytes,post_sha = scan_file_blocks(
                                 win_p,buf,block_size,self._stop_event,self._pause_event,
                                 use_backup_semantics=use_backup_semantics,compute_sha=True,file_size_hint=fsize,
                                 scan_identity=snapshot,progress_cb=_sub_cb(0.75,1.0,"Retry SHA"))
+                            finally:
+                                if session:session.capture=False
+                            if session:session.after_blocks=session.blocks
                             if post_bytes!=fsize or not post_sha:
                                 pending_record("incomplete_retry",f"{post_bytes}/{fsize}")
                                 raise MoveSafetyStop("Incomplete SHA-256 retry · "+clean_p)
@@ -9416,7 +9684,7 @@ class WorkerAPI:
                         pending_record("modified_during_move")
                         raise MoveSafetyStop("File changed during verification · "+clean_p)
                     except (MoveSafetyStop,StopRequested):
-                        if (os.path.normcase(clean_p),fsize,orig_mtime_ns) not in moved_here:
+                        if (_path_key(clean_p),fsize,orig_mtime_ns) not in moved_here:
                             pending_record("verify_stopped")
                         raise
                     except OSError as err:
@@ -9621,13 +9889,13 @@ class WorkerAPI:
                             else:
                                 win_path, file_size, mtime_ns = item[:3]
                             clean_path = display_path(win_path)
-                            rec_pending=pending.get((os.path.normcase(clean_path),file_size,mtime_ns))
+                            rec_pending=pending.get((_path_key(clean_path),file_size,mtime_ns))
                             if rec_pending and session:
                                 try:
-                                    normalized=os.path.normcase(os.path.normpath(display_path(clean_path)))
+                                    normalized=_path_key(clean_path)
                                     denied=(os.path.normcase(clean_path)!=normalized or
-                                        (use_dry_queue and os.path.normcase(os.path.normpath(display_path(item.get('path',''))))!=normalized) or
-                                        (rec_pending.get('disk')!=session.disk and
+                                        (use_dry_queue and _path_key(item.get('path',''))!=normalized) or
+                                        (str(rec_pending.get('disk') or '').upper()!=session.disk and
                                          (rec_pending.get('disk') or not session.disk or not rec_pending.get('pre_sha') or
                                           rec_pending.get('identity')!=x_fingerprint(os.lstat(win_path)))) or
                                         x_excluded(clean_path,session.opt) or
@@ -9657,7 +9925,7 @@ class WorkerAPI:
                         if use_dry_queue:
                             cand = item
                             win_path = str(cand["win_path"])
-                            clean_path = str(cand.get("path") or display_path(win_path))
+                            clean_path = os.path.normpath(display_path(str(cand.get("path") or win_path)))
                             expected_size = int(cand["size"])
                             expected_mtime_ns = int(cand["mtime_ns"])
                             avg_mb = cand.get("avg")
@@ -9674,7 +9942,7 @@ class WorkerAPI:
                                 update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
 
                             if cfg.get('queue_volume'):
-                                if (os.path.normcase(display_path(win_path))!=os.path.normcase(clean_path) or
+                                if (_path_key(win_path)!=_path_key(clean_path) or
                                         queue_volume(resolve_volume_info(clean_path))!=cfg['queue_volume']):
                                     raise MoveSafetyStop(_tr(lang,'Změna cílového svazku. Zopakuj Scan.','Target volume changed. Repeat Scan.'))
                                 try:
@@ -9693,7 +9961,7 @@ class WorkerAPI:
                                 identity=cand.get('identity',[])
                                 if session.strict:
                                     try:
-                                        if os.path.normcase(display_path(win_path))!=os.path.normcase(clean_path):raise ValueError()
+                                        if _path_key(win_path)!=_path_key(clean_path):raise ValueError()
                                         if os.path.normcase(os.path.commonpath([target_path,clean_path]))!=os.path.normcase(os.path.normpath(target_path)):raise ValueError()
                                         if x_disk_id(resolve_volume_info(clean_path))!=session.disk:raise ValueError()
                                         x_guard(win_path,identity)
@@ -9844,7 +10112,7 @@ class WorkerAPI:
                                     seen_queue_inodes.add(ino_key)
 
                             if not ignore_log:
-                                key = (os.path.normcase(clean_path), file_size, mtime_ns)
+                                key = (_path_key(clean_path), file_size, mtime_ns)
                                 if key in done_set:
                                     stats["log_skipped"] += 1
                                     done_dry_indices.add(item_idx)
@@ -9927,7 +10195,7 @@ class WorkerAPI:
                                     emit(f"[Stat] {clean_path} · {err}\n","err")
                                     continue
                             if apply_mode and not ignore_log:
-                                key = (os.path.normcase(clean_path), file_size, mtime_ns)
+                                key = (_path_key(clean_path), file_size, mtime_ns)
                                 if key in done_set:
                                     stats["log_skipped"] += 1
                                     prog_done_bytes += file_size
@@ -10030,12 +10298,12 @@ class WorkerAPI:
                                             continue
                                     if not cfg.get('full4') or cfg.get('measure4'):
                                         session.result(clean_path,file_size,mtime_ns,avg_mb,p5_mb,threshold,bool(confirmed),confirmed)
-                                    if session.opt['selective'] and not confirmed:
-                                        if avg_mb<threshold or (not avg_only and p5_mb<p5_threshold):
-                                            stats['jitter_files']+=1
-                                            prog_done_bytes+=read_bytes
-                                            prog_files_done+=1
-                                            continue
+
+
+
+
+
+
                                 stats["scanned_files"] += 1
                                 stats["scanned_bytes"] += read_bytes
                                 cum_gib = stats["scanned_bytes"] / (1024 ** 3)
@@ -10085,6 +10353,15 @@ class WorkerAPI:
                                     update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
                                     continue
 
+                                if session and session.opt['selective'] and not confirmed:
+                                    stats['jitter_files']+=1
+                                    stats['jitter_bytes']+=read_bytes
+                                    self._add_graph_point(dict(id=cur_pt_id,path=clean_path,size_mib=size_mib,cum_gib=cum_gib,avg=avg_mb,p5=p5_mb,after_avg=None,status='jitter',engine=''))
+                                    write_csv_row(cur_pt_id,cum_gib,size_mib,avg_mb,p5_mb,None,'jitter','',clean_path)
+                                    prog_done_bytes+=read_bytes
+                                    prog_files_done+=1
+                                    update_progress(in_flight_bytes=0,cur_file_pct=None,cur_phase='')
+                                    continue
                                 if session and session.opt['selective'] and confirmed:
                                     confirm_tag='Selective · confirmed'
                                 elif no_jitter:
@@ -10095,6 +10372,11 @@ class WorkerAPI:
                                             win_path, slowest_off, buf, block_size,
                                             use_backup_semantics=use_backup_semantics,
                                         )
+                                    except SourceModifiedError:
+                                        stats['modified_skipped']+=1
+                                        prog_done_bytes+=read_bytes
+                                        prog_files_done+=1
+                                        continue
                                     except OSError as e:
                                         check_media(e,clean_path)
                                         stats["errors"] += 1
@@ -10139,6 +10421,7 @@ class WorkerAPI:
                                                 if len(cand_offsets) >= 2:
                                                     break
                                             probe_speeds = [retest_mb]
+                                            changed_probe=False
                                             all_fast = bool(cand_offsets)
                                             for p_off in cand_offsets:
                                                 check_pause_and_stop(self._stop_event, self._pause_event)
@@ -10151,12 +10434,20 @@ class WorkerAPI:
                                                     if sp < threshold:
                                                         all_fast = False
                                                         break
+                                                except SourceModifiedError:
+                                                    changed_probe=True
+                                                    break
                                                 except OSError as err:
                                                     check_media(err,clean_path)
                                                     if session and session.strict:
                                                         raise MoveSafetyStop(_tr(lang,'Neúspěšný retest','Retest failed')+' · '+clean_path+' · '+str(err)) from err
                                                     all_fast = False
                                                     break
+                                            if changed_probe:
+                                                stats['modified_skipped']+=1
+                                                prog_done_bytes+=read_bytes
+                                                prog_files_done+=1
+                                                continue
                                             if all_fast:
                                                 is_jitter_hit = True
                                                 retest_mb = min(probe_speeds)
@@ -10200,6 +10491,11 @@ class WorkerAPI:
                                             win_path, slowest_off, buf, block_size,
                                             use_backup_semantics=use_backup_semantics,
                                         )
+                                    except SourceModifiedError:
+                                        stats['modified_skipped']+=1
+                                        prog_done_bytes+=read_bytes
+                                        prog_files_done+=1
+                                        continue
                                     except OSError as e:
                                         check_media(e,clean_path)
                                         stats["errors"] += 1
@@ -10359,7 +10655,7 @@ class WorkerAPI:
                             need_tbw_bytes = file_size
                         if move_spans is not None:
                             need_tbw_bytes=sum(b-a for a,b in move_spans)*vol_ctx.cluster_size
-                        resume=partial.get((os.path.normcase(clean_path),file_size,mtime_ns))
+                        resume=partial.get((_path_key(clean_path),file_size,mtime_ns))
                         if resume and prefer_move and vol_ctx is not None:
                             # Exact budget is enforced against fresh extents under the lock.
                             need_tbw_bytes=0
@@ -10739,7 +11035,7 @@ class WorkerAPI:
                     if stats["integrity_errors"]:
                         emit(f"SHA-256 · {stats['integrity_errors']}\n","err")
                 if stats["moved_unverified"]:
-                    emit(_tr(lang, f"NTFS Move bez SHA:     {stats['moved_unverified']} souborů\n", f"NTFS Move (no SHA):    {stats['moved_unverified']} files\n"), "warn")
+                    emit(_tr(lang, f"NTFS Move bez potvrzené SHA:     {stats['moved_unverified']} souborů\n", f"NTFS Move (SHA unverified):    {stats['moved_unverified']} files\n"), "warn")
                 if stats["partial_moves"]:
                     emit(_tr(lang, f"Částečné NTFS Move:    {stats['partial_moves']} přerušených přesunů\n", f"Partial NTFS Moves:    {stats['partial_moves']} interrupted moves\n"), "warn")
                 if stats["recovered_replace_warnings"]:
@@ -10763,7 +11059,7 @@ class WorkerAPI:
                 if stats["cloud_apply_skipped"]:
                     emit(_tr(lang, f"Cloud-sync (bez zp):   {stats['cloud_apply_skipped']} souborů\n", f"Cloud-sync (no write): {stats['cloud_apply_skipped']} files\n"), "warn")
             elif not full_refresh:
-                can_publish_dry_sum = (not cfg.get("xmode") and not root_blocked_onedrive and not unreadable_dirs and (scan_completed_ok or stopped_by_user))
+                can_publish_dry_sum = (not (strict_move and (not scan_completed_ok or stopped_by_user or safety_reason or stats["errors"])) and not cfg.get("xmode") and not root_blocked_onedrive and not unreadable_dirs and (scan_completed_ok or stopped_by_user))
                 if not can_publish_dry_sum:
                     emit(
                         _tr(
@@ -10787,7 +11083,7 @@ class WorkerAPI:
                         "ok",
                     )
                 elif not stopped_by_user:
-                    emit(_tr(lang, "Fronta pro APPLY:      0 studených souborů (fronta vyčištěna).\n", "Queue for APPLY:       0 cold files (queue cleared).\n"), "info")
+                    emit(_tr(lang, "Fronta pro APPLY:      0 studených souborů.\n", "Queue for APPLY:       0 cold files.\n"), "info")
                 else:
                     emit(_tr(lang, "Fronta pro APPLY:      Uložená fronta zůstala zachována (DRY-RUN zastaven bez nálezů).\n", "Queue for APPLY:       Saved queue preserved (DRY-RUN stopped with no hits).\n"), "info")
             if stats["hardlink_dedup"]:
@@ -10828,6 +11124,7 @@ class WorkerAPI:
             if not safety_reason and not stopped_by_user and not tbw_limit_reached and not root_blocked_onedrive:
                 if file_pass:
                     update_progress(cur_phase=_tr(lang,'Dokončeno','Done'))
+                    with self._lock:self._progress['finished']=bool(scan_completed_ok and not stats['errors'] and not unreadable_dirs)
                 elif prog_mode == "exact":
                     update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase=_tr(lang, "Dokončeno", "Done"), force_pct=100.0)
                 else:
@@ -10983,7 +11280,7 @@ class WorkerAPI:
                 try:
                     current=resolve_volume_info(launch_auto_trim_drive+'\\')
                     with closing(x_db(self)) as db:
-                        if (not queue_volume(current) or (cfg.get('disk20') and x_disk_id(current)!=cfg['disk20']) or
+                        if (not _trim_volume1322(current,cfg.get('trim_volume',{}),launch_auto_trim_drive) or (cfg.get('disk20') and x_disk_id(current)!=cfg['disk20']) or
                             active_hold(db,x_disk_id(current))):
                             raise ValueError('Volume changed or blocked')
                 except (OSError,ValueError,sqlite3.Error) as err:
@@ -11015,7 +11312,7 @@ class WorkerAPI:
                         self._progress["cur_phase"] = "Auto-TRIM"
                         self._pause_event.clear()
                         try:
-                            t_trim = threading.Thread(target=self._worker_trim, args=(launch_auto_trim_drive,), daemon=True)
+                            t_trim = threading.Thread(target=self._worker_trim, args=(launch_auto_trim_drive,cfg["trim_volume"]), daemon=True)
                             self._worker_thread = t_trim
                             t_trim.start()
                             auto_trim_started = True
@@ -11037,7 +11334,7 @@ class WorkerAPI:
                         f"{final_msg} (Auto-TRIM selhal: {auto_trim_err})",
                         f"{final_msg} (Auto-TRIM failed: {auto_trim_err})",
                     )
-                set_prevent_sleep(False)
+
                 self._release_active_disk_mutex()
                 with self._lock:
                     self._running = False
@@ -11068,19 +11365,22 @@ def _recovery_parent(stack,path,disk,target):
     parent=Path(path).parent
     if not disk or os.path.commonpath([os.path.normcase(target),os.path.normcase(str(parent))])!=os.path.normcase(target):
         raise ValueError('Recovery outside recorded target')
+    serials=set()
     for folder in (*reversed(parent.parents),parent):
         win=to_win32_path(str(folder))
         h=kernel32.CreateFileW(win,0,FILE_SHARE_READ|FILE_SHARE_WRITE,None,OPEN_EXISTING,
-            FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,None)
+            FILE_FLAG_OPEN_NO_RECALL|FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,None)
         if not is_valid_handle(h):raise ctypes.WinError(ctypes.get_last_error())
         stack.callback(kernel32.CloseHandle,h)
         info=BY_HANDLE_FILE_INFORMATION()
         if not kernel32.GetFileInformationByHandle(h,ctypes.byref(info)):raise ctypes.WinError(ctypes.get_last_error())
+        serials.add(info.dwVolumeSerialNumber)
         if info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):
             raise ValueError('Redirected or offline recovery directory')
     v=resolve_volume_info(str(parent))
-    if v.get('is_subst') or not v.get('vol_guid') or x_disk_id(v)!=disk or not v.get('final_path'):
+    if not v.get('is_ready') or not v.get('phys_nums') or serials!={v.get('vol_serial')} or v.get('is_subst') or not v.get('vol_guid') or x_disk_id(v)!=disk or not v.get('final_path'):
         raise ValueError('Recovery volume changed')
+    return v
 
 def _reserve_volume132(stack,target,disk,volume=None):
     v=volume or resolve_volume_info(target)
@@ -11110,6 +11410,12 @@ def _read_recovery132(handle,identity,dest=None):
     check_move_handle(handle,identity)
     return digest.hexdigest()
 
+def _copy_path1322(path,fragment):
+    suffix=('.unverified-' if fragment else '.recovered-')+uuid.uuid4().hex
+    name=Path(path).name.encode('utf-16-le','surrogatepass')[:2*(255-len(suffix))].decode('utf-16-le','ignore')
+    return str(Path(path).with_name(name+suffix))
+
+
 def _recover_copy131(p,d,which=None,fragment=False,opt=None):
     from contextlib import ExitStack
     import msvcrt
@@ -11118,7 +11424,7 @@ def _recover_copy131(p,d,which=None,fragment=False,opt=None):
     disk=d['disk']
     result={}
     with ExitStack() as stack:
-        _recovery_parent(stack,p,disk,target)
+        dest_volume=_recovery_parent(stack,p,disk,target)
         for key in ([which] if which else ('file','tmp','bak')):
             path=p if key=='file' else d.get(key)
             if not path:continue
@@ -11142,7 +11448,9 @@ def _recover_copy131(p,d,which=None,fragment=False,opt=None):
                     not (parent==home or (parent.parent==home and _REFRESH_BACKUP_DIR.fullmatch(parent.name.lower())))):
                 raise ValueError('Unexpected recovery backup path')
             try:
-                if parent!=home:_recovery_parent(stack,path,disk,target)
+                if parent!=home:
+                    source_volume=_recovery_parent(stack,path,disk,target)
+                    if any(source_volume.get(k)!=dest_volume.get(k) for k in ('phys_nums','vol_serial','vol_guid')):raise ValueError('Recovery volume changed')
                 win=to_win32_path(path)
                 st=os.lstat(win)
             except FileNotFoundError:continue
@@ -11156,7 +11464,11 @@ def _recover_copy131(p,d,which=None,fragment=False,opt=None):
                 expected=d.get('size')
                 if not fragment and (type(expected)!=int or st.st_size!=expected or not re.fullmatch('[a-fA-F0-9]{64}',d.get('sha') or '')):
                     return dict(error='Unverified copy',fragment=True,size=st.st_size,expected=expected)
-                out=to_win32_path(p+('.unverified-' if fragment else '.recovered-')+uuid.uuid4().hex)
+                if shutil.disk_usage(str(home)).free<st.st_size+FREE_SPACE_RESERVE:raise OSError('Insufficient free space')
+                current=resolve_volume_info(str(home))
+                if not current.get('is_ready') or current.get('is_subst') or any(current.get(k)!=dest_volume.get(k) for k in ('vol_serial','phys_nums','vol_guid')):
+                    raise ValueError('Recovery volume changed')
+                out=to_win32_path(_copy_path1322(p,fragment))
                 h=kernel32.CreateFileW(out,GENERIC_READ|GENERIC_WRITE|DELETE,0,None,CREATE_NEW,0,None)
                 if not is_valid_handle(h):raise ctypes.WinError(ctypes.get_last_error())
                 fd=None
@@ -11213,7 +11525,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         self._config_path = os.path.join(base_dir, "ssd_gentle_refresh_config.json")
         self._queue_persisted = False
         self._tmp_csv_path = os.path.join(
-            tempfile.gettempdir(), f"ssd_gentle_refresh_v919_scan_{uuid.uuid4().hex}.csv"
+            tempfile.gettempdir(), f"ssd_gentle_refresh_v{VERSION.split()[0]}_scan_{uuid.uuid4().hex}.csv"
         )
         self._active_disk_mutex: Optional[Any] = None
         self._active_disk_phys: Optional[int] = None
@@ -11285,7 +11597,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
 
     def reset_defaults(self):
         with self._lock:
-            if self._running or self._starting or self._closing:
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):
                 return dict(ok=False,error=_tr(self._lang,'Probíhá úloha','Busy'))
             config=self._default_config_data()['last']
             options=dict(X_DEFAULTS,diagnostic=self._opt20['diagnostic'])
@@ -11335,7 +11647,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                 plan=dict(base,target=target,apply=False,use_dry_queue=False,full_refresh=False,auto_trim=False,
                           planned_volume=x_disk_id(vol))
             with self._lock:
-                if self._running or self._starting or self._closing:raise ValueError('Busy / Probíhá úloha')
+                if self._running or self._starting or self._closing or getattr(self,'_probing',False):raise ValueError('Busy / Probíhá úloha')
                 with closing(x_db(self)) as db:
                     db.execute('delete from plan')
                     if plan:db.execute('insert into plan values(1,?,?)',(int(time.time()+opt['hours']*3600),x_json(plan)))
@@ -11363,19 +11675,22 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                     ((? and coalesce(json_extract(data,'$.days'),0)<30) or (due<=? and ((boot='' and case when coalesce(json_extract(data,'$.days'),0)>=30 then ? else ? end) or (boot<>'' and ? and abs(cast(boot as integer)-?)>120))))
                     order by due limit 1000""",(int(force),now,int(bool(options.get('long_term'))),int(options['delay']),int(options['reboot']),int(x_boot())))))
                 if rows:
-                    first=rows[0];meta=json.loads(first['data'])
+                    first=rows[0];meta=_db_object1322(first['data'])
                     cfg=dict(target=meta['target'],apply=False,method='replace',auto_trim=False,full_refresh=False,
                              block_mb=meta['block'],planned_volume=first['disk'])
-                    items=[r for r in rows if r['disk']==first['disk'] and json.loads(r['data'])['block']==meta['block'] and json.loads(r['data'])['target']==meta['target']]
+                    items=[r for r in rows if r['disk']==first['disk'] and _db_object1322(r['data'])['block']==meta['block'] and _db_object1322(r['data'])['target']==meta['target']]
                     res=self._launch20(cfg,'VERIFY',items)
                     if res.get('error') and not force:
                         db.executemany('update due set due=? where id=?',[(now+3600,r['id']) for r in items]);db.commit()
                     return res
             if force:return {'ok':False,'error':_tr(self._lang,'Žádná čekající kontrola.','No pending check.')}
             if options['schedule']:
-                row=db.execute('select * from plan where epoch<=?',(now,)).fetchone()
-                if row:
-                    cfg=json.loads(row['config'])
+                invalid=0
+                for row in db.execute('select * from plan where epoch<=? order by epoch,id',(now,)):
+                    cfg=_history_dict132(row['config'])
+                    if not cfg or not isinstance(cfg.get('target'),str) or not cfg['target'].strip():
+                        invalid+=1
+                        continue
                     cfg.update(apply=False,auto_trim=False,full_refresh=False,use_dry_queue=False)
                     if cfg.get('full4'):
                         return dict(ok=False,error=_tr(self._lang,'Uprav plán. V4 Full nelze naplánovat.','Edit schedule. V4 Full cannot be scheduled.'))
@@ -11384,7 +11699,8 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                         db.execute('update plan set epoch=? where epoch=? and config=?',
                                    (now+options['hours']*3600,row['epoch'],row['config']))
                         db.commit()
-                    return result
+                    return dict(result,invalid=invalid)
+                if invalid:return dict(ok=False,invalid=invalid,error=_tr(self._lang,'Poškozený plán skenu. Nastav plán znovu.','Damaged scan schedule. Save the schedule again.'))
         return {}
 
     def _launch20(self,cfg,mode,items):
@@ -11410,7 +11726,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         with ExitStack() as stack, closing(x_db(self)) as db:
             row=db.execute('select * from journal where id=? and closed=0',(int(jid),)).fetchone()
             if not row:return {'error':'No record'}
-            d=json.loads(row['data'])
+            d=_db_object1322(row['data'])
             if not isinstance(d,dict):return dict(error='Invalid journal')
             p=row['path']
             if action in ('compare','restore','fragment','verify_v2'):
@@ -11501,6 +11817,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
             "theme": "dark",
             "ui_mode": "ez",
             "last": {
+                "manual_profile": False,
                 "target": "C:\\",
                 "method": "safe",
                 "threshold": "1000",
@@ -11550,6 +11867,15 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         except (OSError, ValueError, TypeError):
             pass
         return data
+
+    def _commit_config1322(self,**changes):
+        previous=self._config_data
+        self._config_data=dict(previous,**changes)
+        try:self._save_config_file_locked()
+        except BaseException:
+            self._config_data=previous
+            raise
+
 
     def _save_config_file_locked(self) -> None:
         _atomic_write_json(self._config_path, self._config_data)
@@ -11746,6 +12072,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
             "config_path": self._config_path,
             "app_dir": get_app_dir(),
             "stable": Path(sys.executable).name.lower()==STABLE_EXE.lower(),
+            "publisher_ready":bool(SIGNERS12),
             "can_install": bool(getattr(sys,'frozen',False) and self._portable_mode and not self._admin_mode),
             "offer_setup": bool(getattr(sys,'frozen',False) and self._portable_mode and not self._admin_mode
                                and not self._opt20['diagnostic'] and not self._config_data.get('setup111')
@@ -11770,9 +12097,10 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         norm = normalize_lang(lang)
         old_title = self._win_title
         with self._lock:
+            self._commit_config1322(lang=norm)
             self._lang = norm
-            self._config_data["lang"] = norm
-            self._save_config_file_locked()
+
+
             if not self._running and self._status in ("Připraveno.", "Ready."):
                 self._status = _tr(norm, "Připraveno.", "Ready.")
             new_title = self._compute_window_title()
@@ -11827,19 +12155,26 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
             return {"ok": False, "error": _tr(self._lang, "Neplatná konfigurace profilu.", "Invalid profile configuration.")}
         prof = {k: raw_cfg.get(k) for k in keys if k in raw_cfg}
         with self._lock:
-            profs = self._config_data.setdefault("profiles", {})
+            profs = dict(self._config_data.get("profiles", {}))
+            if clean_name not in profs and len(profs)>=100:
+                return dict(ok=False,error=_tr(self._lang,'Limit je 100 profilů.','Limit of 100 profiles.'))
             profs[clean_name] = prof
-            self._save_config_file_locked()
+            try:
+                json.dumps(prof,allow_nan=False)
+                self._commit_config1322(profiles=profs)
+            except (OSError,TypeError,ValueError,RecursionError) as exc:
+                return dict(ok=False,error=str(exc))
             out_profs = {k: dict(v) for k, v in profs.items()}
         return {"ok": True, "profiles": out_profs, "name": clean_name}
 
     def delete_custom_profile(self, name: str) -> Dict[str, Any]:
         clean_name = str(name or "").strip()[:36]
         with self._lock:
-            profs = self._config_data.setdefault("profiles", {})
+            profs = dict(self._config_data.get("profiles", {}))
             if clean_name in profs:
                 del profs[clean_name]
-                self._save_config_file_locked()
+                try:self._commit_config1322(profiles=profs)
+                except (OSError,ValueError,TypeError) as exc:return dict(ok=False,error=str(exc))
             out_profs = {k: dict(v) for k, v in profs.items()}
         return {"ok": True, "profiles": out_profs}
 
@@ -12119,24 +12454,26 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         if not isinstance(expanded, list):
             return False
         with self._lock:
-            self._config_data["layout11"] = {"open": [k for k in allowed if k in expanded]}
-            self._save_config_file_locked()
+            self._commit_config1322(layout11={"open":[k for k in allowed if k in expanded]})
+
         return True
 
     def set_ui_mode(self, mode: str) -> Dict[str, Any]:
         m = "ez" if str(mode or "").strip().lower() == "ez" else "advanced"
         with self._lock:
+            self._commit_config1322(ui_mode=m)
             self._ui_mode = m
-            self._config_data["ui_mode"] = m
-            self._save_config_file_locked()
+
+
         return {"ok": True, "ui_mode": m}
 
     def set_theme(self, theme: str) -> Dict[str, Any]:
         t = "light" if theme == "light" else "dark"
         with self._lock:
+            self._commit_config1322(theme=t)
             self._theme = t
-            self._config_data["theme"] = t
-            self._save_config_file_locked()
+
+
         threading.Thread(
             target=apply_win11_frame_theme, args=(self._win_title, t, False), daemon=True
         ).start()
@@ -12459,7 +12796,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                 self._stop_event.clear()
                 self._pause_event.clear()
                 try:
-                    t = threading.Thread(target=self._worker_trim, args=(drive,), daemon=True)
+                    t = threading.Thread(target=self._worker_trim, args=(drive,dict(vol_info)), daemon=True)
                     self._worker_thread = t
                     t.start()
                 except BaseException as e_trim:
@@ -12556,18 +12893,27 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         except OSError as e:
             return {"ok": False, "error": str(e), "rows": [], "total": 0, "exists": True}
 
-    def delete_history(self) -> Dict[str, Any]:
+    def delete_history(self,confirmed=False) -> Dict[str, Any]:
         with self._lock:
             if self._running or self._starting or self._closing or self._probing:
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze smazat historii.", "Cannot delete history while a job is running.")}
             if not os.path.exists(self._log_path):
                 return {"ok": True, "message": _tr(self._lang, "Žádný .jsonl log neexistuje.", "No .jsonl log file exists.")}
             try:
-                os.remove(self._log_path)
+                path=Path(self._log_path)
+                if (confirmed is not True or path.name!='ssd_gentle_refresh_log.jsonl'
+                        or path.parent.resolve()!=Path(self._data_dir).resolve()
+                        or path.is_symlink() or path.resolve()!=path.absolute() or not path.is_file()):
+                    return dict(ok=False,error=_tr(self._lang,'Potvrď přesun historie do zálohy.','Confirm archiving history.'))
+                pending={}
+                load_done_log(str(path),0,True,pending)
+                if pending:return dict(ok=False,error=_tr(self._lang,'Nejdřív ověř soubor: ','Verify file first: ')+next(iter(pending))[0])
+                backup=path.with_name(path.name+'.'+uuid.uuid4().hex+'.bak')
+                path.rename(backup)
             except OSError as e:
                 return {"ok": False, "error": str(e)}
-        self._emit_log(_tr(self._lang, f"[LOG] Smazán soubor historie: {self._log_path}\n", f"[LOG] Deleted history file: {self._log_path}\n"), "warn")
-        return {"ok": True, "message": _tr(self._lang, "Historie obnovy byla smazána.", "Refresh history deleted.")}
+        self._emit_log(_tr(self._lang, f"[LOG] Záloha historie: {backup}\n", f"[LOG] History backup: {backup}\n"), "warn")
+        return {"ok": True, "message": _tr(self._lang, f"Historie přesunuta do {backup}", f"History moved to {backup}")}
 
     def export_csv(self) -> Dict[str, Any]:
         with self._csv_lock:
@@ -12636,7 +12982,8 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
 
     # ---------------- Worker vlákna ----------------
 
-    def _worker_trim(self, drive: str) -> None:
+    @_guard_worker1322
+    def _worker_trim(self, drive: str, expected=None) -> None:
         self._emit_log("\n" + "=" * 86 + "\n", "header")
         lang = self._lang
         final_txt = ""
@@ -12650,12 +12997,12 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                 self._job_kind = ""
                 self._status = _tr(lang, "TRIM přerušen.", "TRIM cancelled.")
             return
-        sys_root = os.environ.get("SystemRoot", "C:\\Windows")
-        defrag_exe = os.path.join(sys_root, "Sysnative", "defrag.exe")
-        if not os.path.exists(defrag_exe):
-            defrag_exe = os.path.join(sys_root, "System32", "defrag.exe")
-        if not os.path.exists(defrag_exe):
-            defrag_exe = shutil.which("defrag") or "defrag"
+        defrag_exe=os.path.join(system32_113(),'defrag.exe')
+
+
+
+
+
         self._emit_log(_tr(lang, f"Spouštím TRIM: {defrag_exe} {drive} /L /U /V\n", f"Running TRIM: {defrag_exe} {drive} /L /U /V\n"), "header")
         set_prevent_sleep(True)
         try:
@@ -12665,6 +13012,10 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                 codecs.lookup(oem_cp)
             except LookupError:
                 oem_cp = "utf-8"
+            current=resolve_volume_info(drive+'\\')
+            if not _trim_volume1322(current,expected or {},drive):raise ValueError('TRIM volume changed')
+            with closing(x_db(self)) as db:
+                if active_hold(db,x_disk_id(current)):raise ValueError('TRIM blocked')
             proc = subprocess.Popen(
                 [defrag_exe, drive, "/L", "/U", "/V"],
                 stdout=subprocess.PIPE,
@@ -12711,7 +13062,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                     pass
             with self._trim_lock:
                 self._active_trim_proc = None
-            set_prevent_sleep(False)
+
             self._release_active_disk_mutex()
             with self._lock:
                 self._worker_thread = None
@@ -12742,7 +13093,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v13.2.1 WebView</title>
+<title>SSD Gentle Refresh v13.2.3 WebView</title>
 <style>
   :root {
     --font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -13485,7 +13836,7 @@ body.sky131.festive13 #garland13{flex:0 0 45%;overflow:hidden}
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v13.2.1</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v13.2.3</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno GPT-6.3 Astra</div>
       </div>
     </div>
@@ -14228,7 +14579,7 @@ const I18N = {
     saveProfBody: "Aktuální nastavení (metoda, práh, TBW, pojistky) se uloží do ssd_gentle_refresh_config.json.",
     saveProfPh: "Např. Hry D: ticho",
     delHistTitle: "Smazat historii (.jsonl)?",
-    delHistBody: "Trvale smaže soubor ssd_gentle_refresh_log.jsonl. Příští běh začne úplně načisto.",
+    delHistBody: "Přesunout ssd_gentle_refresh_log.jsonl do zálohy ve stejné složce? Historie v SQLite zůstane zachovaná.",
     delHistBtn: "Smazat log",
     applyTitle: "Potvrzení reálné obnovy (Refresh)",
     applyQueueTitle: "Potvrzení obnovy z fronty Scanu",
@@ -14371,8 +14722,8 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Scan všech souborů · jen čtení</h3><p>V Pro pod režimem běhu zvol samostatné tlačítko. Čte dostupné soubory bez běžných filtrů. Pevné odkazy měří jednou. Přeskočené položky najdeš v Export CSV. Stav dokončení neznamená úplné pokrytí. Nepřepisuje frontu. Pro obnovu spusť běžný Scan.</p><h3>Scan a rozsah měření</h3><p>Scan měří soubory po filtrech. Poměr porovnává změřené bajty s obsazeným místem při startu. Nejde o procento dokončení. V SSD Lab → Latence a LBA vyber Celý oddíl pro čtení všech logických bloků zvolené jednotky včetně volného místa. Celý disk zahrne i jiné oddíly. Oba testy vyžadují správce a nevytvářejí frontu obnovy.</p><h3>Pro v13.2.1</h3><p>V Aktualizacích můžeš vytvořit stálou kopii a zástupce. Před instalací zavři ostatní instance a spusť bez oprávnění správce. Záloha se ukládá do sgr20.update-… vedle EXE. Vlevo vyber metodu V1–V4. Pro V4 ji zvol už před Scanem. Rozbalovací skupiny si pamatují stav, zámky označují pevné volby. Tlačítko Aktualizace vedle Výchozí otevře SSD Lab a ověří dostupnost nové verze na GitHubu. Stažení potvrzuješ zvlášť.</p>
-<h3>Novinky v9.6–v13.2.1 WebView</h3>
+        <h3>Scan všech souborů · jen čtení</h3><p>V Pro pod režimem běhu zvol samostatné tlačítko. Čte dostupné soubory bez běžných filtrů. Pevné odkazy měří jednou. Přeskočené položky najdeš v Export CSV. Stav dokončení neznamená úplné pokrytí. Nepřepisuje frontu. Pro obnovu spusť běžný Scan.</p><h3>Scan a rozsah měření</h3><p>Scan měří soubory po filtrech. Poměr porovnává změřené bajty s obsazeným místem při startu. Nejde o procento dokončení. V SSD Lab → Latence a LBA vyber Celý oddíl pro čtení všech logických bloků zvolené jednotky včetně volného místa. Celý disk zahrne i jiné oddíly. Oba testy vyžadují správce a nevytvářejí frontu obnovy.</p><h3>Pro v13.2.3</h3><p>V Aktualizacích můžeš vytvořit stálou kopii a zástupce. Před instalací zavři ostatní instance a spusť bez oprávnění správce. Záloha se ukládá do sgr20.update-… vedle EXE. Vlevo vyber metodu V1–V4. Pro V4 ji zvol už před Scanem. Rozbalovací skupiny si pamatují stav, zámky označují pevné volby. Tlačítko Aktualizace vedle Výchozí otevře SSD Lab a ověří dostupnost nové verze na GitHubu. Stažení potvrzuješ zvlášť.</p>
+<h3>Novinky v9.6–v13.2.3 WebView</h3>
         <ul>
           <li><strong>10.3</strong> EZ používá aktuální generaci a šířku PCIe i pro systémový svazek s V4. Scan i Quick Scan rozpoznají disk podle složky. Gen1–5 ×4 mají základ 400, 800, 1500, 2500 a 3500 MB/s. Užší linky mohou práh snížit. SATA, ATA a USB mají 250 MB/s. Bez generace se použije 1500 MB/s, bez šířky základ generace. Náhradní práh ověř v Pro.</li>
           <li><strong>10.2</strong> SSD Lab → Latence a LBA. Test celého zařízení je pouze pro čtení.</li>
@@ -14403,7 +14754,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Co na živém C:\\ nepřesune ani v13.2.1</h3>
+        <h3>Co na živém C:\\ nepřesune ani v13.2.3</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> a pevná metadata NTFS (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Residentní mini-soubory (&lt; ~700 B uvnitř <code>$MFT</code>), NTFS komprimované, sparse a EFS šifrované soubory.</li>
@@ -14613,7 +14964,7 @@ const I18N = {
     saveProfBody: "Current settings (method, threshold, TBW, guards) will be saved to ssd_gentle_refresh_config.json.",
     saveProfPh: "e.g. Games D: quiet",
     delHistTitle: "Delete history (.jsonl)?",
-    delHistBody: "Permanently deletes ssd_gentle_refresh_log.jsonl. The next run starts fresh.",
+    delHistBody: "Archive ssd_gentle_refresh_log.jsonl in the same folder? SQLite history will be preserved.",
     delHistBtn: "Delete log",
     applyTitle: "Confirm live refresh (Refresh)",
     applyQueueTitle: "Confirm refresh from Scan queue",
@@ -14756,8 +15107,8 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>Scan all files · read only</h3><p>Use the separate button under Run mode in Pro. It reads accessible files without regular filters. Hard links are counted once. Export CSV lists skipped entries. Finishing does not guarantee full coverage. The queue stays unchanged. Run a regular Scan before Refresh.</p><h3>Scan scope</h3><p>Scan measures eligible files. The ratio compares measured bytes with space used at startup, not job progress. SSD Lab → Latency and LBA → Whole partition reads all logical blocks in the selected partition including free space. Whole disk also includes other partitions. Both require administrator rights and leave the refresh queue untouched.</p><h3>Pro v13.2.1</h3><p>Updates can create a stable copy and shortcuts. Close other instances and run without elevation before installing. Backups are stored under sgr20.update-… next to the EXE. Select V1–V4 on the left. Choose V4 before scanning. Sections remember their state and locks mark fixed settings. Updates next to Defaults opens SSD Lab and checks GitHub. Downloading requires a separate click.</p>
-<h3>New in v9.6–v13.2.1 WebView</h3>
+        <h3>Scan all files · read only</h3><p>Use the separate button under Run mode in Pro. It reads accessible files without regular filters. Hard links are counted once. Export CSV lists skipped entries. Finishing does not guarantee full coverage. The queue stays unchanged. Run a regular Scan before Refresh.</p><h3>Scan scope</h3><p>Scan measures eligible files. The ratio compares measured bytes with space used at startup, not job progress. SSD Lab → Latency and LBA → Whole partition reads all logical blocks in the selected partition including free space. Whole disk also includes other partitions. Both require administrator rights and leave the refresh queue untouched.</p><h3>Pro v13.2.3</h3><p>Updates can create a stable copy and shortcuts. Close other instances and run without elevation before installing. Backups are stored under sgr20.update-… next to the EXE. Select V1–V4 on the left. Choose V4 before scanning. Sections remember their state and locks mark fixed settings. Updates next to Defaults opens SSD Lab and checks GitHub. Downloading requires a separate click.</p>
+<h3>New in v9.6–v13.2.3 WebView</h3>
         <ul>
           <li><strong>10.3</strong> The wizard uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1–5 ×4 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.</li>
           <li><strong>10.2</strong> SSD Lab → Latency and LBA. Whole-device testing is read only.</li>
@@ -14788,7 +15139,7 @@ const I18N = {
         </ul>
       </div>
       <div class="help-card">
-        <h3>What even v13.2.1 cannot move on live C:\\</h3>
+        <h3>What even v13.2.3 cannot move on live C:\\</h3>
         <ul>
           <li><code>pagefile.sys</code>, <code>hiberfil.sys</code>, <code>swapfile.sys</code> and fixed NTFS metadata (<code>$MFT</code>, <code>$Boot</code>, <code>$LogFile</code>, VSS).</li>
           <li>Resident mini-files (&lt; ~700 B inside <code>$MFT</code>), NTFS-compressed, sparse, and EFS-encrypted files.</li>
@@ -14887,7 +15238,7 @@ function renderAdminBadge() {
     const pb = $("privBadge");
     pb.style.display = "inline-flex";
     pb.className = (bkp === "OK" && vol === "OK") ? "badge ok" : "badge warn";
-    pb.textContent = `Backup:${bkp} · Volume:${vol}`;
+    pb.textContent = `${lx('Záloha','Backup')} ${bkp} · ${lx('Svazek','Volume')} ${vol}`;
   } else {
     adm.className = "badge warn";
     adm.innerHTML = `<span class="dot"></span>${escapeHtml(t("stdUser"))}`;
@@ -14927,7 +15278,7 @@ function wChecklist(d,write){
  const rows=[],row=(title,value,status)=>rows.push('<div><span>'+title+'</span><b class="'+(status===true?'wGood':status===false?'wBad':'')+'">'+xe(value)+'</b></div>');
  const yes=L('Ano','Yes'),no=L('Ne','No'),unknown=L('Neověřeno','Unknown');
  row(L('Svazek','Volume'),ok?L('Ověřen','Verified'):unknown,ok||null);
- row('SMART',!ok||d.smart==='unknown'?unknown:d.smart==='alarm'?L('Alarm','Alert'):L('Bez alarmu','No alert'),ok&&d.smart!=='unknown'?d.smart==='ok':null);
+ row('SMART',!ok||d.smart==='unknown'?unknown:d.smart==='alarm'?L('Alarm','Alert'):d.smart==='warning'?L('Opotřebení','Wear warning'):L('Bez alarmu','No alert'),ok&&d.smart!=='unknown'?d.smart==='ok':null);
  row(L('Teplota při kontrole','Temperature at check'),ok&&d.temp>0?d.temp+' °C':unknown,ok&&d.temp>0?d.temp<(write?70:60):null);
  row(L('Blokace zápisu','Write hold'),ok?d.hold||no:unknown,ok?!d.hold:null);
  if(m){row('NTFS',ok?(d.ntfs?yes:no):unknown,ok?d.ntfs:null);row(L('Správce','Administrator'),state.lastInitInfo?.admin?yes:no,!!state.lastInitInfo?.admin)}
@@ -16041,7 +16392,7 @@ function updateProgressUI(prog, running, paused) {
     if(prog.finished&&!running)leftParts.push(lx('Průchod dokončen','Traversal finished'));
     leftParts.push(lx('Přečteno','Read')+' '+gib(prog.done_bytes)+' GiB');
     if(prog.used_bytes>0)leftParts.push(lx('Obsazeno','Used')+' '+gib(prog.used_bytes)+' GiB');
-    leftParts.push(lx('Vynecháno','Skipped')+' '+(prog.skipped||0));
+    leftParts.push(lx('Vynecháno','Skipped')+' '+(prog.skipped||0)+' · '+gib(prog.skipped_bytes)+' GiB');
     if(prog.unknown)leftParts.push(lx('Neznámá velikost','Size unknown')+' '+prog.unknown);
   } else if (prog.mode === 'file_scan' || prog.mode === 'inventory') {
     const measured=prog.mode==='file_scan';
@@ -16053,7 +16404,7 @@ function updateProgressUI(prog, running, paused) {
       const ratio=100*prog.done_bytes/prog.used_bytes;
       leftParts.push(lx('Obsazeno','Used')+' '+gib(prog.used_bytes)+' GiB');
       leftParts.push(lx('Poměr','Ratio')+' '+ratio.toFixed(2)+' %');
-      if(!running)bar.style.width=Math.min(100,ratio)+'%';
+      if(!running&&!prog.finished)bar.style.width=Math.min(100,ratio)+'%';
     }
     if(!running&&prog.cur_phase)leftParts.push(escapeHtml(prog.cur_phase));
   } else if (prog.mode === "exact") {
@@ -16502,7 +16853,9 @@ async function saveCurrentProfile() {
   if (state.running) return;
   const name = await openInputModal(t("saveProfTitle"), t("saveProfBody"), t("saveProfPh"));
   if (!name) return;
-  const res = await window.pywebview.api.save_custom_profile(name, collectConfig(true));
+  let res;
+  try { res = await window.pywebview.api.save_custom_profile(name, collectConfig(true)); }
+  catch(e) { showToast(String(e),'err'); return; }
   if (res && res.ok) {
     renderCustomProfiles(res.profiles);
     showToast(t("toastProfSaved", { n: res.name }), "ok");
@@ -16522,11 +16875,13 @@ async function deleteSelectedCustomProfile() {
   if (state.running) return;
   const name = $("customProfSelect").value;
   if (!name) { showToast(t("toastProfPick"), "err"); return; }
-  const res = await window.pywebview.api.delete_custom_profile(name);
+  let res;
+  try { res = await window.pywebview.api.delete_custom_profile(name); }
+  catch(e) { showToast(String(e),'err'); return; }
   if (res && res.ok) {
     renderCustomProfiles(res.profiles);
     showToast(t("toastProfDeleted", { n: name }), "ok");
-  }
+  } else if(res?.error)showToast(res.error,"err");
 }
 
 async function probeThreshold() {
@@ -16738,9 +17093,11 @@ async function onStartClickReserved() {
           dlg.style.cssText='max-width:480px;background:var(--surface);color:var(--text);padding:22px;border-radius:12px';
           const msg=document.createElement('p');
           msg.textContent=lx('Možná údržba Windows nebo nelze zjistit stav. Doporučuji počkat. Jen data zahrnuje běžné soubory v Users mimo AppData bez pevných odkazů. ','Possible Windows maintenance or unknown status. Waiting is recommended. Data only includes regular single-link files under Users outside AppData. ')+p.tasks.join(', ');
-          dlg.append(msg);
+          const actions=document.createElement('div');
+          actions.className='modal-actions';actions.style.flexWrap='wrap';
+          dlg.append(msg,actions);
           for(const [id,title] of [['wait',lx('Odložit','Defer')],['retry',lx('Zkontrolovat znovu','Check again')],['data',lx('Jen data','Data only')]]){
-            const b=document.createElement('button');b.textContent=title;b.className='btn';b.onclick=()=>{dlg.close(id);dlg.remove();resolve(id)};dlg.append(b)
+            const b=document.createElement('button');b.textContent=title;b.className='btn';b.onclick=()=>{dlg.close(id);dlg.remove();resolve(id)};actions.append(b)
           }
           dlg.oncancel=()=>{dlg.remove();resolve('wait')};
           document.body.append(dlg);dlg.showModal();
@@ -17279,7 +17636,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "13.2.1 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "13.2.3 WebView"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -17563,7 +17920,7 @@ async function confirmDeleteHistory() {
   if (state.running) return;
   const ok = await openModal(t("delHistTitle"), t("delHistBody"), t("delHistBtn"), true);
   if (!ok) return;
-  const res = await window.pywebview.api.delete_history();
+  const res = await window.pywebview.api.delete_history(true);
   if (res.ok) { showToast(res.message, "ok"); loadHistory(); }
   else showToast(res.error || t("toastHistDelErr"), "err");
 }
@@ -17668,7 +18025,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((state.lang === "en" ? "Init error: " : "Chyba startu: ") + e, "err");
-    info = { version: "13.2.1 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "13.2.3 WebView", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   restore11(info.layout11);
@@ -17708,7 +18065,7 @@ async function initApp() {
   if(info.offer_setup&&!document.querySelector('dialog[open]'))firstSetup111();
   highlightActiveDrive();
   if(info.last_config?.manual_profile===true){
-    applySavedConfig(info.last_config);manualProfile=true;showProfile();calibratedHint12()
+    applySavedConfig(info.last_config);manualProfile=true;autoKey='';autoProfile(false);showProfile();calibratedHint12()
   }else autoProfile(true);
   for(const id of ['thresholdInput','minSizeInput'])$(id).addEventListener('input',()=>{manualProfile=true;showProfile()});
   $('targetInput').addEventListener('change',()=>{manualProfile=false;autoProfile(true)});
@@ -17946,6 +18303,7 @@ async function labInit(){
  const tick=async()=>{try{const r=await window.pywebview.api.lab_tick(false);if(r.error)showToast(r.error,'err')}catch(e){showToast(String(e),'err')}};
  setInterval(tick,60000);
  const pending=await window.pywebview.api.lab_pending();
+ if(pending?.error)throw Error(pending.error);
  if(pending)showToast(lx('SSD Lab → Obnova · neuzavřené operace ','SSD Lab → Recovery · pending operations ')+pending,'warn');
  tick()
  }catch(e){showToast(String(e),'err')}
@@ -17999,7 +18357,7 @@ function calibratedHint12(){
 function panel12(e){
  if(!e)return '';
  const counts=[['recovered','Splněno','Recovered','#36c995'],['improved','Zrychleno','Improved','#dfbc4c'],
- ['slow','Stále pomalé','Still slow','#f06770'],['regressed','Zhoršení','Regressed','#b698e7'],['unknown','Neověřeno','Unknown','#8998ac']];
+ ['mismatch','Neshoda SHA-256','SHA-256 mismatch','#f06770'],['slow','Stále pomalé','Still slow','#f06770'],['regressed','Zhoršení','Regressed','#b698e7'],['unknown','Neověřeno','Unknown','#8998ac']];
  const rows=e.details||[];
  const yes=e.verified>0;
  return '<section class="effect12"><div class="xline"><strong>'+lx('Účinnost obnovy','Refresh effectiveness')+'</strong> '+
@@ -18010,15 +18368,16 @@ function panel12(e){
  (yes?'<div class="strip12">'+counts.map(([k,a,b,col])=>'<i style="background:'+col+';flex:'+e[k]+'"></i>').join('')+'</div>':'<p>'+lx('Trvalé zrychlení zatím nebylo potvrzeno.','Lasting improvement has not yet been confirmed.')+'</p>')+
  '<div class="xline">'+counts.map(([k,a,b,c])=>'<span><i style="color:'+c+'">●</i> '+lx(a,b)+' '+e[k]+'</span>').join(' · ')+'</div>'+
  (e.mismatch?'<p style="color:var(--red)">'+lx('Neshoda SHA-256','SHA-256 mismatch')+' · '+e.mismatch+'</p>':'')+
- (e.failed?'<p style="color:#ed955d">'+lx('Neúspěšné kontroly, zkontroluj log','Failed checks, inspect log')+' · '+e.failed+'</p>':'')+
+ (e.failed?'<p style="color:var(--scope-warning,#ed955d)">'+lx('Neúspěšné kontroly, zkontroluj log','Failed checks, inspect log')+' · '+e.failed+'</p>':'')+
  (e.changed_id?'<p>'+lx('Nové ID po výměně','New ID after replacement')+' · '+e.changed_id+'</p>':'')+
- (rows.length?'<details><summary>'+lx('Výsledky souborů · prvních 200','File results · first 200')+'</summary>'+xtable([lx('Soubor','File'),lx('Před','Before'),lx('Po','After'),lx('Kontrola','Recheck'),lx('Stav','Status')],rows.map(r=>[xe(r[0]),...r.slice(1,4).map(n=>n==null?'—':xn(n)),lx(...counts.find(x=>x[0]===r[4]).slice(1,3))]))+'</details>':'')+'</section>'
+ (rows.length?'<details><summary>'+lx('Výsledky souborů · prvních 200','File results · first 200')+'</summary>'+xtable([lx('Soubor','File'),lx('Před','Before'),lx('Po','After'),lx('Kontrola','Recheck'),lx('Stav','Status')],rows.map(r=>[xe(r[0]),...r.slice(1,4).map(n=>n==null?'—':xn(n)),lx(...(counts.find(x=>x[0]===r[4])||counts.find(x=>x[0]==='unknown')).slice(1,3))]))+'</details>':'')+'</section>'
 }
 async function startVerification12(id){
  if(state.running||!id)return;
  if(!await confirm131(lx('Přečíst a znovu ověřit SHA-256 obnovených souborů? Tato kontrola nezapisuje do hry.','Read refreshed files and verify SHA-256 again? This check will not write to the game.')))return;
  try{
   const r=await api12().verify_refresh(id);
+ if(r.invalid)showToast(lx('Vynechané vadné záznamy','Skipped invalid records')+' · '+r.invalid,'warn');
   if(!r.ok)return showToast(r.error||'Busy','err');
   if($('review6').open)$('review6').close();
   showToast(lx('Kontrolní čtení spuštěno','Verification started'),'ok')
@@ -18052,17 +18411,19 @@ function exportPanels12(){
  if(!list.length)return;
  const out=document.createElement('canvas'),g=out.getContext('2d');
  out.width=1980;out.height=460;g.fillStyle='#101926';g.fillRect(0,0,out.width,out.height);
- g.fillStyle='#ecf4ff';g.font='bold 22px Segoe UI';g.fillText('SSD Gentle Refresh 13.2.1   /   '+lx('Pomalá data podle původního umístění','Slow data by original position'),24,34);
+ g.fillStyle='#ecf4ff';g.font='bold 22px Segoe UI';g.fillText('SSD Gentle Refresh 13.2.3   /   '+lx('Pomalá data podle původního umístění','Slow data by original position'),24,34);
  list.forEach((c,i)=>{g.fillText(c.previousElementSibling.textContent,24+655*i,76);g.drawImage(c,24+655*i,90,630,315)});
  g.font='18px Segoe UI';g.fillText(lx('Změna v procentních bodech · zelená zlepšení · červená zhoršení · tmavá bez měření','Percentage points · green improved · red regressed · dark unmeasured'),24,440);
  api12().save_png_data(out.toDataURL('image/png')).then(r=>hmNote(r.error||r.path||'PNG'))
 }
 async function historical12(other){
+ try{
  const rid=xr;
  if(!other){$('history12').replaceChildren();return}
  const v=await api12().comparison12(rid,other,mapSize);
  if(xr!==rid||!$('history12')||$('other12').value!==other)return;
  $('history12').innerHTML=v.error?xe(v.error):'<p>'+lx('Shodné soubory','Comparable files')+' · '+v.matched+'</p>'+xtable([lx('Soubor','File'),lx('Dříve','Earlier'),lx('Vybráno','Selected'),'Δ %'],v.changes.map(r=>r.map(xe)))
+ }catch(e){failure131(e)}
 }
 function comparisonHtml12(v,d){
  const e=d?.effect;
@@ -18253,9 +18614,9 @@ function firstSetup111(){
  dlg.onclose=()=>dlg.remove();dlg.showModal()
 }
 function renderUpdates(b){
- const info=state.lastInitInfo,stable=!!(info?.stable&&info?.can_install);
- b.innerHTML='<h3>GitHub Releases · v'+xe(info?.version||'13.2.1')+'</h3><p>'+
- lx('Bez účtu. Kontrola načte údaje z GitHubu. Stažení i instalace ověří SHA-256. Podpis vydavatele Authenticode se zatím neověřuje. Instalace vyžaduje internet i při ukončení.','No account needed. Checks read GitHub metadata. Download and installation verify SHA-256. The updater does not yet verify the Authenticode publisher. Installation requires internet even on exit.')+'</p>'+
+ const info=state.lastInitInfo,stable=!!(info?.stable&&info?.can_install&&info?.publisher_ready!==false);
+ b.innerHTML='<h3>GitHub Releases · v'+xe(info?.version||'13.2.3')+'</h3><p>'+
+ lx('Bez účtu. Kontrola načte údaje z GitHubu. Stažení i instalace ověří SHA-256. Podpis vydavatele musí před instalací projít kontrolou Authenticode. Instalace vyžaduje internet i při ukončení.','No account needed. Checks read GitHub metadata. Download and installation verify SHA-256. Installation requires a verified Authenticode publisher signature. Installation requires internet even on exit.')+'</p>'+
  updateOption('checkStartup',lx('Kontrolovat při spuštění','Check at startup'),xo.check_updates)+
  updateOption('autoDownload111',lx('Automaticky stáhnout po kontrole při spuštění','Automatically download after the startup check'),xo.auto_download)+
  updateOption('installExit111',lx('Nainstalovat při běžném ukončení bez restartu a zachovat zálohu','Install on normal exit without restarting and retain backup'),xo.install_exit)+
@@ -18265,10 +18626,11 @@ function renderUpdates(b){
  $('xstate').textContent=lx('Volby se ukládají ihned.','Changes are saved immediately.');
  const c=$('checkStartup'),d=$('autoDownload111'),i=$('installExit111');
  const draw=()=>{
-  c.checked=!!xo.check_updates;d.checked=!!xo.auto_download;i.checked=!!xo.install_exit;
+  c.checked=!!xo.check_updates;d.checked=!!xo.auto_download;i.checked=stable&&!!xo.install_exit;
   c.disabled=state.running;d.disabled=state.running||xo.diagnostic||!c.checked;
   i.disabled=d.disabled||!d.checked||!stable;
   $('upHint111').textContent=queued111?queued111+lx(' čeká na ukončení.',' queued for exit.'):
+   info?.publisher_ready===false?lx('Instalace je vypnutá. Chybí otisk certifikátu vydavatele.','Installation disabled. No publisher certificate pinned.'):
    !stable?lx('Pro instalaci použij stálou kopii v zapisovatelné složce bez práv správce.','Use a stable copy in a writable directory as a standard user to install.'):
    lx('Automatické volby platí od dalšího spuštění. Vypnutí zruší čekající instalaci.','Automation starts on the next launch. Disabling it cancels pending installation.')
  };
@@ -18290,7 +18652,7 @@ function displayRelease(box,r){
  if(!r.newer){box.insertBefore(document.createTextNode(lx('Používáš aktuální nebo novější verzi.','Your version is current or newer.')),details.parentNode?details:null);return}
  function button(label,fn){const b=document.createElement('button');b.className='btn btn-sm';b.textContent=label;b.onclick=fn;box.insertBefore(b,details.parentNode?details:null);return b}
  if(!xo.diagnostic){
-  if(state.lastInitInfo?.stable&&state.lastInitInfo?.can_install){
+  if(state.lastInitInfo?.stable&&state.lastInitInfo?.can_install&&state.lastInitInfo?.publisher_ready!==false){
    const options=document.createElement('div');
    options.innerHTML=updateOption('restart111',lx('Po aktualizaci restartovat','Restart after updating'),true)+
     updateOption('keep111',lx('Zachovat zálohu předchozí verze','Retain backup of previous version'),true);
@@ -18317,7 +18679,7 @@ async function startupUpdate(){
   const r=await window.pywebview.api.release_info();
   if(!r.newer||!xo.check_updates||xo.skipped_release===r.tag||state.running)return;
   if(xo.auto_download&&!xo.diagnostic){
-   const queue=xo.install_exit&&state.lastInitInfo?.stable&&state.lastInitInfo?.can_install;
+   const queue=xo.install_exit&&state.lastInitInfo?.stable&&state.lastInitInfo?.can_install&&state.lastInitInfo?.publisher_ready!==false;
    const result=queue?await window.pywebview.api.install_update(r.tag,r.sha256,false,true,true):
                       await window.pywebview.api.release_info(r.tag,r.sha256);
    if(result.error)showToast(result.error,'err');
@@ -18490,7 +18852,7 @@ function autoProfile(force=false,resolved=''){
  }
  if(target.length>3&&!resolved&&!force)return;
  const key=target+'|'+(d?.phys_num??'')+'|'+(d?.model||'');
- if(key!==autoKey){manualProfile=false;autoKey=key;applied12=''}
+ if(key!==autoKey){if(autoKey)manualProfile=false;autoKey=key;applied12=''}
  const p=matchProfile(d);
  if(p&&xo.auto_profile&&!state.running&&state.uiMode!=='ez'&&(!manualProfile||force)&&(!applied12||applied12!==key||force)){
   applied12=key;$('thresholdInput').value=p[1];$('minSizeInput').value=p[2];updateP5()
@@ -18533,6 +18895,7 @@ async function insights12(b,gen,rid='',age=-1,q=''){
  const r=await api12().insight_view($('targetInput').value.trim(),rid,q,age);
  if(gen!==xgen)return;
  if(r.error){b.textContent=r.error;return}
+ if(r.invalid)showToast(lx('Vynechané vadné záznamy','Skipped invalid records')+' · '+r.invalid,'warn');
  const pick='<select id="irun" class="input" style="max-width:70%">'+r.runs.map(v=>'<option value="'+xe(v.id)+'" '+(r.chosen?.id===v.id?'selected':'')+'>'+xe(xd(v.ts)+' · '+v.target)+'</option>').join('')+'</select>';
  let s='<div class="xline">'+pick+'<input class="input" id="iq" value="'+xe(q)+'" placeholder="'+lx('Část cesty','Path contains')+'"><button class="btn" id="isearch">'+lx('Hledat','Search')+'</button></div>';
  s+='<h3>'+lx('Stáří souborů podle poslední změny','Age since file modification')+'</h3>';
@@ -18556,7 +18919,7 @@ async function outcomes12(b,gen,q=''){
  const r=await api12().insight_view($('targetInput').value.trim(),'',q);
  if(gen!==xgen)return;
  if(r.error){b.textContent=r.error;return}
- b.innerHTML='<h3>'+lx('Metody na vybraném svazku','Methods on this volume')+'</h3><p>'+lx('Skutečné ověřené obnovy od verze 10.2. Rozdílné soubory a cache mohou ovlivnit výsledek. Záporná úspora znamená zpomalení.','Verified refreshes from 10.2 onwards. Different files and caching can bias results. Negative savings mean slower reads.')+'</p>'+
+ b.innerHTML=(r.invalid?'<p>'+lx('Vynechané vadné záznamy','Skipped invalid records')+' · '+r.invalid+'</p>':'')+'<h3>'+lx('Metody na vybraném svazku','Methods on this volume')+'</h3><p>'+lx('Skutečné ověřené obnovy od verze 10.2. Rozdílné soubory a cache mohou ovlivnit výsledek. Záporná úspora znamená zpomalení.','Verified refreshes from 10.2 onwards. Different files and caching can bias results. Negative savings mean slower reads.')+'</p>'+
  xtable([lx('Metoda','Method'),lx('Blok MiB','Block MiB'),'#','GiB',lx('Zápis GiB','Written GiB'),lx('Před (s)','Before (s)'),lx('Po (s)','After (s)'),lx('Úspora (s)','Saved (s)'), 's/GiB'],r.methods.map(v=>[xe(v.method),v.block,v.count,gib12(v.size),gib12(v.cost),xn(v.before),xn(v.after),xn(v.before-v.after),v.cost?xn((v.before-v.after)*2**30/v.cost):'—']))+
  '<h3>'+lx('Srovnatelné skupiny · experiment','Matched groups · experimental')+'</h3><p>'+lx('Poslední ověřená obnova každé cesty. Stejná velikost bloku, třída velikosti souborů a pásmo původní rychlosti. Alespoň dvě metody.','Latest verified refresh per path. Same block size, file size class and initial speed band. At least two methods.')+'</p>'+
  xtable(['MiB',lx('Soubor MiB','File MiB'),'MB/s','V','#','Δ %','GiB'],(r.matched||[]).map(v=>[v.block,['<16','16–64','64–256','256–1024','1024+'][v.band],v.mbs+'–'+(v.mbs+250),xe(v.method),v.n,v.gain,gib12(v.written)]))+
@@ -18838,7 +19201,7 @@ async function xtrend(id){
 }
 async function xtrendChecked(id){
  const trend=api12().decline12?await api12().decline12(id):null;
- const a=await window.pywebview.api.lab_trend(id),max=Math.max(1,...a.map(f=>f.avg||0));
+ const a=await window.pywebview.api.lab_trend(id);if(a?.error||trend?.error){xnote(a.error||trend.error);return}const max=Math.max(1,...a.map(f=>f.avg||0));
  const t=$('xtrend');if(!t)return;
  if(trend&&(trend.error||![trend.reference,trend.current,trend.days,trend.pct].every(Number.isFinite))){
    t.textContent=trend.error||lx('Neúplná historie měření.','Incomplete measurement history.');return
@@ -18849,7 +19212,7 @@ async function xexport(noteTarget='xnote'){
  const out=(noteTarget==='hmNote'?hmNote:xnote);
  try{const result=await api12().lab_export(xr);out(result?.error||result)}catch(e){out(e)}
 }
-async function xnow(){const r=await window.pywebview.api.lab_tick(true);if(r.ok)$('lab20').close();else xnote(r.error||'Busy')}
+async function xnow(){try{const r=await window.pywebview.api.lab_tick(true);if(r.ok)$('lab20').close();else xnote(r.error||'Busy')}catch(e){failure131(e)}}
 async function xfind(){try{xnote('…');const r=await window.pywebview.api.lab_find($('targetInput').value.trim());xnote(JSON.stringify(r,null,2))}catch(e){xnote(e)}}
 async function xrecover(id,a){
  const restore=['tmp','bak'].includes(a);
@@ -18871,13 +19234,13 @@ async function xrecover(id,a){
  if(a==='dismiss'||(a==='verify_v2'&&r.ok))await xrender(3);
  xnote(r.error||r.out||(r.copies?JSON.stringify(r.copies,null,2):'OK'))}catch(e){xnote(e)}
 }
-function help12(){return '<h3>'+lx('Průvodce 13.2.1','Wizard 13.2.1')+'</h3><p>'+lx('Poslední Scan načte souhrn z historie. Pro obnovu proveď nový Scan. Při 60 °C lze počkat na ochlazení nebo pokračovat s původním prahem. Průvodce připraví všechny pomalé soubory ze Scanu. Nadlimitní výběr se nezkrátí. Změna cíle ruší plán. Výsledek porovnává pouze ověřené páry.','Last scan opens the saved summary. Run a fresh scan to refresh. At 60 °C you can wait for cooling or use the previous threshold. The wizard includes all slow files from the scan. The cap never silently trims the selection. Changing targets clears the plan. Results compare verified pairs only.')+'</p><h3>'+lx('Jak číst výsledky','Reading results')+'</h3><p>'+lx(
+function help12(){return '<h3>'+lx('Průvodce 13.2.3','Wizard 13.2.3')+'</h3><p>'+lx('Poslední Scan načte souhrn z historie. Pro obnovu proveď nový Scan. Při 60 °C lze počkat na ochlazení nebo pokračovat s původním prahem. Průvodce připraví všechny pomalé soubory ze Scanu. Nadlimitní výběr se nezkrátí. Změna cíle ruší plán. Výsledek porovnává pouze ověřené páry.','Last scan opens the saved summary. Run a fresh scan to refresh. At 60 °C you can wait for cooling or use the previous threshold. The wizard includes all slow files from the scan. The cap never silently trims the selection. Changing targets clears the plan. Results compare verified pairs only.')+'</p><h3>'+lx('Jak číst výsledky','Reading results')+'</h3><p>'+lx(
  'V Heatmapě zvol běh Refresh. Před a Po zobrazují podíl pomalých bajtů ve stejné původní oblasti. Po kontrolním čtení můžeš přepnout zdroj z okamžitého výsledku na přeměření. Zelená v rozdílu znamená zlepšení. Klikni na dlaždici pro soubory nebo na PNG pro obrázek. Při prohlížení Scanu lze porovnat starší Scan shodného svazku a velikosti bloku.',
  'Select a Refresh in Heatmap. Before and After show slow byte shares at the same original locations. After verification, switch between the immediate reading and the recheck. Green in Change means improvement. Click a tile for files or PNG for an image. While viewing a Scan you can compare earlier scans on the same volume with the same block size.')+'</p><p>'+lx(
  'Splněno znamená překročení prahu AVG a případně P5. Zrychleno je zisk přes 5 % pod limitem. Zhoršení značí propad přes 5 % pod limitem. Bez ověření dat zůstane stav neověřený. Plánovač v Rozpočtu navrhuje výběr podle úspory času na GiB. Volitelná pauza při nízkém přínosu se aktivuje nejdříve po třech párech mezi soubory. Nepřidává další soubory.',
- 'Recovered meets AVG and, where required, P5. Improved gains over 5% below target. Regressed loses over 5% below target. Insufficient evidence stays unknown. Budget can rank estimated seconds saved per GiB. Optional low-gain pause works between files after at least three measured pairs. It never expands your selection.')+'</p>'+'<h3>13.2.1 · '+lx('Kalibrace a kontrola','Calibration and verification')+'</h3><p>'+lx(
+ 'Recovered meets AVG and, where required, P5. Improved gains over 5% below target. Regressed loses over 5% below target. Insufficient evidence stays unknown. Budget can rank estimated seconds saved per GiB. Optional low-gain pause works between files after at least three measured pairs. It never expands your selection.')+'</p>'+'<h3>13.2.3 · '+lx('Kalibrace a kontrola','Calibration and verification')+'</h3><p>'+lx(
  'Průvodce před Scanem čte jeden blok ze 7–12 velkých souborů. Při nejistotě může využít dřívější měření stejného svazku s blokem 16 MiB až 30 dní. Benchmark čte fyzický disk, standardně vzorek s bloky 8 MiB. Pro porovnání ulož výsledek jako Před. Stromek v záhlaví zapíná světýlka i ohňostroj. Při změně připojení nebo nestabilním měření platí původní profil. V Pro klikni na doporučený práh pro jeho převzetí. Obojí lze vypnout v SSD Lab. U her zavři klienty a vyber herní režim. Po Refresh zvol Přeměřit obnovené. Původní ID se po V1 může změnit, ověřujeme obsah pomocí SHA-256. Kontrola nemůže potvrdit shodu se servery hry. V mapě je změna podílu pomalých bajtů podle původní polohy v procentních bodech. Šedá znamená bez měření. Klikni na oblast a potom na soubor pro historii.',
- 'The wizard samples 7–12 large files before Scan. If uncertain it can reuse a stable 16 MiB Scan of the same volume for 30 days. Benchmark reads the physical disk. The default sample uses 8 MiB blocks. Save as Before for comparison. Use the tree button for both lights and fireworks. Link changes or unstable readings retain the drive profile. Pro offers a recommendation. Turn calibration off in SSD Lab. Close clients and use Game mode. After Refresh choose Verify refreshed files. V1 can change file IDs. SHA-256 confirms content against the original, not the game server. Maps show changes in slow bytes by original position in percentage points. Grey is unmeasured. Select a region and click a file for history.')+'</p>'+'<h3>Windows · 13.2.1</h3><p>'+lx('Na systémovém svazku nabízí Pro kontroly SFC a DISM bez opravy. Bod obnovení je dobrovolný a nechrání osobní soubory. Před obnovou ověř zálohu. Výsledek UNKNOWN znamená neověřeno. Při hlášení ISSUE prověř Windows před obnovou. Samotné opotřebení neblokuje čtení. Pod 30 % vyžaduje zápis další potvrzení, pod 10 % je obnova zablokovaná.','On the system volume Pro offers SFC and DISM without repair. A restore point is optional and does not protect personal files. Verify your backup first. UNKNOWN means unverified. Investigate ISSUE before refresh. Wear alone does not block reading. Refresh requires confirmation below 30% and is blocked below 10%.')+'</p>'+'<div style="white-space:pre-wrap">'+xe(lx("SSD Gentle Refresh 13.2.1 \u2013 pr\u016fvodce\n\nHern\u00ed re\u017eim: Hry \u2192 P\u0159idat slo\u017eku nebo za\u0161krtni instalace na stejn\u00e9m svazku \u2192 Pou\u017e\u00edt v\u00fdb\u011br. Hern\u00ed Scan spus\u0165 v hlavn\u00edm okn\u011b. Po zm\u011bn\u011b filtr\u016f zopakuj Scan. Obnova pou\u017e\u00edv\u00e1 pouze odpov\u00eddaj\u00edc\u00ed frontu. \u00d7 ukon\u010d\u00ed re\u017eim.\n\nEZ pou\u017e\u00edv\u00e1 aktu\u00e1ln\u00ed generaci a \u0161\u00ed\u0159ku PCIe i pro syst\u00e9mov\u00fd svazek s V4. Scan i Quick Scan rozpoznaj\u00ed disk podle slo\u017eky. Gen1\u20135 \u00d74 maj\u00ed z\u00e1klad 400, 800, 1500, 2500 a 3500 MB/s. U\u017e\u0161\u00ed linky mohou pr\u00e1h sn\u00ed\u017eit. SATA, ATA a USB maj\u00ed 250 MB/s. Bez generace se pou\u017eije 1500 MB/s, bez \u0161\u00ed\u0159ky z\u00e1klad generace. N\u00e1hradn\u00ed pr\u00e1h ov\u011b\u0159 v Pro.\n\nNejd\u0159\u00edv vyber za\u0159\u00edzen\u00ed. Na d\u016fle\u017eit\u00fdch datech m\u011bj aktu\u00e1ln\u00ed z\u00e1lohu. Pokud se objev\u00ed chyby \u010dten\u00ed nebo varov\u00e1n\u00ed SMART, ukon\u010di z\u00e1t\u011b\u017e a dej p\u0159ednost z\u00e1chran\u011b dat. Quick Scan ani \u017e\u00e1dn\u00e1 mapa nepotvrzuj\u00ed bezvadnost cel\u00e9ho SSD.\n\nAutomatick\u00fd profil\nV Pro re\u017eimu klikni na kartu disku. Zna\u010dka \u2713 ukazuje shodu prahu a minima s p\u0159edvolbou. Gen5 pou\u017e\u00edv\u00e1 3 500 MB/s, Gen4 2 500, Gen3 1 500, v\u017edy s minimem 8 MiB. SATA/ATA m\u00e1 250 MB/s a 4 MiB. P\u0159ednost m\u00e1 aktu\u00e1ln\u00ed generace NVMe. Pokud ji syst\u00e9m nehl\u00e1s\u00ed, pou\u017eije se maxim\u00e1ln\u00ed. U nezn\u00e1m\u00e9 generace nebo USB se p\u0159edvolba nenastav\u00ed. Zkontroluj hodnoty ru\u010dn\u011b. Velikost linky \u00d72 \u010di \u00d74 automatika nem\u011bn\u00ed.\nVolba disku nem\u011bn\u00ed metodu V1\u2013V4 ani jej\u00ed ochrany. Ru\u010dn\u00ed hodnoty plat\u00ed do nov\u00e9ho v\u00fdb\u011bru za\u0159\u00edzen\u00ed. Pokud je chce\u0161 zachovat i po restartu, vypni Profil podle generace v Nastaven\u00ed a ulo\u017e. Kliknut\u00ed na samotn\u00fd rychl\u00fd profil st\u00e1le nastavuje i metodu. EZ m\u00e1 samostatn\u00e1 pravidla v\u010detn\u011b V4 pro syst\u00e9m.\n\n1. St\u00e1\u0159\u00ed a soubory\nZapni Historii a mapu, ulo\u017e a spus\u0165 b\u011b\u017en\u00fd Scan. V SSD Lab vyber St\u00e1\u0159\u00ed a soubory a po\u017eadovan\u00fd b\u011bh. Klikni na v\u011bkovou skupinu nebo hledej \u010d\u00e1st cesty. Barva odpov\u00edd\u00e1 pod\u00edlu bajt\u016f v souborech pod prahem AVG. \u0160ed\u00e1 znamen\u00e1 bez m\u011b\u0159en\u00ed. Souhrn pou\u017e\u00edv\u00e1 \u0161est v\u011bkov\u00fdch t\u0159\u00edd a zvl\u00e1\u0161tn\u00ed skupinu pro nezn\u00e1m\u00e9 st\u00e1\u0159\u00ed. AVG vych\u00e1z\u00ed z celkov\u00e9ho objemu a doby \u010dten\u00ed, P5 je pr\u016fm\u011br souborov\u00fdch P5.\nSt\u00e1\u0159\u00ed po\u010d\u00edt\u00e1me od posledn\u00ed zm\u011bny souboru, skute\u010dn\u00fd okam\u017eik z\u00e1pisu do NAND nezn\u00e1me. Posledn\u00ed zn\u00e1m\u00e1 obnova vych\u00e1z\u00ed z historie stejn\u00e9 cesty, velikosti a \u010dasu zm\u011bny. V Nastaven\u00ed m\u016f\u017ee\u0161 zadat minim\u00e1ln\u00ed st\u00e1\u0159\u00ed ve dnech. Nula filtr vyp\u00edn\u00e1. Po zm\u011bn\u011b ulo\u017e a zopakuj Scan. Aktivn\u00ed filtr vy\u017eaduje obnovu z odpov\u00eddaj\u00edc\u00ed fronty. Pouh\u00e9 st\u00e1\u0159\u00ed nevyvol\u00e1 z\u00e1pis.\n\n2. Quick Scan\nV EZ nebo SSD Lab otev\u0159i Quick Scan a vyber 0,25 %, 2 % nebo 10 %. Aplikace projde seznam zp\u016fsobil\u00fdch soubor\u016f od 4 MiB a odebere vzorek z ka\u017ed\u00e9 skupiny st\u00e1\u0159\u00ed a velikosti. Zaokrouhluje nahoru, nejv\u00fd\u0161e 512 soubor\u016f na skupinu. V ka\u017ed\u00e9m p\u0159e\u010dte jeden 4MiB blok. Pokud je pomal\u00fd, zm\u011b\u0159\u00ed jej je\u0161t\u011b dvakr\u00e1t a pou\u017eije medi\u00e1n. Uvid\u00ed\u0161 a\u017e 100 nejpomalej\u0161\u00edch vzork\u016f. Procento zde ozna\u010duje pod\u00edl soubor\u016f ve skupin\u011b. Zobrazen\u00fd objem zahrnuje opakov\u00e1n\u00ed. Quick Scan nevytv\u00e1\u0159\u00ed ani nem\u011bn\u00ed frontu. Pro obnovu spus\u0165 b\u011b\u017en\u00fd Scan.\nPro kontrolu cel\u00e9ho za\u0159\u00edzen\u00ed vyber ko\u0159en jednotky a otev\u0159i Latence a LBA \u2192 Cel\u00fd disk. Vy\u017eaduje spr\u00e1vce. Zvol 0,25 %, 2 %, 10 % nebo Full. Tady jde o pod\u00edl adresn\u00edho prostoru cel\u00e9ho za\u0159\u00edzen\u00ed v\u010detn\u011b ostatn\u00edch odd\u00edl\u016f. Vzorky jsou rovnom\u011brn\u011b rozlo\u017een\u00e9 a zaokrouhlen\u00e9 na sektory. Zkontroluj \u010d\u00edslo disku a kapacitu. Kalibra\u010dn\u00ed a opakovan\u00e1 \u010dten\u00ed se do pokryt\u00ed nepo\u010d\u00edtaj\u00ed. Test neprov\u00e1d\u00ed p\u0159\u00edm\u00fd z\u00e1pis do sektor\u016f.\n\n3. Pokryt\u00ed a pokra\u010dov\u00e1n\u00ed\nV Pokryt\u00ed vyber pr\u016fchod a klikni na jednu z 512 oblast\u00ed. Procento vych\u00e1z\u00ed z po\u010dtu skute\u010dn\u011b zm\u011b\u0159en\u00fdch bajt\u016f. Modr\u00e1 ozna\u010duje \u010d\u00e1ste\u010dn\u00e9 pokryt\u00ed, zelen\u00e1 cel\u00e9, oran\u017eov\u00e1 p\u0159ekro\u010den\u00ed limitu, \u010derven\u00e1 opakovan\u00e9 p\u0159ekro\u010den\u00ed v historii. Barva zachycuje i velikost m\u011b\u0159ic\u00edho bloku a zvolen\u00fd \u010dasov\u00fd limit. Porovn\u00e1vej podobn\u00e9 podm\u00ednky. Kliknut\u00ed uk\u00e1\u017ee rozsah LBA, maximum, datum a po\u010det n\u00e1v\u0161t\u011bv. Mapa je logick\u00e1, polohu v NAND neur\u010duje.\nUkl\u00e1d\u00e1 se posledn\u00edch 30 pr\u016fchod\u016f pro shodn\u00e9 za\u0159\u00edzen\u00ed a rozlo\u017een\u00ed v m\u00edstn\u00ed datab\u00e1zi, i p\u0159i vypnut\u00e9 historii soubor\u016f. P\u0159i \u0159\u00e1dn\u00e9m zastaven\u00ed Full vyber p\u0159eru\u0161en\u00fd z\u00e1znam a Pokra\u010dovat. Po p\u00e1du m\u016f\u017ee b\u00fdt pot\u0159eba zopakovat posledn\u00edch p\u0159ibli\u017en\u011b 10 sekund. P\u0159i chyb\u011b \u010dten\u00ed, zm\u011bn\u011b identity nebo nedostupn\u00e9m identifik\u00e1toru rozlo\u017een\u00ed se pokra\u010dov\u00e1n\u00ed nenab\u00edz\u00ed. Po p\u0159esunu soubor\u016f obnov jejich mapu nov\u00fdm Scanem.\n\n4. P\u0159\u00ed\u010diny zpomalen\u00ed\nV \u010d\u00e1sti St\u00e1\u0159\u00ed a soubory sleduj upozorn\u011bn\u00ed na chyby, teplotu od 65 \u00b0C, soub\u011b\u017enou z\u00e1t\u011b\u017e a zm\u011bny p\u0159i opakov\u00e1n\u00ed. Srovn\u00e1n\u00ed mlad\u00fdch a star\u0161\u00edch t\u0159\u00edd vy\u017eaduje aspo\u0148 t\u0159i soubory v pou\u017eit\u00e9 t\u0159\u00edd\u011b. Zobraz\u00ed se, pokud star\u0161\u00ed t\u0159\u00eddy dosahuj\u00ed m\u00e9n\u011b ne\u017e 65 % rychlosti mlad\u00fdch. Jde o indicie. Pokud v\u0161e zpomalilo, zkontroluj P\u0159ipojen\u00ed. P\u0159i \u0161pi\u010dk\u00e1ch zopakuj Scan po vychladnut\u00ed a v klidu.\n\n5. Rozpo\u010det\nPo Scanu si ve front\u011b vyber kandid\u00e1ty a otev\u0159i Rozpo\u010det. Zadej GiB. \u0158adit lze podle sekund na GiB, nejv\u011bt\u0161\u00ed \u010dasov\u00e9 \u00faspory nebo nejmen\u0161\u00edho z\u00e1pisu. Odhad p\u0159edpokl\u00e1d\u00e1, \u017ee se rychlost dostane na pr\u00e1h dan\u00e9ho souboru. Vynech\u00e1 zanepr\u00e1zdn\u011bn\u00e9 polo\u017eky, mal\u00fd historick\u00fd p\u0159\u00ednos a polo\u017eky bez kladn\u00e9ho odhadu. U selektivn\u00edho re\u017eimu vych\u00e1z\u00ed cena z d\u00e9lek potvrzen\u00fdch rozsah\u016f. Zobrazuje se prvn\u00edch 200 n\u00e1vrh\u016f, celkov\u00fd po\u010det a sou\u010det zahrnuje v\u0161echny.\nPonechat za\u0161krtnut\u00fd jen tento v\u00fdb\u011br uprav\u00ed aktu\u00e1ln\u00ed frontu. Samotn\u00e9 pl\u00e1nov\u00e1n\u00ed obnovu nespust\u00ed. V\u00fdb\u011br je postupn\u00fd od nejlep\u0161\u00ed polo\u017eky, nemus\u00ed b\u00fdt matematicky optim\u00e1ln\u00ed. Samostatn\u00fd limit TBW p\u0159i z\u00e1pisu plat\u00ed d\u00e1l. Odhad z\u00e1pis\u016f programu se m\u016f\u017ee li\u0161it od intern\u00edch z\u00e1pis\u016f NAND.\n\n6. Dlouhodob\u00e9 v\u00fdsledky\nV Pl\u00e1nov\u00e1n\u00ed zapni kontroly po 30, 90 a 180 dnech. Nez\u00e1visle lze zapnout 24 hodin, 7 dn\u00ed a ov\u011b\u0159en\u00ed po restartu. Term\u00edny se p\u0159idaj\u00ed budouc\u00edm obnov\u00e1m s ov\u011b\u0159en\u00fdm SHA-256. Aplikace mus\u00ed b\u011b\u017eet a disk mus\u00ed b\u00fdt p\u0159ipojen. Zpo\u017ed\u011bn\u00fd v\u00fdsledek m\u00e1 skute\u010dn\u00e9 datum m\u011b\u0159en\u00ed. Zm\u011bn\u011bn\u00fd nebo nedostupn\u00fd soubor se nepo\u010d\u00edt\u00e1 jako \u00fasp\u011b\u0161n\u011b ov\u011b\u0159en\u00fd. V\u00fdsledky V1\u2013V4 zobraz\u00ed medi\u00e1ny i konkr\u00e9tn\u00ed z\u00e1znamy. T\u0159i te\u010dky znamenaj\u00ed \u010dek\u00e1n\u00ed a v\u00fdstraha ne\u00fasp\u011b\u0161nou kontrolu.\n\n7. Hry\nV hlavn\u00edm okn\u011b klikni na Hern\u00ed re\u017eim nebo otev\u0159i SSD Lab \u2192 Hry. Za\u0161krtni instalace, p\u0159idej dal\u0161\u00ed slo\u017eky nebo aktu\u00e1ln\u00ed c\u00edl a klikni na Pou\u017e\u00edt v\u00fdb\u011br. Hledaj\u00ed se obvykl\u00e9 cesty Steam, Epic, GOG, Ubisoft, EA a Battle.net. Seznam nemus\u00ed b\u00fdt \u00fapln\u00fd.\nJeden v\u00fdb\u011br mus\u00ed b\u00fdt na stejn\u00e9m svazku. U v\u00edce slo\u017eek se v c\u00edli zobrazuje spole\u010dn\u00e1 cesta. Hern\u00ed Scan i Quick Scan \u010dtou jen vybran\u00e9 v\u011btve. Nad\u0159azen\u00e1 slo\u017eka zahrnuje podslo\u017eky. V\u00fdb\u011br se ukl\u00e1d\u00e1 lok\u00e1ln\u011b. Zav\u0159en\u00edm dialogu bez potvrzen\u00ed zm\u011bny zahod\u00ed\u0161. Tla\u010d\u00edtko \u00d7 v hlavn\u00edm okn\u011b ukon\u010d\u00ed hern\u00ed re\u017eim.\nPro jednu slo\u017eku nebo disk m\u016f\u017ee\u0161 rovnou zapnout Jen archivy. Filtr pracuje podle p\u0159\u00edpony v\u010detn\u011b .bin a .dat. Pro cel\u00fd disk je povinn\u00fd. M\u00edsto syst\u00e9mov\u00e9ho disku vyber adres\u00e1\u0159 hry. Zn\u00e1m\u00e9 cesty ulo\u017een\u00fdch pozic, nastaven\u00ed a mod\u016f se ve v\u00fdchoz\u00edm stavu vynech\u00e1vaj\u00ed. V4 v\u00fdluky zachov\u00e1 v\u017edy. Nestandardn\u00ed cesty zkontroluj ru\u010dn\u011b.\nZav\u0159i hry, klienty a aktualizace. Spus\u0165 Hern\u00ed Scan v hlavn\u00edm okn\u011b. Kontrolu proces\u016f lze vypnout pro m\u011b\u0159en\u00ed. P\u0159ed obnovou je v\u017edy povinn\u00e1 a dostupn\u00e9 \u00fadaje nemus\u00ed b\u00fdt \u00fapln\u00e9. Po zm\u011bn\u011b v\u00fdb\u011bru zopakuj b\u011b\u017en\u00fd Scan. Pro Refresh zkontroluj frontu a zvol Obnovit ze Scanu. Quick Scan tuto frontu nevytvo\u0159\u00ed.\n\n8. Detail souboru\nVe St\u00e1\u0159\u00ed a soubory klikni na soubor. Pruh ukazuje maxima latence podle pozice. Tabulka obsahuje a\u017e 32 nejpomalej\u0161\u00edch blok\u016f s offsetem, rychlost\u00ed, latenc\u00ed a p\u0159\u00edpadn\u011b LBA za\u010d\u00e1tku bloku. P99 se uk\u00e1\u017ee od 100 \u010dten\u00ed. P\u0159i zapnut\u00e9m opakov\u00e1n\u00ed mohou b\u00fdt dostupn\u00e9 hodnoty jednotliv\u00fdch pokus\u016f. Klikni na offset pro t\u0159i nov\u00e1 \u010dten\u00ed. Vy\u017eaduje nezm\u011bn\u011bnou identitu souboru a svazku. Opakov\u00e1n\u00ed neupravuje frontu.\n\n9. P\u0159ipojen\u00ed\nPorovnej sou\u010dasnou a maxim\u00e1ln\u00ed generaci PCIe a \u0161\u00ed\u0159ku linky. Hodnoty poch\u00e1zej\u00ed z \u00fadaj\u016f Windows. Uvid\u00ed\u0161 dostupn\u00fd model, revizi firmwaru, typ sb\u011brnice, sektor, cluster, podporu TRIM a v\u00fdstup BitLockeru. Most USB a ovlada\u010de mohou n\u011bkter\u00e9 \u00fadaje skr\u00fdt. Nezn\u00e1m\u00e1 hodnota neznamen\u00e1 chybu. Stav TRIM nepotvrzuje proveden\u00ed posledn\u00edho p\u0159\u00edkazu.\n\n10. V\u00fdsledky V1\u2013V4 a \u010das\nVyber svazek a otev\u0159i V\u00fdsledky V1\u2013V4. Porovn\u00e1n\u00ed vyu\u017e\u00edv\u00e1 \u00fasp\u011b\u0161n\u00e9 skute\u010dn\u00e9 obnovy od 10.2 s ov\u011b\u0159en\u00edm SHA a m\u011b\u0159en\u00edm p\u0159ed i po. Pro f\u00e9rov\u011bj\u0161\u00ed srovn\u00e1n\u00ed pou\u017eij r\u016fzn\u00e9 podobn\u00e9 soubory p\u0159i stejn\u00e9 z\u00e1t\u011b\u017ei. Experiment\u00e1ln\u00ed tabulka bere posledn\u00ed obnovu ka\u017ed\u00e9 cesty, stejn\u00fd blok, t\u0159\u00eddu velikosti a p\u00e1smo p\u016fvodn\u00ed rychlosti po 250 MB/s. V r\u00e1mci skupiny vezme shodn\u00fd po\u010det z\u00e1znam\u016f pro dostupn\u00e9 metody. Nep\u0159episuje soubory pro \u00fa\u010dely benchmarku. V4 m\u00e1 st\u00e1le vlastn\u00ed povinn\u00e9 kontroly.\n\u010cas v sekund\u00e1ch odhadujeme jako sou\u010det velikost\u00ed v desetinn\u00fdch MB d\u011blen\u00fdch p\u0159\u00edslu\u0161nou rychlost\u00ed MB/s. Rozd\u00edl p\u0159ed a po odpov\u00edd\u00e1 jednomu sekven\u010dn\u00edmu \u010dten\u00ed. Z\u00e1porn\u00e1 \u00faspora znamen\u00e1 zpomalen\u00ed. V\u00fdsledek mohou ovlivnit cache a rozd\u00edly v datech. Re\u00e1ln\u00fd \u010das na\u010d\u00edt\u00e1n\u00ed hry z\u00e1vis\u00ed tak\u00e9 na CPU a dekompresi.\n","SSD Gentle Refresh 13.2.1 \u2013 user guide\n\nGame mode: Games \u2192 Add folder or check installations on one volume \u2192 Apply selection. Start Game Scan from the main window. Rescan after filter changes. Refresh requires the matching queue. \u00d7 exits game mode.\n\nThe wizard uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1\u20135 \u00d74 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.\n\nBack up important data first. Stop testing a drive with read errors or critical SMART warnings and prioritize data recovery. Neither a sample nor a completed scan proves that an SSD is healthy.\n\nAutomatic profile\nSelect a drive card in Pro. The check mark shows a matching speed threshold and minimum file size. Gen5 uses 3500 MB/s, Gen4 2500, Gen3 1500, each with 8 MiB minimum. SATA/ATA uses 250 MB/s and 4 MiB. Current NVMe generation takes precedence over the maximum. Unknown generations and USB leave settings unchanged. Check the threshold manually for a narrower link or USB bridge.\nDrive selection preserves the method and safeguards. Manual edits stay until another drive selection. Disable Profile by generation in Settings and save to keep manual settings across restarts. Clicking an actual preset still changes the method. The wizard uses its own defaults, including V4 for Windows.\n\n1. Age and files\nEnable History and map, save and run a regular Scan. Open Age and files in SSD Lab, choose a run and click a bucket or search by path. Colour represents the share of bytes in files below their AVG threshold. Grey means unmeasured. AVG divides total bytes by estimated read time. P5 is the average file P5.\nAge uses modification time. It cannot date physical NAND writes. Last known refresh matches path, size and timestamp. Set a minimum age in days under Settings, save and rescan. Zero disables the filter. With filtering enabled, Refresh requires a matching queue. Age alone never triggers writes.\n\n2. Quick Scan\nOpen Quick Scan in EZ or SSD Lab. Choose 0.25%, 2% or 10%. The sampler enumerates eligible files of 4 MiB or more. It samples each age and size class, rounding up to at most 512 files per class. It reads a 4 MiB block per sampled file and repeats slow reads twice, using the median. Up to 100 slowest samples are displayed. Percentages refer to file counts. Byte totals include rereads. A regular Scan is required to build a refresh queue.\nFor device sampling, choose a drive root and open Latency and LBA \u2192 Whole disk as administrator. Select 0.25%, 2%, 10% or Full. Confirm the disk number and size. The percentage now applies to the whole device, including other partitions. Samples are evenly distributed and sector aligned. Calibration and retries do not increase coverage. This test never writes raw sectors.\n\n3. Coverage and resume\nChoose a pass under Coverage. Each of the 512 cells tracks measured bytes. Blue indicates partial coverage, green complete, orange a latency over the limit and red repeated exceedances in the retained history. Click a cell for LBAs, peak latency, last time and visit count. Compare like block sizes and time limits. LBAs do not show physical NAND placement.\nThe local database retains 30 passes per device and layout, independently of file history. After stopping a Full read, select that pass and Resume. A crash may require rereading about ten seconds of work. Resume requires matching device and layout information and is unavailable for read errors. Rescan files after moves to rebuild file mappings.\n\n4. Interpreting slowdowns\nAge and files flags I/O or health problems, temperatures of at least 65 \u00b0C, concurrent load, transient and persistent slow reads. For age comparisons we require three files per included bucket. The age hint appears when older buckets achieve less than 65% of the speed of younger ones. These are clues. Recheck under low load after cooling. If everything is slower, check Connection.\n\n5. Budget\nSelect files in the queue, open Budget and set GiB. Rank by seconds saved per GiB, largest time saving or smallest write. Savings assume reaching each file's AVG threshold. Busy files, repeated low gains and non-positive estimates are omitted. Selective mode uses confirmed ranges to estimate cost. Only the first 200 suggestions are displayed. Totals and selection include all proposals.\nKeep only these files selected changes the queue without starting Refresh. The greedy plan is approximate. The separate write cap still applies. Logical write volume differs from physical NAND activity.\n\n6. Long-term results\nEnable checks after 30, 90 and 180 days in Schedule. Checks after 24 hours, seven days and reboot remain separate. Only future SHA-verified refreshes are scheduled. The app must be running with the drive connected. Results use actual measurement dates. Changed or unavailable files do not count as successful checks. Results V1\u2013V4 lists medians and individual records. Dots indicate pending work and a warning indicates a failed check.\n\n7. Games\nOpen Game mode or SSD Lab \u2192 Games. Check detected installations, add folders or the current target, then Apply selection. Detection looks for Steam, Epic, GOG, Ubisoft, EA and Battle.net. Some locations may require manual selection.\nChoose folders on one volume. The target shows their common path. Game Scan and Quick Scan only visit selected trees. Parents include nested folders. Your selection is saved locally. Close the dialog without applying to discard changes. \u00d7 exits game mode.\nFor one folder or drive enable Archives only on the main screen. This extension filter includes .bin and .dat and is mandatory for whole drives. Choose a game folder instead of an entire system volume. Known saves, settings and mods are excluded by default and always in V4. Review custom locations manually.\nClose games, launchers and updates. Start Game Scan from the main window. Process checks are optional for scans and mandatory for refresh. Detection is best effort. Rescan after changes and review the queue before refreshing. Quick Scan does not create a queue.\n\n8. File explorer\nClick a file under Age and files. The strip shows peak latency by position. Up to 32 slowest blocks include offset, throughput, latency, starting LBA when available and captured retry speeds. P99 requires 100 reads. Click an offset for three new reads. File and volume identity must still match. This does not change the queue.\n\n9. Connection\nCompare active and maximum PCIe generation and width. Windows may expose model, firmware revision, bus, sector and cluster sizes, device TRIM support and BitLocker status. Drivers and USB bridges can hide information. Missing values are inconclusive. Device support does not prove a specific TRIM ran.\n\n10. Comparing methods and estimating time\nSelect a volume and open Results V1\u2013V4. The comparison uses successful SHA-verified refreshes from 10.2 onward with measured before and after speeds. Compare different similar files under similar load. Experimental groups take the latest refresh per path, using the same read block size, file size class and 250 MB/s starting speed band. Equal sample counts are used across represented methods in a group. No benchmark writes are performed. V4 still requires its protected workflow.\nThe estimated time is the sum of each file's decimal MB divided by its measured MB/s. Savings compare one sequential read before and after. Negative values mean slower reads. Caching, CPU and decompression can affect actual game loading times.\n"))+'</div>'}
+ 'The wizard samples 7–12 large files before Scan. If uncertain it can reuse a stable 16 MiB Scan of the same volume for 30 days. Benchmark reads the physical disk. The default sample uses 8 MiB blocks. Save as Before for comparison. Use the tree button for both lights and fireworks. Link changes or unstable readings retain the drive profile. Pro offers a recommendation. Turn calibration off in SSD Lab. Close clients and use Game mode. After Refresh choose Verify refreshed files. V1 can change file IDs. SHA-256 confirms content against the original, not the game server. Maps show changes in slow bytes by original position in percentage points. Grey is unmeasured. Select a region and click a file for history.')+'</p>'+'<h3>Windows · 13.2.3</h3><p>'+lx('Na systémovém svazku nabízí Pro kontroly SFC a DISM bez opravy. Bod obnovení je dobrovolný a nechrání osobní soubory. Před obnovou ověř zálohu. Výsledek UNKNOWN znamená neověřeno. Při hlášení ISSUE prověř Windows před obnovou. Samotné opotřebení neblokuje čtení. Pod 30 % vyžaduje zápis další potvrzení, pod 10 % je obnova zablokovaná.','On the system volume Pro offers SFC and DISM without repair. A restore point is optional and does not protect personal files. Verify your backup first. UNKNOWN means unverified. Investigate ISSUE before refresh. Wear alone does not block reading. Refresh requires confirmation below 30% and is blocked below 10%.')+'</p>'+'<div style="white-space:pre-wrap">'+xe(lx("SSD Gentle Refresh 13.2.3 \u2013 pr\u016fvodce\n\nHern\u00ed re\u017eim: Hry \u2192 P\u0159idat slo\u017eku nebo za\u0161krtni instalace na stejn\u00e9m svazku \u2192 Pou\u017e\u00edt v\u00fdb\u011br. Hern\u00ed Scan spus\u0165 v hlavn\u00edm okn\u011b. Po zm\u011bn\u011b filtr\u016f zopakuj Scan. Obnova pou\u017e\u00edv\u00e1 pouze odpov\u00eddaj\u00edc\u00ed frontu. \u00d7 ukon\u010d\u00ed re\u017eim.\n\nEZ pou\u017e\u00edv\u00e1 aktu\u00e1ln\u00ed generaci a \u0161\u00ed\u0159ku PCIe i pro syst\u00e9mov\u00fd svazek s V4. Scan i Quick Scan rozpoznaj\u00ed disk podle slo\u017eky. Gen1\u20135 \u00d74 maj\u00ed z\u00e1klad 400, 800, 1500, 2500 a 3500 MB/s. U\u017e\u0161\u00ed linky mohou pr\u00e1h sn\u00ed\u017eit. SATA, ATA a USB maj\u00ed 250 MB/s. Bez generace se pou\u017eije 1500 MB/s, bez \u0161\u00ed\u0159ky z\u00e1klad generace. N\u00e1hradn\u00ed pr\u00e1h ov\u011b\u0159 v Pro.\n\nNejd\u0159\u00edv vyber za\u0159\u00edzen\u00ed. Na d\u016fle\u017eit\u00fdch datech m\u011bj aktu\u00e1ln\u00ed z\u00e1lohu. Pokud se objev\u00ed chyby \u010dten\u00ed nebo varov\u00e1n\u00ed SMART, ukon\u010di z\u00e1t\u011b\u017e a dej p\u0159ednost z\u00e1chran\u011b dat. Quick Scan ani \u017e\u00e1dn\u00e1 mapa nepotvrzuj\u00ed bezvadnost cel\u00e9ho SSD.\n\nAutomatick\u00fd profil\nV Pro re\u017eimu klikni na kartu disku. Zna\u010dka \u2713 ukazuje shodu prahu a minima s p\u0159edvolbou. Gen5 pou\u017e\u00edv\u00e1 3 500 MB/s, Gen4 2 500, Gen3 1 500, v\u017edy s minimem 8 MiB. SATA/ATA m\u00e1 250 MB/s a 4 MiB. P\u0159ednost m\u00e1 aktu\u00e1ln\u00ed generace NVMe. Pokud ji syst\u00e9m nehl\u00e1s\u00ed, pou\u017eije se maxim\u00e1ln\u00ed. U nezn\u00e1m\u00e9 generace nebo USB se p\u0159edvolba nenastav\u00ed. Zkontroluj hodnoty ru\u010dn\u011b. Velikost linky \u00d72 \u010di \u00d74 automatika nem\u011bn\u00ed.\nVolba disku nem\u011bn\u00ed metodu V1\u2013V4 ani jej\u00ed ochrany. Ru\u010dn\u00ed hodnoty plat\u00ed do nov\u00e9ho v\u00fdb\u011bru za\u0159\u00edzen\u00ed. Pokud je chce\u0161 zachovat i po restartu, vypni Profil podle generace v Nastaven\u00ed a ulo\u017e. Kliknut\u00ed na samotn\u00fd rychl\u00fd profil st\u00e1le nastavuje i metodu. EZ m\u00e1 samostatn\u00e1 pravidla v\u010detn\u011b V4 pro syst\u00e9m.\n\n1. St\u00e1\u0159\u00ed a soubory\nZapni Historii a mapu, ulo\u017e a spus\u0165 b\u011b\u017en\u00fd Scan. V SSD Lab vyber St\u00e1\u0159\u00ed a soubory a po\u017eadovan\u00fd b\u011bh. Klikni na v\u011bkovou skupinu nebo hledej \u010d\u00e1st cesty. Barva odpov\u00edd\u00e1 pod\u00edlu bajt\u016f v souborech pod prahem AVG. \u0160ed\u00e1 znamen\u00e1 bez m\u011b\u0159en\u00ed. Souhrn pou\u017e\u00edv\u00e1 \u0161est v\u011bkov\u00fdch t\u0159\u00edd a zvl\u00e1\u0161tn\u00ed skupinu pro nezn\u00e1m\u00e9 st\u00e1\u0159\u00ed. AVG vych\u00e1z\u00ed z celkov\u00e9ho objemu a doby \u010dten\u00ed, P5 je pr\u016fm\u011br souborov\u00fdch P5.\nSt\u00e1\u0159\u00ed po\u010d\u00edt\u00e1me od posledn\u00ed zm\u011bny souboru, skute\u010dn\u00fd okam\u017eik z\u00e1pisu do NAND nezn\u00e1me. Posledn\u00ed zn\u00e1m\u00e1 obnova vych\u00e1z\u00ed z historie stejn\u00e9 cesty, velikosti a \u010dasu zm\u011bny. V Nastaven\u00ed m\u016f\u017ee\u0161 zadat minim\u00e1ln\u00ed st\u00e1\u0159\u00ed ve dnech. Nula filtr vyp\u00edn\u00e1. Po zm\u011bn\u011b ulo\u017e a zopakuj Scan. Aktivn\u00ed filtr vy\u017eaduje obnovu z odpov\u00eddaj\u00edc\u00ed fronty. Pouh\u00e9 st\u00e1\u0159\u00ed nevyvol\u00e1 z\u00e1pis.\n\n2. Quick Scan\nV EZ nebo SSD Lab otev\u0159i Quick Scan a vyber 0,25 %, 2 % nebo 10 %. Aplikace projde seznam zp\u016fsobil\u00fdch soubor\u016f od 4 MiB a odebere vzorek z ka\u017ed\u00e9 skupiny st\u00e1\u0159\u00ed a velikosti. Zaokrouhluje nahoru, nejv\u00fd\u0161e 512 soubor\u016f na skupinu. V ka\u017ed\u00e9m p\u0159e\u010dte jeden 4MiB blok. Pokud je pomal\u00fd, zm\u011b\u0159\u00ed jej je\u0161t\u011b dvakr\u00e1t a pou\u017eije medi\u00e1n. Uvid\u00ed\u0161 a\u017e 100 nejpomalej\u0161\u00edch vzork\u016f. Procento zde ozna\u010duje pod\u00edl soubor\u016f ve skupin\u011b. Zobrazen\u00fd objem zahrnuje opakov\u00e1n\u00ed. Quick Scan nevytv\u00e1\u0159\u00ed ani nem\u011bn\u00ed frontu. Pro obnovu spus\u0165 b\u011b\u017en\u00fd Scan.\nPro kontrolu cel\u00e9ho za\u0159\u00edzen\u00ed vyber ko\u0159en jednotky a otev\u0159i Latence a LBA \u2192 Cel\u00fd disk. Vy\u017eaduje spr\u00e1vce. Zvol 0,25 %, 2 %, 10 % nebo Full. Tady jde o pod\u00edl adresn\u00edho prostoru cel\u00e9ho za\u0159\u00edzen\u00ed v\u010detn\u011b ostatn\u00edch odd\u00edl\u016f. Vzorky jsou rovnom\u011brn\u011b rozlo\u017een\u00e9 a zaokrouhlen\u00e9 na sektory. Zkontroluj \u010d\u00edslo disku a kapacitu. Kalibra\u010dn\u00ed a opakovan\u00e1 \u010dten\u00ed se do pokryt\u00ed nepo\u010d\u00edtaj\u00ed. Test neprov\u00e1d\u00ed p\u0159\u00edm\u00fd z\u00e1pis do sektor\u016f.\n\n3. Pokryt\u00ed a pokra\u010dov\u00e1n\u00ed\nV Pokryt\u00ed vyber pr\u016fchod a klikni na jednu z 512 oblast\u00ed. Procento vych\u00e1z\u00ed z po\u010dtu skute\u010dn\u011b zm\u011b\u0159en\u00fdch bajt\u016f. Modr\u00e1 ozna\u010duje \u010d\u00e1ste\u010dn\u00e9 pokryt\u00ed, zelen\u00e1 cel\u00e9, oran\u017eov\u00e1 p\u0159ekro\u010den\u00ed limitu, \u010derven\u00e1 opakovan\u00e9 p\u0159ekro\u010den\u00ed v historii. Barva zachycuje i velikost m\u011b\u0159ic\u00edho bloku a zvolen\u00fd \u010dasov\u00fd limit. Porovn\u00e1vej podobn\u00e9 podm\u00ednky. Kliknut\u00ed uk\u00e1\u017ee rozsah LBA, maximum, datum a po\u010det n\u00e1v\u0161t\u011bv. Mapa je logick\u00e1, polohu v NAND neur\u010duje.\nUkl\u00e1d\u00e1 se posledn\u00edch 30 pr\u016fchod\u016f pro shodn\u00e9 za\u0159\u00edzen\u00ed a rozlo\u017een\u00ed v m\u00edstn\u00ed datab\u00e1zi, i p\u0159i vypnut\u00e9 historii soubor\u016f. P\u0159i \u0159\u00e1dn\u00e9m zastaven\u00ed Full vyber p\u0159eru\u0161en\u00fd z\u00e1znam a Pokra\u010dovat. Po p\u00e1du m\u016f\u017ee b\u00fdt pot\u0159eba zopakovat posledn\u00edch p\u0159ibli\u017en\u011b 10 sekund. P\u0159i chyb\u011b \u010dten\u00ed, zm\u011bn\u011b identity nebo nedostupn\u00e9m identifik\u00e1toru rozlo\u017een\u00ed se pokra\u010dov\u00e1n\u00ed nenab\u00edz\u00ed. Po p\u0159esunu soubor\u016f obnov jejich mapu nov\u00fdm Scanem.\n\n4. P\u0159\u00ed\u010diny zpomalen\u00ed\nV \u010d\u00e1sti St\u00e1\u0159\u00ed a soubory sleduj upozorn\u011bn\u00ed na chyby, teplotu od 65 \u00b0C, soub\u011b\u017enou z\u00e1t\u011b\u017e a zm\u011bny p\u0159i opakov\u00e1n\u00ed. Srovn\u00e1n\u00ed mlad\u00fdch a star\u0161\u00edch t\u0159\u00edd vy\u017eaduje aspo\u0148 t\u0159i soubory v pou\u017eit\u00e9 t\u0159\u00edd\u011b. Zobraz\u00ed se, pokud star\u0161\u00ed t\u0159\u00eddy dosahuj\u00ed m\u00e9n\u011b ne\u017e 65 % rychlosti mlad\u00fdch. Jde o indicie. Pokud v\u0161e zpomalilo, zkontroluj P\u0159ipojen\u00ed. P\u0159i \u0161pi\u010dk\u00e1ch zopakuj Scan po vychladnut\u00ed a v klidu.\n\n5. Rozpo\u010det\nPo Scanu si ve front\u011b vyber kandid\u00e1ty a otev\u0159i Rozpo\u010det. Zadej GiB. \u0158adit lze podle sekund na GiB, nejv\u011bt\u0161\u00ed \u010dasov\u00e9 \u00faspory nebo nejmen\u0161\u00edho z\u00e1pisu. Odhad p\u0159edpokl\u00e1d\u00e1, \u017ee se rychlost dostane na pr\u00e1h dan\u00e9ho souboru. Vynech\u00e1 zanepr\u00e1zdn\u011bn\u00e9 polo\u017eky, mal\u00fd historick\u00fd p\u0159\u00ednos a polo\u017eky bez kladn\u00e9ho odhadu. U selektivn\u00edho re\u017eimu vych\u00e1z\u00ed cena z d\u00e9lek potvrzen\u00fdch rozsah\u016f. Zobrazuje se prvn\u00edch 200 n\u00e1vrh\u016f, celkov\u00fd po\u010det a sou\u010det zahrnuje v\u0161echny.\nPonechat za\u0161krtnut\u00fd jen tento v\u00fdb\u011br uprav\u00ed aktu\u00e1ln\u00ed frontu. Samotn\u00e9 pl\u00e1nov\u00e1n\u00ed obnovu nespust\u00ed. V\u00fdb\u011br je postupn\u00fd od nejlep\u0161\u00ed polo\u017eky, nemus\u00ed b\u00fdt matematicky optim\u00e1ln\u00ed. Samostatn\u00fd limit TBW p\u0159i z\u00e1pisu plat\u00ed d\u00e1l. Odhad z\u00e1pis\u016f programu se m\u016f\u017ee li\u0161it od intern\u00edch z\u00e1pis\u016f NAND.\n\n6. Dlouhodob\u00e9 v\u00fdsledky\nV Pl\u00e1nov\u00e1n\u00ed zapni kontroly po 30, 90 a 180 dnech. Nez\u00e1visle lze zapnout 24 hodin, 7 dn\u00ed a ov\u011b\u0159en\u00ed po restartu. Term\u00edny se p\u0159idaj\u00ed budouc\u00edm obnov\u00e1m s ov\u011b\u0159en\u00fdm SHA-256. Aplikace mus\u00ed b\u011b\u017eet a disk mus\u00ed b\u00fdt p\u0159ipojen. Zpo\u017ed\u011bn\u00fd v\u00fdsledek m\u00e1 skute\u010dn\u00e9 datum m\u011b\u0159en\u00ed. Zm\u011bn\u011bn\u00fd nebo nedostupn\u00fd soubor se nepo\u010d\u00edt\u00e1 jako \u00fasp\u011b\u0161n\u011b ov\u011b\u0159en\u00fd. V\u00fdsledky V1\u2013V4 zobraz\u00ed medi\u00e1ny i konkr\u00e9tn\u00ed z\u00e1znamy. T\u0159i te\u010dky znamenaj\u00ed \u010dek\u00e1n\u00ed a v\u00fdstraha ne\u00fasp\u011b\u0161nou kontrolu.\n\n7. Hry\nV hlavn\u00edm okn\u011b klikni na Hern\u00ed re\u017eim nebo otev\u0159i SSD Lab \u2192 Hry. Za\u0161krtni instalace, p\u0159idej dal\u0161\u00ed slo\u017eky nebo aktu\u00e1ln\u00ed c\u00edl a klikni na Pou\u017e\u00edt v\u00fdb\u011br. Hledaj\u00ed se obvykl\u00e9 cesty Steam, Epic, GOG, Ubisoft, EA a Battle.net. Seznam nemus\u00ed b\u00fdt \u00fapln\u00fd.\nJeden v\u00fdb\u011br mus\u00ed b\u00fdt na stejn\u00e9m svazku. U v\u00edce slo\u017eek se v c\u00edli zobrazuje spole\u010dn\u00e1 cesta. Hern\u00ed Scan i Quick Scan \u010dtou jen vybran\u00e9 v\u011btve. Nad\u0159azen\u00e1 slo\u017eka zahrnuje podslo\u017eky. V\u00fdb\u011br se ukl\u00e1d\u00e1 lok\u00e1ln\u011b. Zav\u0159en\u00edm dialogu bez potvrzen\u00ed zm\u011bny zahod\u00ed\u0161. Tla\u010d\u00edtko \u00d7 v hlavn\u00edm okn\u011b ukon\u010d\u00ed hern\u00ed re\u017eim.\nPro jednu slo\u017eku nebo disk m\u016f\u017ee\u0161 rovnou zapnout Jen archivy. Filtr pracuje podle p\u0159\u00edpony v\u010detn\u011b .bin a .dat. Pro cel\u00fd disk je povinn\u00fd. M\u00edsto syst\u00e9mov\u00e9ho disku vyber adres\u00e1\u0159 hry. Zn\u00e1m\u00e9 cesty ulo\u017een\u00fdch pozic, nastaven\u00ed a mod\u016f se ve v\u00fdchoz\u00edm stavu vynech\u00e1vaj\u00ed. V4 v\u00fdluky zachov\u00e1 v\u017edy. Nestandardn\u00ed cesty zkontroluj ru\u010dn\u011b.\nZav\u0159i hry, klienty a aktualizace. Spus\u0165 Hern\u00ed Scan v hlavn\u00edm okn\u011b. Kontrolu proces\u016f lze vypnout pro m\u011b\u0159en\u00ed. P\u0159ed obnovou je v\u017edy povinn\u00e1 a dostupn\u00e9 \u00fadaje nemus\u00ed b\u00fdt \u00fapln\u00e9. Po zm\u011bn\u011b v\u00fdb\u011bru zopakuj b\u011b\u017en\u00fd Scan. Pro Refresh zkontroluj frontu a zvol Obnovit ze Scanu. Quick Scan tuto frontu nevytvo\u0159\u00ed.\n\n8. Detail souboru\nVe St\u00e1\u0159\u00ed a soubory klikni na soubor. Pruh ukazuje maxima latence podle pozice. Tabulka obsahuje a\u017e 32 nejpomalej\u0161\u00edch blok\u016f s offsetem, rychlost\u00ed, latenc\u00ed a p\u0159\u00edpadn\u011b LBA za\u010d\u00e1tku bloku. P99 se uk\u00e1\u017ee od 100 \u010dten\u00ed. P\u0159i zapnut\u00e9m opakov\u00e1n\u00ed mohou b\u00fdt dostupn\u00e9 hodnoty jednotliv\u00fdch pokus\u016f. Klikni na offset pro t\u0159i nov\u00e1 \u010dten\u00ed. Vy\u017eaduje nezm\u011bn\u011bnou identitu souboru a svazku. Opakov\u00e1n\u00ed neupravuje frontu.\n\n9. P\u0159ipojen\u00ed\nPorovnej sou\u010dasnou a maxim\u00e1ln\u00ed generaci PCIe a \u0161\u00ed\u0159ku linky. Hodnoty poch\u00e1zej\u00ed z \u00fadaj\u016f Windows. Uvid\u00ed\u0161 dostupn\u00fd model, revizi firmwaru, typ sb\u011brnice, sektor, cluster, podporu TRIM a v\u00fdstup BitLockeru. Most USB a ovlada\u010de mohou n\u011bkter\u00e9 \u00fadaje skr\u00fdt. Nezn\u00e1m\u00e1 hodnota neznamen\u00e1 chybu. Stav TRIM nepotvrzuje proveden\u00ed posledn\u00edho p\u0159\u00edkazu.\n\n10. V\u00fdsledky V1\u2013V4 a \u010das\nVyber svazek a otev\u0159i V\u00fdsledky V1\u2013V4. Porovn\u00e1n\u00ed vyu\u017e\u00edv\u00e1 \u00fasp\u011b\u0161n\u00e9 skute\u010dn\u00e9 obnovy od 10.2 s ov\u011b\u0159en\u00edm SHA a m\u011b\u0159en\u00edm p\u0159ed i po. Pro f\u00e9rov\u011bj\u0161\u00ed srovn\u00e1n\u00ed pou\u017eij r\u016fzn\u00e9 podobn\u00e9 soubory p\u0159i stejn\u00e9 z\u00e1t\u011b\u017ei. Experiment\u00e1ln\u00ed tabulka bere posledn\u00ed obnovu ka\u017ed\u00e9 cesty, stejn\u00fd blok, t\u0159\u00eddu velikosti a p\u00e1smo p\u016fvodn\u00ed rychlosti po 250 MB/s. V r\u00e1mci skupiny vezme shodn\u00fd po\u010det z\u00e1znam\u016f pro dostupn\u00e9 metody. Nep\u0159episuje soubory pro \u00fa\u010dely benchmarku. V4 m\u00e1 st\u00e1le vlastn\u00ed povinn\u00e9 kontroly.\n\u010cas v sekund\u00e1ch odhadujeme jako sou\u010det velikost\u00ed v desetinn\u00fdch MB d\u011blen\u00fdch p\u0159\u00edslu\u0161nou rychlost\u00ed MB/s. Rozd\u00edl p\u0159ed a po odpov\u00edd\u00e1 jednomu sekven\u010dn\u00edmu \u010dten\u00ed. Z\u00e1porn\u00e1 \u00faspora znamen\u00e1 zpomalen\u00ed. V\u00fdsledek mohou ovlivnit cache a rozd\u00edly v datech. Re\u00e1ln\u00fd \u010das na\u010d\u00edt\u00e1n\u00ed hry z\u00e1vis\u00ed tak\u00e9 na CPU a dekompresi.\n","SSD Gentle Refresh 13.2.3 \u2013 user guide\n\nGame mode: Games \u2192 Add folder or check installations on one volume \u2192 Apply selection. Start Game Scan from the main window. Rescan after filter changes. Refresh requires the matching queue. \u00d7 exits game mode.\n\nThe wizard uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1\u20135 \u00d74 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.\n\nBack up important data first. Stop testing a drive with read errors or critical SMART warnings and prioritize data recovery. Neither a sample nor a completed scan proves that an SSD is healthy.\n\nAutomatic profile\nSelect a drive card in Pro. The check mark shows a matching speed threshold and minimum file size. Gen5 uses 3500 MB/s, Gen4 2500, Gen3 1500, each with 8 MiB minimum. SATA/ATA uses 250 MB/s and 4 MiB. Current NVMe generation takes precedence over the maximum. Unknown generations and USB leave settings unchanged. Check the threshold manually for a narrower link or USB bridge.\nDrive selection preserves the method and safeguards. Manual edits stay until another drive selection. Disable Profile by generation in Settings and save to keep manual settings across restarts. Clicking an actual preset still changes the method. The wizard uses its own defaults, including V4 for Windows.\n\n1. Age and files\nEnable History and map, save and run a regular Scan. Open Age and files in SSD Lab, choose a run and click a bucket or search by path. Colour represents the share of bytes in files below their AVG threshold. Grey means unmeasured. AVG divides total bytes by estimated read time. P5 is the average file P5.\nAge uses modification time. It cannot date physical NAND writes. Last known refresh matches path, size and timestamp. Set a minimum age in days under Settings, save and rescan. Zero disables the filter. With filtering enabled, Refresh requires a matching queue. Age alone never triggers writes.\n\n2. Quick Scan\nOpen Quick Scan in EZ or SSD Lab. Choose 0.25%, 2% or 10%. The sampler enumerates eligible files of 4 MiB or more. It samples each age and size class, rounding up to at most 512 files per class. It reads a 4 MiB block per sampled file and repeats slow reads twice, using the median. Up to 100 slowest samples are displayed. Percentages refer to file counts. Byte totals include rereads. A regular Scan is required to build a refresh queue.\nFor device sampling, choose a drive root and open Latency and LBA \u2192 Whole disk as administrator. Select 0.25%, 2%, 10% or Full. Confirm the disk number and size. The percentage now applies to the whole device, including other partitions. Samples are evenly distributed and sector aligned. Calibration and retries do not increase coverage. This test never writes raw sectors.\n\n3. Coverage and resume\nChoose a pass under Coverage. Each of the 512 cells tracks measured bytes. Blue indicates partial coverage, green complete, orange a latency over the limit and red repeated exceedances in the retained history. Click a cell for LBAs, peak latency, last time and visit count. Compare like block sizes and time limits. LBAs do not show physical NAND placement.\nThe local database retains 30 passes per device and layout, independently of file history. After stopping a Full read, select that pass and Resume. A crash may require rereading about ten seconds of work. Resume requires matching device and layout information and is unavailable for read errors. Rescan files after moves to rebuild file mappings.\n\n4. Interpreting slowdowns\nAge and files flags I/O or health problems, temperatures of at least 65 \u00b0C, concurrent load, transient and persistent slow reads. For age comparisons we require three files per included bucket. The age hint appears when older buckets achieve less than 65% of the speed of younger ones. These are clues. Recheck under low load after cooling. If everything is slower, check Connection.\n\n5. Budget\nSelect files in the queue, open Budget and set GiB. Rank by seconds saved per GiB, largest time saving or smallest write. Savings assume reaching each file's AVG threshold. Busy files, repeated low gains and non-positive estimates are omitted. Selective mode uses confirmed ranges to estimate cost. Only the first 200 suggestions are displayed. Totals and selection include all proposals.\nKeep only these files selected changes the queue without starting Refresh. The greedy plan is approximate. The separate write cap still applies. Logical write volume differs from physical NAND activity.\n\n6. Long-term results\nEnable checks after 30, 90 and 180 days in Schedule. Checks after 24 hours, seven days and reboot remain separate. Only future SHA-verified refreshes are scheduled. The app must be running with the drive connected. Results use actual measurement dates. Changed or unavailable files do not count as successful checks. Results V1\u2013V4 lists medians and individual records. Dots indicate pending work and a warning indicates a failed check.\n\n7. Games\nOpen Game mode or SSD Lab \u2192 Games. Check detected installations, add folders or the current target, then Apply selection. Detection looks for Steam, Epic, GOG, Ubisoft, EA and Battle.net. Some locations may require manual selection.\nChoose folders on one volume. The target shows their common path. Game Scan and Quick Scan only visit selected trees. Parents include nested folders. Your selection is saved locally. Close the dialog without applying to discard changes. \u00d7 exits game mode.\nFor one folder or drive enable Archives only on the main screen. This extension filter includes .bin and .dat and is mandatory for whole drives. Choose a game folder instead of an entire system volume. Known saves, settings and mods are excluded by default and always in V4. Review custom locations manually.\nClose games, launchers and updates. Start Game Scan from the main window. Process checks are optional for scans and mandatory for refresh. Detection is best effort. Rescan after changes and review the queue before refreshing. Quick Scan does not create a queue.\n\n8. File explorer\nClick a file under Age and files. The strip shows peak latency by position. Up to 32 slowest blocks include offset, throughput, latency, starting LBA when available and captured retry speeds. P99 requires 100 reads. Click an offset for three new reads. File and volume identity must still match. This does not change the queue.\n\n9. Connection\nCompare active and maximum PCIe generation and width. Windows may expose model, firmware revision, bus, sector and cluster sizes, device TRIM support and BitLocker status. Drivers and USB bridges can hide information. Missing values are inconclusive. Device support does not prove a specific TRIM ran.\n\n10. Comparing methods and estimating time\nSelect a volume and open Results V1\u2013V4. The comparison uses successful SHA-verified refreshes from 10.2 onward with measured before and after speeds. Compare different similar files under similar load. Experimental groups take the latest refresh per path, using the same read block size, file size class and 250 MB/s starting speed band. Equal sample counts are used across represented methods in a group. No benchmark writes are performed. V4 still requires its protected workflow.\nThe estimated time is the sum of each file's decimal MB divided by its measured MB/s. Savings compare one sequential read before and after. Negative values mean slower reads. Caching, CPU and decompression can affect actual game loading times.\n"))+'</div>'}
 function xhelp(){
  return [['safe','v4 System Safe',lx('Nyní přímo v hlavním seznamu Metoda obnovy jako v4 System Safe. Pro systémový disk: jen Move, povinné SHA-256, SMART, teplota, Anti-jitter a systémové výluky.','Now directly in the main Refresh method dropdown as v4 System Safe. For OS drives: Move only, mandatory SHA-256, SMART, temperature, Anti-jitter and system exclusions.')],...xfields(),...xplans(),['','Scan → Refresh',lx('Zálohuj. Ulož volby, vypni Full Refresh a spusť Scan. Pro System Safe a Selective použij jeho dokončenou frontu na témže místním NTFS se stejnou velikostí bloku. Přepínače mají přednost před hlavním panelem. Při chybějícím SMART se chráněný zápis zablokuje.','Back up first. Save settings, turn off Full Refresh and run Scan. Protected modes require its complete queue on the same local NTFS with identical block size. Switches override main settings. Missing SMART blocks protected writes.')],
  ['','Score · 0–100',lx('Vyšší skóre značí větší zpomalení. Zohledňuje AVG, P5, nejhorší blok, podíl pomalých bloků, historii, teplotu, zátěž a opakování. O zápisu rozhodují prahy. Velikostní hranice jsou 16, 64, 256 a 1024 MiB.','Higher scores mean more slowdown. Uses AVG, P5, worst block, slow fraction, history, temperature, load and retest. Thresholds control writes. Size boundaries are 16, 64, 256 and 1024 MiB.')],
@@ -18958,7 +19321,8 @@ async function winAction113(mode){
   cancelCheck.className='btn btn-danger';
   cancelCheck.textContent=lx('Přerušit kontrolu Windows','Cancel Windows check');
   cancelCheck.style.cssText='position:fixed;right:24px;bottom:22px;z-index:50000';
-  cancelCheck.onclick=async()=>{try{if((await api12().cancel_windows_check()).ok)cancelCheck.disabled=true}catch(e){failure131(e)}};
+  cancelCheck.classList.add('cancelWindows1322');
+  cancelCheck.onclick=async()=>{try{if((await api12().cancel_windows_check()).ok)document.querySelectorAll('.cancelWindows1322').forEach(el=>el.disabled=true)}catch(e){failure131(e)}};
   document.body.append(cancelCheck)
  }
  const checkedTarget=$('targetInput').value;
@@ -18986,7 +19350,8 @@ function render113(){
  if(state.winBusy113&&['info','check'].includes(state.winAction113)){
   const cancel=document.createElement('button');cancel.className='btn btn-sm';
   cancel.textContent=lx('Přerušit kontrolu','Cancel check');
-  cancel.onclick=async()=>{try{if((await api12().cancel_windows_check()).ok)cancel.disabled=true}catch(e){failure131(e)}};
+  cancel.classList.add('cancelWindows1322');
+  cancel.onclick=async()=>{try{if((await api12().cancel_windows_check()).ok)document.querySelectorAll('.cancelWindows1322').forEach(el=>el.disabled=true)}catch(e){failure131(e)}};
   b.append(cancel)
  }
  for(const [id,cs,en] of [['info','Stav ochrany a VSS','Protection and VSS'],['check','Ověřit integritu','Verify integrity'],['properties','Nastavení ochrany','Protection settings'],['restore','Průvodce obnovením','Restore wizard']]){
@@ -19016,7 +19381,7 @@ async function prepare113(cfg,target){
   d.style.cssText='width:min(485px,91vw);max-height:90vh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid #426486;border-radius:14px;padding:22px;font:14px/1.5 Segoe UI';
   d.innerHTML='<b style="color:var(--text);font-size:18px">'+lx('Ochrana systému Windows','Windows protection')+'</b><p style="overflow-wrap:anywhere">'+xe(target)+'</p>';
   choices113(d,opts,!!v.admin);
-  const msg=document.createElement('p');msg.style.color='#ffca73';
+  const msg=document.createElement('p');msg.style.color='var(--scope-warning,#ffca73)';
   msg.textContent=(v.admin?lx('Kontroly mohou trvat desítky minut. SFC a DISM nic neopravují. Neověřený výsledek před obnovou zastaví zápis. ','Checks can take many minutes. SFC and DISM do not repair files. Unverified pre-checks block refresh. '):lx('Kontroly a vytvoření bodu vyžadují správce. ','Checks and restore point creation require administrator rights. '))+lx('Bod obnovení je dobrovolný. Osobní soubory nechrání. Ověř zálohu a u šifrovaného disku dostupnost klíče BitLocker.','A restore point is optional. It does not cover personal files. Verify your backup and have your BitLocker recovery key available if encrypted.');
   d.append(msg);
   for(const [key,cs,en] of [['cancel','Zrušit','Cancel'],['ok','Pokračovat k potvrzení','Continue to review']]){
@@ -19072,7 +19437,7 @@ function review4(q,p,cfg,warning=''){
  row('Disk '+p.disk+' · NTFS · Admin ✓','SMART ✓ · '+p.temp+' °C / 70 °C')+
  row(lx('Údržba Windows','Windows maintenance'),p.tasks.join(', ')||lx('Nezjištěna','None detected')):'')+
  '<p>'+lx('Velikosti jsou uvedeny jen u známých souborů. Fronta nepokrývá celý svazek.','Sizes cover known files only. The queue does not cover the entire volume.')+'</p>'+
- '<div style="white-space:pre-line;color:#ffca73">'+xe(warning)+(blocked?lx(' Start blokován. Zkontroluj limit a údržbu.',' Start blocked. Check budget and maintenance.'):p?lx('Přesunou se i rychlé soubory. Vyšší objem zápisů.','Includes fast files. Increased writes.'):lx('Zatím se nic nepřesunulo.','No files have been moved.'))+'</div>'+
+ '<div style="white-space:pre-line;color:var(--scope-warning,#ffca73)">'+xe(warning)+(blocked?lx(' Start blokován. Zkontroluj limit a údržbu.',' Start blocked. Check budget and maintenance.'):p?lx('Přesunou se i rychlé soubory. Vyšší objem zápisů.','Includes fast files. Increased writes.'):lx('Zatím se nic nepřesunulo.','No files have been moved.'))+'</div>'+
  (p?'<p><label><input type="checkbox" id="backup4"> '+lx('Mám aktuální zálohu důležitých dat.','I have a current backup of important data.')+'</label></p>':'');
  const bar=document.createElement('div');bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:16px';
  function add(label,id){const el=document.createElement('button');el.className='btn';el.textContent=label;el.onclick=()=>d.close(id);bar.append(el);return el}
@@ -19216,7 +19581,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v13.2.1")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v13.2.3")
     except Exception:
         pass
 
@@ -19307,7 +19672,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v13.2.1",
+                    "SSD Gentle Refresh v13.2.3",
                     0x10,
                 )
             sys.exit(1)
@@ -19316,7 +19681,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v13.2.1",
+                "SSD Gentle Refresh v13.2.3",
                 0x10,
             )
         sys.exit(1)

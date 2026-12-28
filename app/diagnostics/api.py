@@ -110,11 +110,15 @@ class DiagnosticAPI:
             files=[]
             stats=[]
             signs=[]
+            invalid=set()
             if chosen:
                 rid=chosen['id']
                 stats=age_summary(db.execute("select ts,size,mtime,avg,p5,lim from files where run=? and status='scan'",(rid,)))
-                data=json.loads(db.execute("select data from runs where id=?",(rid,)).fetchone()[0])
-                signs=explain_run(data,stats)
+                data=_history_dict132(db.execute("select data from runs where id=?",(rid,)).fetchone()[0])
+                if data is None:invalid.add(('runs',rid))
+                else:
+                    try:signs=explain_run(data,stats)
+                    except (TypeError,AttributeError,ValueError):invalid.add(('runs',rid))
                 for row in db.execute("select id,ts,path,size,mtime,avg,p5,score,lim from files where run=? and status='scan' order by score desc,id desc",(rid,)):
                     days=data_age(row['ts'],row['mtime'])
                     if (age!=-1 and age_group(days)!=age) or query.lower() not in row['path'].lower():continue
@@ -122,19 +126,22 @@ class DiagnosticAPI:
                     files.append(dict(row,days=days,last=recent))
                     if len(files)>=200:break
             delays=[]
-            for row in db.execute("select path,due,done,data from due where disk=? order by id desc limit 1000",(disk,)):
-                x=json.loads(row['data'])
+            for row in db.execute("select id,path,due,done,data from due where disk=? order by id desc limit 1000",(disk,)):
+                x=_history_dict132(row['data'])
+                if x is None or not isinstance(x.get('origin',''),str):
+                    invalid.add(('due',row['id']))
+                    continue
                 if query.lower() not in row['path'].lower():continue
                 delays.append(dict(path=row['path'],days=x.get('days'),due=row['due'],done=row['done'],measured=x.get('measured'),before=x.get('before'),after=x.get('after'),origin=x.get('origin','')[:8],ts=x.get('checked')))
                 if len(delays)>=200:break
-            return dict(runs=runs,chosen=chosen,ages=stats,files=files,signs=signs,delays=delays,methods=method_stats(db,disk),matched=matched_methods(db,disk),retention=retention_summary(db,disk))
+            return dict(runs=runs,chosen=chosen,ages=stats,files=files,signs=signs,delays=delays,methods=method_stats(db,disk,invalid),matched=matched_methods(db,disk,invalid),retention=retention_summary(db,disk,invalid),invalid=len(invalid))
 
     @db_guard131
     def insight_file(self,fid,index=-1):
         with closing(x_db(self)) as db:
             row=db.execute('select * from files where id=? and status=?',(int(fid),'scan')).fetchone()
             if not row:return dict(error='Scan?')
-            details=json.loads(row['extra']).get('detail12')
+            details=_db_object1322(row['extra']).get('detail12')
             trend=[dict(r) for r in db.execute('select ts,status,avg,p5,after from files where disk=? and path=? order by id desc limit 20',(row['disk'],row['path']))]
         if index==-1:return dict(path=row['path'],detail=details,trend=trend)
         with self._lock:
@@ -160,14 +167,15 @@ class DiagnosticAPI:
 
     def plan_budget(self,limit,mode,commit=-1):
         with self._lock:
-            if self._running or self._starting or self._closing:return dict(error='Busy')
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):return dict(error='Busy')
             if commit!=-1 and self._dry_queue_ver!=commit:return dict(error='Změna fronty / Queue changed')
             plan=budget_plan(self._last_dry_candidates,float(limit)*2**30,mode,self._opt20['selective'])
             if commit!=-1 and plan['rows']:
+                old=QueueAPI._begin_queue_edit(self)
                 selected={r['path'] for r in plan['rows']}
                 for c in self._last_dry_candidates:c['enabled']=bool(c.get('enabled',True) and c['path'] in selected)
                 self._dry_queue_ver+=1
-                if not self._save_dry_queue_locked():return dict(error=self._queue_error)
+                if not QueueAPI._commit_queue_edit(self,old):return dict(error=self._queue_error)
             return dict(plan,version=self._dry_queue_ver,summary=self._dry_queue_summary_locked())
 
     def game_selection(self,paths):
@@ -215,7 +223,7 @@ class DiagnosticAPI:
             return probe_files131(self,cfg,value)
         except Exception as exc:return dict(ok=False,reason='io',error=str(exc))
         finally:
-            with self._lock:self._probing=False
+            with self._lock:self._wizard_probe={};self._probing=False
 
     def diag_preview(self,root):
         try:

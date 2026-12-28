@@ -69,24 +69,27 @@ class Desktop(unittest.TestCase):
                 mock.return_value=0
                 self.assertFalse(self.a.copy_to_clipboard('Test')['ok'])
     def test_trim_mock(self):
+        vol=dict(phys_nums=[1],vol_guid='X',drive_type=3,fs_type='NTFS',real_root='X:\\',final_path='X:\\',is_ready=True)
+        self.enterContext(patch.object(m,'resolve_volume_info',return_value=vol))
+        self.enterContext(patch.object(m,'system32_113',return_value='X:\\Windows\\System32'))
         with patch.object(m.subprocess,'Popen') as launch:
             for rc in (0,7):
                 proc=Mock(stdout=io.BytesIO(b'test\n'))
                 proc.wait.return_value=rc
                 launch.return_value=proc
-                self.a._worker_trim('X:')
+                self.a._worker_trim('X:',vol)
                 self.assertIsNone(self.a._active_trim_proc)
                 self.assertFalse(self.a._running)
                 self.assertIn('/L',launch.call_args.args[0])
             launch.side_effect=OSError('unavailable')
-            self.a._worker_trim('X:')
+            self.a._worker_trim('X:',vol)
             self.assertIn('unavailable',self.a._status)
     def test_history(self):
         a=self.a
         with open(a._log_path,'w',encoding='utf8') as out:
             out.write('broken\n'+json.dumps(dict(status='refreshed',path='demo',size=100))+'\n')
         self.assertTrue(a.get_history()['ok'])
-        self.assertTrue(a.delete_history()['ok'])
+        self.assertTrue(a.delete_history(True)['ok'])
         self.assertFalse(Path(a._log_path).exists())
     def test_diagnostics(self):
         with patch.object(m,'get_pcie_link_map',return_value={}),patch.object(m,'query_drive_telemetry',return_value=defaultdict(lambda:None,drive='X:\\',model='Sample',pcie_cur_gen=4,pcie_max_gen=5)),patch.object(m,'kernel32') as k:

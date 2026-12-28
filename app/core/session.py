@@ -35,6 +35,7 @@ class XRun:
         self.mode=cfg.get('xmode') or ('APPLY' if cfg['apply'] else 'DRY-RUN')
         self.data={'before':x_smart(drive),'bitlocker':x_bitlocker(drive),'cluster':self.cs,'capacity':self.capacity,
                    'status':'RUNNING','policy':self.opt,'block':cfg['block_mb'],'method':cfg['method'],'io':[]}
+        self.data['full4']=bool(cfg.get('full4'))
         self.db.execute('insert into runs values(?,?,?,?,?,?)',(self.id,int(self.start),self.disk,cfg['target'],self.mode,x_json(self.data)))
         self.db.commit()
         for row in self.db.execute('select avg,size from files where disk=? and avg>0 order by id desc limit 2000',(self.disk,)):
@@ -77,7 +78,7 @@ class XRun:
             if self.cfg['apply']:
                 pairs=[]
                 for row in self.db.execute("select * from files where run=? and status='refreshed'",(self.id,)):
-                    details=json.loads(row['extra'])
+                    details=_db_object1322(row['extra'])
                     pairs.append(dict(size=row['size'],avg=row['avg'],p5=row['p5'],slow=details.get('slow'),
                                       after=row['after'],after_avg=row['after'],after_p5=details.get('after_p5'),
                                       after_slow=details.get('after_slow')))
@@ -266,7 +267,7 @@ class XRun:
         self.current=None
     def recheck(self,items,buf,block):
         for row in items:
-            p=row['path']; meta=json.loads(row['data'])
+            p=row['path']; meta=_db_object1322(row['data'])
             check_pause_and_stop(self.api._stop_event,self.api._pause_event)
             if not self.before_file(p,meta['size']):
                 if meta.get('manual12'):self.db.execute('update due set done=-1 where id=?',(row['id'],))
@@ -302,7 +303,7 @@ class XRun:
                     if meta.get('manual12') and meta.get('origin'):
                         original=self.db.execute("select extra from files where run=? and path=? and status='refreshed' order by id desc limit 1",(meta['origin'],p)).fetchone()
                         if original:
-                            e=json.loads(original[0])
+                            e=_db_object1322(original[0])
                             volume=x_disk_report(self.db,meta['origin'])
                             if volume and e.get('layout12') and meta.get('identity')==e.get('id_after12') and sum(b[1] for b in self.blocks)==st.st_size:
                                 meta['post12']=byte_map(self.blocks,e['layout12'],e.get('cluster12'),volume['data'].get('capacity'),meta.get('limit'))

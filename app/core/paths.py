@@ -18,6 +18,25 @@ def display_path(path: str) -> str:
     return path
 
 
+def _path_key(path):
+    return os.path.normcase(os.path.normpath(display_path(str(path).replace('/','\\'))))
+
+
+def _legacy_other_volume(path,target,disk):
+    # For older log entries the path is the only scope available.
+    drive=os.path.splitdrive(path)[0]
+    target_drive=os.path.splitdrive(_path_key(target))[0]
+    if not all(re.fullmatch('[a-zA-Z]:',d) for d in (drive,target_drive)):return False
+    if drive==target_drive:return False
+    try:
+        if disk and kernel32.GetDriveTypeW(drive+'\\') in (2,3):
+            volume=resolve_volume_info(path)
+            if volume.get('is_ready') and volume.get('vol_guid') and volume.get('final_path'):
+                return x_disk_id(volume)!=str(disk).upper()
+    except (ValueError,OSError):pass
+    return True
+
+
 def is_cloud_reparse_tag(tag: int) -> bool:
     return (tag & ~IO_REPARSE_TAG_CLOUD_MASK) == IO_REPARSE_TAG_CLOUD
 
@@ -132,7 +151,7 @@ def decimate_points_preserve_dips(
     return out
 
 
-def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pending=None, require_sha=False, partial=None, disk=None) -> Set[Tuple[str, int, int]]:
+def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pending=None, require_sha=False, partial=None, disk=None, target=None, outside=None) -> Set[Tuple[str, int, int]]:
     done: Set[Tuple[str, int, int]] = set()
     if not os.path.exists(log_path):
         return done
@@ -146,13 +165,17 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pendi
                     rec = json.loads(line)
                     if not isinstance(rec, dict) or 'path' not in rec:
                         continue
-                    key = (os.path.normcase(os.path.normpath(display_path(str(rec["path"])))),
+                    key = (_path_key(rec["path"]),
                            int(rec["size"]), int(rec["mtime_ns"]))
                     status = rec.get("status")
-                    if disk and rec.get("disk") != disk:
+                    if disk and str(rec.get('disk') or '').upper()!=str(disk).upper():
                         # Old pending records remain visible but may never authorize a write.
                         if rec.get("disk") or status not in ("pending_verify","sha_mismatch","moved_verify_stopped","modified_during_move"):
                             continue
+                    if (target and not rec.get('disk') and status in ('pending_verify','sha_mismatch','moved_verify_stopped','modified_during_move')
+                            and _legacy_other_volume(key[0],target,disk)):
+                        if outside is not None:outside.add(key[0])
+                        continue
                     if status=="mapping_error":
                         if partial is not None:partial.pop(key,None)
                         done.discard(key)

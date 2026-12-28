@@ -2,6 +2,29 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v13.2.3 · Fronta APPLY a historie
+
+- Při porovnávání cest se sjednotí velikost písmen, oddělovače i prefix Windows pro dlouhé cesty. Staré záznamy bez identifikátoru svazku na jiném písmenu jednotky se vypíší do logu. Pokud Windows potvrdí, že jde o alias stejného svazku, záznam se dál kontroluje.
+- Běžné čekající ověření u odškrtnuté položky zůstane ve frontě a objeví se v logu. Neshoda SHA-256 nebo chyba mapování NTFS zastaví APPLY i u nevybrané položky na stejném svazku. Zkontroluj uvedenou cestu a žurnál.
+- Po chybě zápisu se obnoví předchozí výběr, počet položek i verze fronty. Záporná velikost nebo čas změny znamenají neplatnou frontu.
+- Statistiky vynechají poškozené záznamy a ohlásí jejich počet. Ověřování používá platné záznamy. Vadný plán se nespustí. Nečitelný žurnál při zápisu dál zastaví úlohu.
+- Profily odmítnou neplatné číselné hodnoty a ohlásí chybu ukládání. Limit je 100 profilů. Potvrzené vymazání historie přesune soubor JSONL do zálohy ve stejné složce. Databáze SQLite zůstává zachovaná.
+- Opravy zahrnují i Unicode v názvech kopií, kontrolu GUID při obnově, číslování disků ATA, filtrování SUBST, měření času pauzy, zámek kalibrace a české popisky.
+
+EXE není digitálně podepsané. Chybí důvěryhodný otisk certifikátu vydavatele. Verze 13.2.3 proto blokuje instalaci aktualizací z aplikace včetně instalace při ukončení. Stažení a porovnání SHA-256 zůstává dostupné. Samotný kontrolní součet nepotvrzuje totožnost vydavatele.
+
+## v13.2.2 · Ověřování dat a bezpečné spuštění úloh
+
+- Panel účinnosti zobrazuje neshodu SHA-256. Opakované ověřování stejného incidentu nepřidává další stejný řádek. Původní záznamy zůstávají zachované.
+- Při prázdném sériovém čísle se neztratí příznak nejistého opotřebení ATA. Pokud chybí spolehlivý odhad životnosti, zápis se zablokuje.
+- Starý nevyřešený záznam JSONL mimo frontu zastaví APPLY. Zkontroluj uvedený soubor a žurnál. Před obnovou důležitá data zálohuj.
+- TRIM před spuštěním znovu ověřuje svazek a fyzické disky. Pokud zvolíš kontrolu WinRE a výsledek nelze potvrdit, před zápisem se úloha zastaví.
+- Obnova kontroluje volné místo i identitu adresáře. U dlouhých názvů se zkrátí pouze název nové kopie. Původní soubor zůstane beze změny.
+- Průvodce rozlišuje varování při nízké životnosti a kritický stav. Při chybějící teplotě nedoporučí práh ze vzorku.
+- Další opravy zahrnují průběh skenu, světlý motiv, ukládání profilů, souběh úloh, chybové stavy SQLite, úklid aktualizací a soupis knihoven.
+
+EXE není digitálně podepsané. Ověření vydavatele přes Authenticode zůstává vypnuté. SHA-256 slouží ke kontrole shody souboru.
+
 ## v13.2.1 · Bezpečnější Scan V4 a obnova ze žurnálu
 
 [Návod](GUIDE_13_2_1_CS.md) · [Ověření](TESTS_13_2_1.md)

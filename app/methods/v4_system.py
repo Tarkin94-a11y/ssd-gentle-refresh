@@ -23,7 +23,16 @@ def v4_hold(db,disk,sample,reason):
         for name in ('first_mismatch','retry_sha'):
             if sample.get(name):clean[name]=sample[name]
         clean.update(path=sample.get('path') or '',expected=sample.get('expected') or '')
-    db.execute('insert or replace into '+table+' values(?,?,?,?)',(disk,stamp,reason,x_json(clean)))
+        payload=json.dumps(clean,ensure_ascii=False,sort_keys=True)
+        db.execute("""insert into integrity131(disk,stamp,reason,sample)
+            select ?,?,?,? where not exists(
+                select 1 from integrity131 where disk is ? and reason is ?
+                and (sample=? or (case when json_valid(sample) then
+                json_extract(sample,'$.path') is ? and json_extract(sample,'$.expected') is ?
+                and json_extract(sample,'$.first_mismatch') is ? and json_extract(sample,'$.retry_sha') is ? end)))""",
+            (disk,stamp,reason,payload,disk,reason,payload,clean['path'],clean['expected'],clean.get('first_mismatch'),clean.get('retry_sha')))
+    else:
+        db.execute('insert or replace into v4hold values(?,?,?,?)',(disk,stamp,reason,x_json(clean)))
     db.commit()
     return dict(time=stamp,reason=reason,last=clean)
 

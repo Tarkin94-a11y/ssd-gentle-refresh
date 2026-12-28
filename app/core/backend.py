@@ -10,19 +10,22 @@ def _recovery_parent(stack,path,disk,target):
     parent=Path(path).parent
     if not disk or os.path.commonpath([os.path.normcase(target),os.path.normcase(str(parent))])!=os.path.normcase(target):
         raise ValueError('Recovery outside recorded target')
+    serials=set()
     for folder in (*reversed(parent.parents),parent):
         win=to_win32_path(str(folder))
         h=kernel32.CreateFileW(win,0,FILE_SHARE_READ|FILE_SHARE_WRITE,None,OPEN_EXISTING,
-            FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,None)
+            FILE_FLAG_OPEN_NO_RECALL|FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,None)
         if not is_valid_handle(h):raise ctypes.WinError(ctypes.get_last_error())
         stack.callback(kernel32.CloseHandle,h)
         info=BY_HANDLE_FILE_INFORMATION()
         if not kernel32.GetFileInformationByHandle(h,ctypes.byref(info)):raise ctypes.WinError(ctypes.get_last_error())
+        serials.add(info.dwVolumeSerialNumber)
         if info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):
             raise ValueError('Redirected or offline recovery directory')
     v=resolve_volume_info(str(parent))
-    if v.get('is_subst') or not v.get('vol_guid') or x_disk_id(v)!=disk or not v.get('final_path'):
+    if not v.get('is_ready') or not v.get('phys_nums') or serials!={v.get('vol_serial')} or v.get('is_subst') or not v.get('vol_guid') or x_disk_id(v)!=disk or not v.get('final_path'):
         raise ValueError('Recovery volume changed')
+    return v
 
 def _reserve_volume132(stack,target,disk,volume=None):
     v=volume or resolve_volume_info(target)
@@ -52,6 +55,12 @@ def _read_recovery132(handle,identity,dest=None):
     check_move_handle(handle,identity)
     return digest.hexdigest()
 
+def _copy_path1322(path,fragment):
+    suffix=('.unverified-' if fragment else '.recovered-')+uuid.uuid4().hex
+    name=Path(path).name.encode('utf-16-le','surrogatepass')[:2*(255-len(suffix))].decode('utf-16-le','ignore')
+    return str(Path(path).with_name(name+suffix))
+
+
 def _recover_copy131(p,d,which=None,fragment=False,opt=None):
     from contextlib import ExitStack
     import msvcrt
@@ -60,7 +69,7 @@ def _recover_copy131(p,d,which=None,fragment=False,opt=None):
     disk=d['disk']
     result={}
     with ExitStack() as stack:
-        _recovery_parent(stack,p,disk,target)
+        dest_volume=_recovery_parent(stack,p,disk,target)
         for key in ([which] if which else ('file','tmp','bak')):
             path=p if key=='file' else d.get(key)
             if not path:continue
@@ -84,7 +93,9 @@ def _recover_copy131(p,d,which=None,fragment=False,opt=None):
                     not (parent==home or (parent.parent==home and _REFRESH_BACKUP_DIR.fullmatch(parent.name.lower())))):
                 raise ValueError('Unexpected recovery backup path')
             try:
-                if parent!=home:_recovery_parent(stack,path,disk,target)
+                if parent!=home:
+                    source_volume=_recovery_parent(stack,path,disk,target)
+                    if any(source_volume.get(k)!=dest_volume.get(k) for k in ('phys_nums','vol_serial','vol_guid')):raise ValueError('Recovery volume changed')
                 win=to_win32_path(path)
                 st=os.lstat(win)
             except FileNotFoundError:continue
@@ -98,7 +109,11 @@ def _recover_copy131(p,d,which=None,fragment=False,opt=None):
                 expected=d.get('size')
                 if not fragment and (type(expected)!=int or st.st_size!=expected or not re.fullmatch('[a-fA-F0-9]{64}',d.get('sha') or '')):
                     return dict(error='Unverified copy',fragment=True,size=st.st_size,expected=expected)
-                out=to_win32_path(p+('.unverified-' if fragment else '.recovered-')+uuid.uuid4().hex)
+                if shutil.disk_usage(str(home)).free<st.st_size+FREE_SPACE_RESERVE:raise OSError('Insufficient free space')
+                current=resolve_volume_info(str(home))
+                if not current.get('is_ready') or current.get('is_subst') or any(current.get(k)!=dest_volume.get(k) for k in ('vol_serial','phys_nums','vol_guid')):
+                    raise ValueError('Recovery volume changed')
+                out=to_win32_path(_copy_path1322(p,fragment))
                 h=kernel32.CreateFileW(out,GENERIC_READ|GENERIC_WRITE|DELETE,0,None,CREATE_NEW,0,None)
                 if not is_valid_handle(h):raise ctypes.WinError(ctypes.get_last_error())
                 fd=None
@@ -155,7 +170,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         self._config_path = os.path.join(base_dir, "ssd_gentle_refresh_config.json")
         self._queue_persisted = False
         self._tmp_csv_path = os.path.join(
-            tempfile.gettempdir(), f"ssd_gentle_refresh_v919_scan_{uuid.uuid4().hex}.csv"
+            tempfile.gettempdir(), f"ssd_gentle_refresh_v{VERSION.split()[0]}_scan_{uuid.uuid4().hex}.csv"
         )
         self._active_disk_mutex: Optional[Any] = None
         self._active_disk_phys: Optional[int] = None
@@ -227,7 +242,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
 
     def reset_defaults(self):
         with self._lock:
-            if self._running or self._starting or self._closing:
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):
                 return dict(ok=False,error=_tr(self._lang,'Probíhá úloha','Busy'))
             config=self._default_config_data()['last']
             options=dict(X_DEFAULTS,diagnostic=self._opt20['diagnostic'])
@@ -277,7 +292,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                 plan=dict(base,target=target,apply=False,use_dry_queue=False,full_refresh=False,auto_trim=False,
                           planned_volume=x_disk_id(vol))
             with self._lock:
-                if self._running or self._starting or self._closing:raise ValueError('Busy / Probíhá úloha')
+                if self._running or self._starting or self._closing or getattr(self,'_probing',False):raise ValueError('Busy / Probíhá úloha')
                 with closing(x_db(self)) as db:
                     db.execute('delete from plan')
                     if plan:db.execute('insert into plan values(1,?,?)',(int(time.time()+opt['hours']*3600),x_json(plan)))
@@ -305,19 +320,22 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                     ((? and coalesce(json_extract(data,'$.days'),0)<30) or (due<=? and ((boot='' and case when coalesce(json_extract(data,'$.days'),0)>=30 then ? else ? end) or (boot<>'' and ? and abs(cast(boot as integer)-?)>120))))
                     order by due limit 1000""",(int(force),now,int(bool(options.get('long_term'))),int(options['delay']),int(options['reboot']),int(x_boot())))))
                 if rows:
-                    first=rows[0];meta=json.loads(first['data'])
+                    first=rows[0];meta=_db_object1322(first['data'])
                     cfg=dict(target=meta['target'],apply=False,method='replace',auto_trim=False,full_refresh=False,
                              block_mb=meta['block'],planned_volume=first['disk'])
-                    items=[r for r in rows if r['disk']==first['disk'] and json.loads(r['data'])['block']==meta['block'] and json.loads(r['data'])['target']==meta['target']]
+                    items=[r for r in rows if r['disk']==first['disk'] and _db_object1322(r['data'])['block']==meta['block'] and _db_object1322(r['data'])['target']==meta['target']]
                     res=self._launch20(cfg,'VERIFY',items)
                     if res.get('error') and not force:
                         db.executemany('update due set due=? where id=?',[(now+3600,r['id']) for r in items]);db.commit()
                     return res
             if force:return {'ok':False,'error':_tr(self._lang,'Žádná čekající kontrola.','No pending check.')}
             if options['schedule']:
-                row=db.execute('select * from plan where epoch<=?',(now,)).fetchone()
-                if row:
-                    cfg=json.loads(row['config'])
+                invalid=0
+                for row in db.execute('select * from plan where epoch<=? order by epoch,id',(now,)):
+                    cfg=_history_dict132(row['config'])
+                    if not cfg or not isinstance(cfg.get('target'),str) or not cfg['target'].strip():
+                        invalid+=1
+                        continue
                     cfg.update(apply=False,auto_trim=False,full_refresh=False,use_dry_queue=False)
                     if cfg.get('full4'):
                         return dict(ok=False,error=_tr(self._lang,'Uprav plán. V4 Full nelze naplánovat.','Edit schedule. V4 Full cannot be scheduled.'))
@@ -326,7 +344,8 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                         db.execute('update plan set epoch=? where epoch=? and config=?',
                                    (now+options['hours']*3600,row['epoch'],row['config']))
                         db.commit()
-                    return result
+                    return dict(result,invalid=invalid)
+                if invalid:return dict(ok=False,invalid=invalid,error=_tr(self._lang,'Poškozený plán skenu. Nastav plán znovu.','Damaged scan schedule. Save the schedule again.'))
         return {}
 
     def _launch20(self,cfg,mode,items):
@@ -352,7 +371,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         with ExitStack() as stack, closing(x_db(self)) as db:
             row=db.execute('select * from journal where id=? and closed=0',(int(jid),)).fetchone()
             if not row:return {'error':'No record'}
-            d=json.loads(row['data'])
+            d=_db_object1322(row['data'])
             if not isinstance(d,dict):return dict(error='Invalid journal')
             p=row['path']
             if action in ('compare','restore','fragment','verify_v2'):
@@ -443,6 +462,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
             "theme": "dark",
             "ui_mode": "ez",
             "last": {
+                "manual_profile": False,
                 "target": "C:\\",
                 "method": "safe",
                 "threshold": "1000",
@@ -492,6 +512,15 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         except (OSError, ValueError, TypeError):
             pass
         return data
+
+    def _commit_config1322(self,**changes):
+        previous=self._config_data
+        self._config_data=dict(previous,**changes)
+        try:self._save_config_file_locked()
+        except BaseException:
+            self._config_data=previous
+            raise
+
 
     def _save_config_file_locked(self) -> None:
         _atomic_write_json(self._config_path, self._config_data)
@@ -688,6 +717,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
             "config_path": self._config_path,
             "app_dir": get_app_dir(),
             "stable": Path(sys.executable).name.lower()==STABLE_EXE.lower(),
+            "publisher_ready":bool(SIGNERS12),
             "can_install": bool(getattr(sys,'frozen',False) and self._portable_mode and not self._admin_mode),
             "offer_setup": bool(getattr(sys,'frozen',False) and self._portable_mode and not self._admin_mode
                                and not self._opt20['diagnostic'] and not self._config_data.get('setup111')
@@ -712,9 +742,10 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         norm = normalize_lang(lang)
         old_title = self._win_title
         with self._lock:
+            self._commit_config1322(lang=norm)
             self._lang = norm
-            self._config_data["lang"] = norm
-            self._save_config_file_locked()
+
+
             if not self._running and self._status in ("Připraveno.", "Ready."):
                 self._status = _tr(norm, "Připraveno.", "Ready.")
             new_title = self._compute_window_title()
@@ -769,19 +800,26 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
             return {"ok": False, "error": _tr(self._lang, "Neplatná konfigurace profilu.", "Invalid profile configuration.")}
         prof = {k: raw_cfg.get(k) for k in keys if k in raw_cfg}
         with self._lock:
-            profs = self._config_data.setdefault("profiles", {})
+            profs = dict(self._config_data.get("profiles", {}))
+            if clean_name not in profs and len(profs)>=100:
+                return dict(ok=False,error=_tr(self._lang,'Limit je 100 profilů.','Limit of 100 profiles.'))
             profs[clean_name] = prof
-            self._save_config_file_locked()
+            try:
+                json.dumps(prof,allow_nan=False)
+                self._commit_config1322(profiles=profs)
+            except (OSError,TypeError,ValueError,RecursionError) as exc:
+                return dict(ok=False,error=str(exc))
             out_profs = {k: dict(v) for k, v in profs.items()}
         return {"ok": True, "profiles": out_profs, "name": clean_name}
 
     def delete_custom_profile(self, name: str) -> Dict[str, Any]:
         clean_name = str(name or "").strip()[:36]
         with self._lock:
-            profs = self._config_data.setdefault("profiles", {})
+            profs = dict(self._config_data.get("profiles", {}))
             if clean_name in profs:
                 del profs[clean_name]
-                self._save_config_file_locked()
+                try:self._commit_config1322(profiles=profs)
+                except (OSError,ValueError,TypeError) as exc:return dict(ok=False,error=str(exc))
             out_profs = {k: dict(v) for k, v in profs.items()}
         return {"ok": True, "profiles": out_profs}
 
@@ -1061,24 +1099,26 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         if not isinstance(expanded, list):
             return False
         with self._lock:
-            self._config_data["layout11"] = {"open": [k for k in allowed if k in expanded]}
-            self._save_config_file_locked()
+            self._commit_config1322(layout11={"open":[k for k in allowed if k in expanded]})
+
         return True
 
     def set_ui_mode(self, mode: str) -> Dict[str, Any]:
         m = "ez" if str(mode or "").strip().lower() == "ez" else "advanced"
         with self._lock:
+            self._commit_config1322(ui_mode=m)
             self._ui_mode = m
-            self._config_data["ui_mode"] = m
-            self._save_config_file_locked()
+
+
         return {"ok": True, "ui_mode": m}
 
     def set_theme(self, theme: str) -> Dict[str, Any]:
         t = "light" if theme == "light" else "dark"
         with self._lock:
+            self._commit_config1322(theme=t)
             self._theme = t
-            self._config_data["theme"] = t
-            self._save_config_file_locked()
+
+
         threading.Thread(
             target=apply_win11_frame_theme, args=(self._win_title, t, False), daemon=True
         ).start()
@@ -1401,7 +1441,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                 self._stop_event.clear()
                 self._pause_event.clear()
                 try:
-                    t = threading.Thread(target=self._worker_trim, args=(drive,), daemon=True)
+                    t = threading.Thread(target=self._worker_trim, args=(drive,dict(vol_info)), daemon=True)
                     self._worker_thread = t
                     t.start()
                 except BaseException as e_trim:
@@ -1498,18 +1538,27 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         except OSError as e:
             return {"ok": False, "error": str(e), "rows": [], "total": 0, "exists": True}
 
-    def delete_history(self) -> Dict[str, Any]:
+    def delete_history(self,confirmed=False) -> Dict[str, Any]:
         with self._lock:
             if self._running or self._starting or self._closing or self._probing:
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze smazat historii.", "Cannot delete history while a job is running.")}
             if not os.path.exists(self._log_path):
                 return {"ok": True, "message": _tr(self._lang, "Žádný .jsonl log neexistuje.", "No .jsonl log file exists.")}
             try:
-                os.remove(self._log_path)
+                path=Path(self._log_path)
+                if (confirmed is not True or path.name!='ssd_gentle_refresh_log.jsonl'
+                        or path.parent.resolve()!=Path(self._data_dir).resolve()
+                        or path.is_symlink() or path.resolve()!=path.absolute() or not path.is_file()):
+                    return dict(ok=False,error=_tr(self._lang,'Potvrď přesun historie do zálohy.','Confirm archiving history.'))
+                pending={}
+                load_done_log(str(path),0,True,pending)
+                if pending:return dict(ok=False,error=_tr(self._lang,'Nejdřív ověř soubor: ','Verify file first: ')+next(iter(pending))[0])
+                backup=path.with_name(path.name+'.'+uuid.uuid4().hex+'.bak')
+                path.rename(backup)
             except OSError as e:
                 return {"ok": False, "error": str(e)}
-        self._emit_log(_tr(self._lang, f"[LOG] Smazán soubor historie: {self._log_path}\n", f"[LOG] Deleted history file: {self._log_path}\n"), "warn")
-        return {"ok": True, "message": _tr(self._lang, "Historie obnovy byla smazána.", "Refresh history deleted.")}
+        self._emit_log(_tr(self._lang, f"[LOG] Záloha historie: {backup}\n", f"[LOG] History backup: {backup}\n"), "warn")
+        return {"ok": True, "message": _tr(self._lang, f"Historie přesunuta do {backup}", f"History moved to {backup}")}
 
     def export_csv(self) -> Dict[str, Any]:
         with self._csv_lock:
@@ -1578,7 +1627,8 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
 
     # ---------------- Worker vlákna ----------------
 
-    def _worker_trim(self, drive: str) -> None:
+    @_guard_worker1322
+    def _worker_trim(self, drive: str, expected=None) -> None:
         self._emit_log("\n" + "=" * 86 + "\n", "header")
         lang = self._lang
         final_txt = ""
@@ -1592,12 +1642,12 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                 self._job_kind = ""
                 self._status = _tr(lang, "TRIM přerušen.", "TRIM cancelled.")
             return
-        sys_root = os.environ.get("SystemRoot", "C:\\Windows")
-        defrag_exe = os.path.join(sys_root, "Sysnative", "defrag.exe")
-        if not os.path.exists(defrag_exe):
-            defrag_exe = os.path.join(sys_root, "System32", "defrag.exe")
-        if not os.path.exists(defrag_exe):
-            defrag_exe = shutil.which("defrag") or "defrag"
+        defrag_exe=os.path.join(system32_113(),'defrag.exe')
+
+
+
+
+
         self._emit_log(_tr(lang, f"Spouštím TRIM: {defrag_exe} {drive} /L /U /V\n", f"Running TRIM: {defrag_exe} {drive} /L /U /V\n"), "header")
         set_prevent_sleep(True)
         try:
@@ -1607,6 +1657,10 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                 codecs.lookup(oem_cp)
             except LookupError:
                 oem_cp = "utf-8"
+            current=resolve_volume_info(drive+'\\')
+            if not _trim_volume1322(current,expected or {},drive):raise ValueError('TRIM volume changed')
+            with closing(x_db(self)) as db:
+                if active_hold(db,x_disk_id(current)):raise ValueError('TRIM blocked')
             proc = subprocess.Popen(
                 [defrag_exe, drive, "/L", "/U", "/V"],
                 stdout=subprocess.PIPE,
@@ -1653,7 +1707,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                     pass
             with self._trim_lock:
                 self._active_trim_proc = None
-            set_prevent_sleep(False)
+
             self._release_active_disk_mutex()
             with self._lock:
                 self._worker_thread = None

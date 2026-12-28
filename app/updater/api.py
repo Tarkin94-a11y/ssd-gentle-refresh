@@ -43,18 +43,33 @@ class UpdaterAPI:
     def update_ready(self):
         with self._lock:
             stage=getattr(self,'_update_stage',None)
-            if stage is not None and self._checking_start:
-                tmp=stage/('ready-'+uuid.uuid4().hex)
-                try:
-                    with tmp.open('x',encoding='ascii') as f:
-                        f.write(UPDATE_TAG)
-                        f.flush()
-                        os.fsync(f.fileno())
+            if stage is None or not self._checking_start:return True
+        tmp=stage/('ready-'+uuid.uuid4().hex)
+        try:
+            with tmp.open('x',encoding='ascii') as f:
+                f.write(UPDATE_TAG)
+                f.flush()
+                os.fsync(f.fileno())
+            with self._lock:
+                if stage==self._update_stage and self._checking_start:
                     os.replace(tmp,stage/'ready')
-                finally:
-                    tmp.unlink(missing_ok=True)
-                self._checking_start=False
-            return True
+                    self._checking_start=False
+        finally:
+            tmp.unlink(missing_ok=True)
+        return True
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     def install_update(self, tag, digest, restart=True, keep=True, on_exit=False):
         abandoned=None
@@ -72,6 +87,7 @@ class UpdaterAPI:
             if not info.get('newer') or info['tag']!=tag or info['sha256']!=digest:
                 raise ValueError('Release changed / Vydání se změnilo')
             cached=_cached_release(info)
+            check_publisher12(cached)
             with self._lock:
                 if self._closing:raise ValueError('Closing')
                 if on_exit:
@@ -131,14 +147,20 @@ class UpdaterAPI:
             verify_saved_update(target,expected,verify_signer=False)
             _spawn_app(target)
         elif self._install_plan:
-            _start_worker(*self._install_plan)
+            try:_start_worker(*self._install_plan)
+            except BaseException:
+                _discard_stage132(*self._install_plan[:2])
+                raise
         elif self._exit_release and not self._opt20['diagnostic']:
             info,cached=self._exit_release
             if (self._opt20['install_exit'] and self._opt20['auto_download'] and self._opt20['check_updates']
                     and self._opt20['skipped_release']!=info['tag']):
                 exe=_app_binary()
                 stage=_stage_update(exe,info,cached)
-                _start_worker(exe,stage,info,False,True)
+                try:_start_worker(exe,stage,info,False,True)
+                except BaseException:
+                    _discard_stage132(*(exe,stage))
+                    raise
 
 
 
@@ -146,7 +168,7 @@ class UpdaterAPI:
         try:
             if skip:release_version(skip)
             with self._lock:
-                if self._starting or self._running or self._closing:raise ValueError('Busy')
+                if self._starting or self._running or self._closing or getattr(self,'_probing',False):raise ValueError('Busy')
                 auto=enabled is True and download is True and not self._opt20['diagnostic']
                 opt=dict(self._opt20,check_updates=enabled is True,skipped_release=skip,
                          auto_download=auto,install_exit=auto and install is True)

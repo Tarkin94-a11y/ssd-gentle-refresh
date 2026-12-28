@@ -4,7 +4,9 @@ def device12(root):
             return {}
         d=query_drive_telemetry(root)
         if str(d.get('bus_type','')).upper()=='NVME':
-            d=query_drive_telemetry(root,get_pcie_link_map())
+            pm=get_pcie_link_map().get(d.get('phys_num')) or {}
+            for k in ('cur_gen','cur_width','max_gen','max_width'):
+                if k in pm:d['pcie_'+k]=pm[k]
         return d
     except Exception:
         return {}
@@ -28,7 +30,7 @@ def learn12(run):
         if result and valid_profile(result,d,result['block'],time.time()):
             previous=run.db.execute('select data from calibration12 where disk=? and block=?',(run.disk,result['block'])).fetchone()
             if previous:
-                past=json.loads(previous[0])
+                past=_db_object1322(previous[0])
                 if valid_profile(past,d,result['block'],time.time()) and result['median']<past['median']*.7:
                     run.log('Pokles mediánu přes 30 %. Ponechána původní kalibrace.','Median dropped over 30%. Keeping previous calibration.','warn')
                     return
@@ -38,15 +40,15 @@ def learn12(run):
         run.log('Kalibrace nedostupná · '+str(exc),'Calibration unavailable · '+str(exc),'warn')
 
 
-def profile12(api,volume,block):
+def profile12(api,volume,block,device=None):
     if not getattr(api,'_opt20',{}).get('calibrate12') or not volume.get('vol_guid') or len(volume.get('phys_nums',[]))!=1:
         return None
     try:
         with closing(x_db(api)) as db:
             row=db.execute('select data from calibration12 where disk=? and block=?',(queue_volume(volume),int(block))).fetchone()
         if row:
-            profile=json.loads(row[0])
-            d=device12(volume.get('real_root'))
+            profile=_db_object1322(row[0])
+            d=device if device is not None else device12(volume.get('real_root'))
             if not x_health(d) and valid_profile(profile,d,int(block),time.time()):
                 return {k:v for k,v in profile.items() if k!='key'}
     except Exception:

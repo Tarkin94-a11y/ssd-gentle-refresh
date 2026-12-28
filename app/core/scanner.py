@@ -135,7 +135,7 @@ def iter_eligible_files(
             if name_lower in SKIP_FILE_NAMES:
                 scan_skip(stats,'reserved',st.st_size)
                 continue
-            pending_read=verify_keys and (os.path.normcase(display_path(entry_path)),st.st_size,st.st_mtime_ns) in verify_keys
+            pending_read=verify_keys and (_path_key(entry_path),st.st_size,st.st_mtime_ns) in verify_keys
             if st.st_size == 0 or (st.st_size < min_size_bytes and not pending_read):
                 scan_skip(stats,'small',st.st_size)
                 continue
@@ -152,7 +152,7 @@ def iter_eligible_files(
 
             if st.st_nlink > 1:
                 if not allow_hardlinks and (not verify_keys or
-                        (os.path.normcase(display_path(entry_path)),st.st_size,st.st_mtime_ns) not in verify_keys):
+                        (_path_key(entry_path),st.st_size,st.st_mtime_ns) not in verify_keys):
                     scan_skip(stats,'hard',st.st_size)
                     continue
                 if st.st_ino:

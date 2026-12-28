@@ -29,7 +29,7 @@ def x_file_hash(p):
 def x_disk_report(db,rid):
     row=db.execute('select * from runs where id=?',(rid,)).fetchone()
     if not row:return None
-    r=dict(row);r['data']=json.loads(r['data'])
+    r=dict(row);r['data']=_db_object1322(r['data'])
     return r
 
 def x_files(db,rid,limit=500):

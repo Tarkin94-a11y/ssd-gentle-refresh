@@ -33,10 +33,10 @@ class WizardAPI:
             row=db.execute("select data from runs where mode='DRY-RUN' and target=? and disk=? order by rowid desc limit 1",
                            (target,guid)).fetchone()
             if row:
-                d=json.loads(row['data'])
+                d=_db_object1322(row['data'])
                 policy=d.get('policy') or {}
                 if (d.get('complete12') and not d.get('warning') and not d.get('alarm')
-                    and not d.get('stats',{}).get('errors') and not policy.get('full4')
+                    and not d.get('stats',{}).get('errors') and not (d.get('full4') or (d.get('cfg') or {}).get('full4'))
                     and (not (game.get('game_root') or policy.get('game_root')) or game_settings(game)==game_settings(policy))):
                     return dict(size=d.get('stats',{}).get('scanned_bytes',0))
         return {}
@@ -49,7 +49,7 @@ class WizardAPI:
         with closing(x_db(self)) as db:
             row=db.execute("select id,ts,target,data from runs where mode='DRY-RUN' order by rowid desc limit 1").fetchone()
             if not row:return {}
-            d=json.loads(row['data'])
+            d=_db_object1322(row['data'])
             if not isinstance(d.get('stats'),dict):return {}
             policy=d.get('policy') or {}
             return dict(id=row['id'],ts=row['ts'],target=row['target'],status=d.get('status'),stats=d['stats'],
@@ -84,8 +84,10 @@ class WizardAPI:
         free=shutil.disk_usage(target).free
         with closing(x_db(self)) as db:
             hold=active_hold(db,disk)
+        wear=wear113(d)
+        hot=(d.get('temp_c') or 0)>=70
         result=dict(guid=disk,free=free,temp=d.get('temp_c'),ntfs=vol.get('fs_type')=='NTFS',
-                    smart='alarm' if x_health(d) else ('unknown' if x_unsafe(d) else 'ok'),
+                    smart='alarm' if x_health(d) or hot or (wear is not None and wear<10) else ('warning' if wear is not None and wear<30 else 'unknown' if x_unsafe(d) else 'ok'),
                     hold=hold['reason'] if hold else '',version=version)
         if not meta and game and game.get('game_root'):
             try:

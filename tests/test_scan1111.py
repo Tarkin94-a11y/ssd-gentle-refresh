@@ -12,7 +12,7 @@ class Scan(unittest.TestCase):
     for off,n in [(-4096,4096),(2*M,8192),(1,4096),(0,0),(0,4097)]:
         self.assertRaises(ValueError,m.partition_offset,self.info,off,n)
  def test_worker(self):
-    api=SimpleNamespace(_lock=threading.Lock(),_progress={},_stop_event=threading.Event(),_pause_event=threading.Event())
+    api=SimpleNamespace(_lang='en',_emit_log=Mock(),_lock=threading.Lock(),_progress={},_stop_event=threading.Event(),_pause_event=threading.Event())
     kernel=Mock()
     def read(h,buf,n,got,overlap):
         got._obj.value=n
@@ -25,6 +25,7 @@ class Scan(unittest.TestCase):
         m.diag_worker(api,'C:\\',self.info,M,60000,False,partition=True)
         save.assert_not_called()
     self.assertEqual(api._diag_raw['status'],'OK')
+    self.assertIn('thermal_unknown',api._diag_raw)
     self.assertEqual(api._diag_raw['done'],2*M+4096)
     self.assertEqual([c.args[1].value for c in kernel.SetFilePointerEx.call_args_list],[3*M,4*M,5*M])
     self.assertEqual([c.args[2] for c in kernel.ReadFile.call_args_list],[M,M,4096])

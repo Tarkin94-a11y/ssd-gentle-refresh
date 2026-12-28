@@ -45,6 +45,7 @@ class Paths(unittest.TestCase):
                 self.assertTrue(m._launch_checked(exe,self.home,'v12.0',True))
             self.assertFalse(m._launch_checked(exe,self.home,'v12.0',True,0))
     def test_worker(self):
+        self.enterContext(patch.object(m,'check_publisher12',return_value=None))  # synthetic signed-update fixture
         exe=self.home/m.STABLE_EXE
         exe.write_bytes(b'old')
         new=self.home/'candidate.exe'

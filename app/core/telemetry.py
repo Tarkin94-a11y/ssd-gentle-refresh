@@ -297,7 +297,8 @@ def _query_ata_smart_rcv(
     in_buf.irDriveRegs.bCylHighReg = 0xC2
     in_buf.irDriveRegs.bDriveHeadReg = 0xA0
     in_buf.irDriveRegs.bCommandReg = 0xB0  # SMART
-    in_buf.bDriveNumber = 0
+    if type(phys_num) is not int or not 0<=phys_num<=255:return False
+    in_buf.bDriveNumber = phys_num
     out_buf = ctypes.create_string_buffer(16 + 512)
     ret = wt.DWORD(0)
     ok = kernel32.DeviceIoControl(
@@ -521,7 +522,7 @@ def _query_wmi_temp_cached(
         if os.name == "nt":
             kw["creationflags"] = CREATE_NO_WINDOW
         proc = subprocess.run([ps_exe, "-NoProfile", "-NonInteractive", "-Command", ps_cmd], env=_system_env132(), **kw)
-        if type(proc.returncode) is int and proc.returncode:raise OSError("Storage reliability query failed")
+        if type(proc.returncode) is int and proc.returncode:raise OSError("Storage reliability query failed: "+str(proc.stderr or "")[:256])
         out = (proc.stdout or "").strip()
         if out and "," in out:
             t_s, m_s = out.splitlines()[0].split(",", 1)
@@ -556,8 +557,9 @@ def _ata_deferred(info):
     key=_device_key132(info)
     with _ata_retry_lock:
         prev,until,uncertain=_ata_retry.get(info['phys_num'],(None,0,False))
-    if info.get('media_type')!='HDD' and info.get('serial') and key==prev and uncertain and time.monotonic()<until:info['wear_uncertain']=True
-    return key==prev and time.monotonic()<until
+    deferred=key==prev and time.monotonic()<until
+    if deferred and uncertain and info.get('media_type')!='HDD':info['wear_uncertain']=True
+    return deferred
 
 def ata_incomplete(info):
     return info.get('drive_type',DRIVE_FIXED)==DRIVE_FIXED and info.get('bus_type') in ('SATA','ATA','USB','SAS') and (

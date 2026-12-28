@@ -1,4 +1,20 @@
 class QueueAPI:
+    def _begin_queue_edit(self):
+        meta=getattr(self,'_last_dry_meta',None)
+        return ([dict(c) for c in self._last_dry_candidates],dict(meta) if meta is not None else None,
+                self._dry_queue_ver,getattr(self,'_queue_persisted',False),getattr(self,'_queue_reloaded',False))
+
+    def _commit_queue_edit(self,old):
+        self._editing_queue=True
+        try:
+            if self._save_dry_queue_locked():return True
+            if not getattr(self,"_queue_error",""):self._queue_error=_tr(getattr(self,"_lang","en"),'Frontu nelze uložit.','Cannot save queue.')
+        except (OSError,ValueError,TypeError) as exc:
+            self._queue_error=str(exc)
+        finally:self._editing_queue=False
+        self._last_dry_candidates,self._last_dry_meta,self._dry_queue_ver,self._queue_persisted,self._queue_reloaded=old
+        return False
+
     def _save_dry_queue_locked(self) -> bool:
         try:
             if not self._last_dry_candidates or not self._last_dry_meta:
@@ -15,6 +31,7 @@ class QueueAPI:
             self._queue_persisted=False
             self._queue_error=_tr(self._lang,'Frontu nelze uložit. Zkontroluj oprávnění a volné místo. Zopakuj Scan.',
                                   'Could not save queue. Check permissions and free space. Repeat Scan.')
+            if getattr(self,"_editing_queue",False):return False
             # Quarantine stale data if the filesystem still allows a rename.
             try:os.replace(self._queue_path,self._queue_path+'.stale')
             except FileNotFoundError:pass
@@ -30,17 +47,21 @@ class QueueAPI:
             with open(self._queue_path, "r", encoding="utf-8") as f:
                 raw = json.load(f)
             if not isinstance(raw, dict):
-                return
+                raise ValueError('Invalid queue structure')
             cands_raw = raw.get("candidates")
             meta_raw = raw.get("meta")
             if not isinstance(cands_raw, list) or not isinstance(meta_raw, dict) or not cands_raw:
-                return
+                raise ValueError('Invalid queue structure')
             clean_cands: List[Dict[str, Any]] = []
             for c in cands_raw:
                 if not isinstance(c, dict) or not c.get("win_path") or not c.get("path"):
                     continue
+                if any(type(c.get(k)) is not int or c[k]<0 for k in ('size','mtime_ns')):
+                    raise ValueError('Invalid size or mtime_ns')
+                if not all(isinstance(c[k],str) for k in ('path','win_path')) or _path_key(c['path'])!=_path_key(c['win_path']):
+                    raise ValueError('Queue path mismatch')
                 clean_cands.append({
-                    "path": str(c["path"]),
+                    "path": os.path.normpath(display_path(c["path"])),
                     "win_path": str(c["win_path"]),
                     "size": int(c.get("size", 0)),
                     "mtime_ns": int(c.get("mtime_ns", 0)),
@@ -51,6 +72,7 @@ class QueueAPI:
                     **{k:c[k] for k in ('identity','ranges','metrics') if k in c},
                     "enabled": bool(c.get("enabled", True)),
                 })
+            if len(clean_cands)!=len(cands_raw):raise ValueError('Invalid queue item')
             if clean_cands:
                 try:
                     t_val = float(meta_raw.get("threshold", 0.0))
@@ -64,8 +86,10 @@ class QueueAPI:
                 self._queue_persisted = True
                 self._queue_reloaded = True
                 self._dry_queue_ver = 1
-        except (OSError, ValueError, TypeError):
-            pass
+        except (OSError,ValueError,TypeError,KeyError,OverflowError,RecursionError) as exc:
+            self._queue_error=_tr(self._lang,'Frontu nelze načíst: ','Cannot read queue: ')+str(exc)
+            self._emit_log(self._queue_error+'\n','warn')
+
 
     def _empty_progress(self) -> Dict[str, Any]:
         return {
@@ -149,19 +173,20 @@ class QueueAPI:
             if expected_version != self._dry_queue_ver:
                 return dict(ok=False,error=_tr(self._lang,"Fronta se změnila. Zkontroluj výběr.","Queue changed. Review selection."),
                             dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
-            if self._running or self._starting or self._closing:
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze frontu měnit.", "Cannot modify queue while a job is running.")}
             if not isinstance(disabled_paths, (list, tuple, set)):
                 return dict(ok=False,error='Invalid selection')
             if any(not isinstance(p,str) or not p.strip() for p in disabled_paths):
                 return dict(ok=False,error='Invalid path')
-            dis_set = {os.path.normcase(str(p)) for p in disabled_paths}
+            old=self._begin_queue_edit()
+            dis_set = {_path_key(p) for p in disabled_paths}
             for c in self._last_dry_candidates:
-                c["enabled"] = os.path.normcase(str(c.get("path", ""))) not in dis_set
+                c["enabled"] = _path_key(c["path"]) not in dis_set
             if sort_mode and sort_mode != "keep":
                 self._last_dry_candidates = sort_dry_candidates(self._last_dry_candidates, sort_mode)
             self._dry_queue_ver += 1
-            if not self._save_dry_queue_locked():
+            if not self._commit_queue_edit(old):
                 return dict(ok=False,error=self._queue_error,dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             q = self._dry_queue_summary_locked()
             ver = self._dry_queue_ver
@@ -172,16 +197,17 @@ class QueueAPI:
             if expected_version != self._dry_queue_ver:
                 return dict(ok=False,error=_tr(self._lang,"Fronta se změnila. Zkontroluj výběr.","Queue changed. Review selection."),
                             dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
-            if self._running or self._starting or self._closing:
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze z fronty mazat.", "Cannot remove queue items while a job is running.")}
             if not isinstance(paths, (list, tuple, set)):
                 paths = []
-            rem_set = {os.path.normcase(str(p)) for p in paths}
+            rem_set = {_path_key(p) for p in paths}
             if not rem_set:
                 return {"ok": True, "dry_queue": self._dry_queue_summary_locked(), "dry_queue_ver": self._dry_queue_ver}
+            old=self._begin_queue_edit()
             self._last_dry_candidates = [
                 c for c in self._last_dry_candidates
-                if os.path.normcase(str(c.get("path", ""))) not in rem_set
+                if _path_key(c["path"]) not in rem_set
             ]
             if not self._last_dry_candidates:
                 self._last_dry_meta = None
@@ -189,7 +215,7 @@ class QueueAPI:
                 self._last_dry_meta["count"] = len(self._last_dry_candidates)
                 self._last_dry_meta["total_bytes"] = sum(int(c.get("size", 0)) for c in self._last_dry_candidates)
             self._dry_queue_ver += 1
-            if not self._save_dry_queue_locked():
+            if not self._commit_queue_edit(old):
                 return dict(ok=False,error=self._queue_error,dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             q = self._dry_queue_summary_locked()
             ver = self._dry_queue_ver
@@ -200,12 +226,13 @@ class QueueAPI:
             if expected_version != self._dry_queue_ver:
                 return dict(ok=False,error=_tr(self._lang,"Fronta se změnila. Zkontroluj výběr.","Queue changed. Review selection."),
                             dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
-            if self._running or self._starting or self._closing:
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze frontu vyčistit.", "Cannot clear queue while a job is running.")}
+            old=self._begin_queue_edit()
             self._last_dry_candidates = []
             self._last_dry_meta = None
             self._dry_queue_ver += 1
-            if not self._save_dry_queue_locked():
+            if not self._commit_queue_edit(old):
                 return dict(ok=False,error=self._queue_error,dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             q = self._dry_queue_summary_locked()
             ver = self._dry_queue_ver

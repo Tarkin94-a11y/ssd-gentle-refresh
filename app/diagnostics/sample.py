@@ -59,6 +59,10 @@ def file_sampler(api,root,volume,depth,threshold,options):
                             check_pause_and_stop(api._stop_event,api._pause_event)
                             values.append(confirm_slow_zone(path,offset,buf,block))
                     speed=statistics.median(values)
+            except OSError as exc:
+                if not isinstance(exc,(PermissionError,FileNotFoundError)) and getattr(exc,'winerror',None) not in (32,33):raise
+                data['skipped']+=1
+                continue
             except (ValueError,SourceModifiedError,PermissionError,FileNotFoundError):
                 data['skipped']+=1
                 continue

@@ -43,6 +43,7 @@ def diag_pass(data,read,check,report,adaptive,retry,limit):
     total=data['total']
     ranges=survey_plan(total,data.get('sector',512),data.get('depth',10000))
     data.update(goal=sum(end-start for start,end in ranges),limit=limit)
+    if not data['goal']:raise ValueError('Empty diagnostic range')
     for k in ('elapsed_ms','max_ms','slow','first_hits'):data.setdefault(k,0)
     for k in ('counts','last_seen'):data.setdefault(k,[0]*MAP_N)
     if adaptive:
@@ -107,7 +108,8 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
             data.update(total=info['length'],partition=True,target=root)
         initial=x_smart(root[:2])
         warn_read113(api,initial,data)
-        if (initial.get('temp_c') or 0)>=70 or x_health(initial):raise ValueError('SMART / temperature')
+        read_temperature131(api,initial,data,70)
+        if x_health(initial):raise ValueError('SMART / temperature')
         if resume:
             data=survey_restore(api,info,resume)
             block,limit,retry=data['block'],data['limit'],data['retry']
@@ -137,7 +139,8 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
                 d['temp']=tel.get('temp_c')
                 d['model']=tel.get('model')
                 warn_read113(api,tel,d)
-                if (d['temp'] or 0)>=70 or x_health(tel):raise ValueError('SMART / temperature')
+                read_temperature131(api,tel,d,70)
+                if x_health(tel):raise ValueError('SMART / temperature')
             if checkpoint and time.monotonic()-saved>=10:
                 survey_snapshot(api,d)
                 saved=time.monotonic()
@@ -146,7 +149,7 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
                 snapshot={k:v[:] if isinstance(v,list) else v for k,v in d.items()}
                 if benchmark:api._bench131=snapshot
                 else:api._diag_raw=snapshot
-                api._progress.update(pct=d['done']*100/d['goal'],total_bytes=d['goal'],done_bytes=d['done'])
+                api._progress.update(pct=d['done']*100/max(1,d['goal']),total_bytes=d['goal'],done_bytes=d['done'])
         check=lambda:check_pause_and_stop(api._stop_event,api._pause_event)
         if benchmark:
             bench_pass(data,read,check,report)
@@ -168,7 +171,7 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
             if benchmark:api._bench131=data
             else:api._diag_raw=data
             api._status=('Benchmark · ' if benchmark else 'LBA · ')+data['status']
-            api._progress.update(pct=data['done']*100/data.get('goal',data['total']),total_bytes=data.get('goal',data['total']),done_bytes=data['done'])
+            api._progress.update(pct=data['done']*100/max(1,data.get('goal',data['total'])),total_bytes=data.get('goal',data['total']),done_bytes=data['done'])
             api._running=False
             api._worker_thread=None
             api._job_kind=''

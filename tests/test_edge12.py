@@ -67,9 +67,12 @@ class Edges(unittest.TestCase):
             self.assertEqual(run.data['recheck_mismatch'],1)
         self.assertEqual(path.read_bytes(),b'abc')
     def test_trim_cancellation(self):
+        vol=dict(phys_nums=[1],vol_guid='X',drive_type=3,fs_type='NTFS',real_root='X:\\',final_path='X:\\',is_ready=True)
+        self.enterContext(patch.object(m,'resolve_volume_info',return_value=vol))
+        self.enterContext(patch.object(m,'system32_113',return_value='X:\\Windows\\System32'))
         with patch.object(m.subprocess,'Popen') as launch:
             self.a._stop_event.set()
-            self.a._worker_trim('X:')
+            self.a._worker_trim('X:',vol)
             launch.assert_not_called()
             self.a._stop_event.clear()
             proc=Mock(stdout=io.BytesIO(b'line'))
@@ -80,7 +83,7 @@ class Edges(unittest.TestCase):
                 return proc
             launch.side_effect=setup
             with patch.object(self.a,'_terminate_active_trim') as abort:
-                self.a._worker_trim('X:')
+                self.a._worker_trim('X:',vol)
                 abort.assert_called_once()
             self.assertFalse(self.a._running)
     def test_webview_errors(self):
@@ -148,6 +151,7 @@ class Edges(unittest.TestCase):
             self.assertEqual(bool(q),status=='partial_move')
             self.assertFalse(m.load_done_log(str(log),1500,False))
     def test_transaction_error(self):
+        self.enterContext(patch.object(m,'check_publisher12',return_value=None))  # synthetic signed-update fixture
         stable=self.home/m.STABLE_EXE
         stable.write_bytes(b'old')
         new=self.home/'next.exe'

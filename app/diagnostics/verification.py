@@ -32,8 +32,8 @@ def effectiveness12(db,rid):
     summary=dict(total=0,sha=0,allocation=0,mapped=0,paired=0,unknown=0,recovered=0,improved=0,
                  slow=0,regressed=0,changed_id=0,eligible=0,verified=0,longterm=0,mismatch=0,failed=0,bytes=0)
     checks={}
-    for row in db.execute("select path,data,done from due where json_valid(data) and json_extract(data,'$.origin')=? order by id",(rid,)):
-        meta=json.loads(row['data'])
+    for row in db.execute("select path,data,done from due where case when json_valid(data) then case when json_type(data)='object' then json_extract(data,'$.origin') end end=? order by id",(rid,)):
+        meta=_db_object1322(row['data'])
         if row['done']==1 and meta.get('days',0)>=30:summary['longterm']+=1
         # A later throughput measurement cannot resolve a recorded integrity incident.
         if row['done']==-2 or (meta.get('manual12') and checks.get(row['path'],(0,))[0]!=-2):
@@ -82,8 +82,8 @@ def effectiveness12(db,rid):
 
 def repeat_warning12(db,disk,path,size,mtime,identity):
     row=db.execute("""select data from due where disk=? and path=? and done=1
-        and json_extract(data,'$.manual12')=1 order by id desc limit 1""",(disk,path)).fetchone()
+        and case when json_valid(data) then json_extract(data,'$.manual12') end=1 order by id desc limit 1""",(disk,path)).fetchone()
     if not row:return False
-    m=json.loads(row[0])
+    m=_db_object1322(row[0])
     return (m.get('identity') and m['identity']==identity and m.get('size')==size and m.get('mtime')==str(mtime) and
             classify(m.get('before'),m.get('measured'),m.get('p5'),m.get('limit'),m.get('avg_only')) in ('slow','regressed'))

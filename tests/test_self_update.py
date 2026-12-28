@@ -12,6 +12,7 @@ m = runpy.run_path(str(Path(__file__).with_name('test_v100.py')))['m']
 
 class UpdateTransaction(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(m,'check_publisher12',return_value=None))  # synthetic signed-update fixture
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.exe = self.root / m.STABLE_EXE
         self.exe.write_bytes(b'old')
