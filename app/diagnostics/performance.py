@@ -82,7 +82,9 @@ def probe_files131(api,cfg,baseline):
     try:
         device=device12(root)
         temp=device.get('temp_c')
-        if x_health(device) or (temp or 0)>=60:return dict(ok=False,reason='smart')
+        if x_health(device):return dict(ok=False,reason='smart',temp=temp)
+        if (temp or 0)>=60:return dict(ok=False,reason='hot',temp=temp)
+        api._wizard_probe=dict(stage='files',temp=temp)
         load=XLoad(num)
         past=profile12(api,volume,block)
         start=time.monotonic()
@@ -112,15 +114,20 @@ def probe_files131(api,cfg,baseline):
                     with x_locked(path,x_fingerprint(st)):
                         speed=confirm_slow_zone(path,(n//size//2)*size,buf,size)
                     samples.append((n,speed))
+                    api._wizard_probe=dict(stage='read',count=len(samples),goal=min(12,len(picks)),temp=temp)
                 except OSError as e:
                     if getattr(e,'winerror',None) not in (2,3,5,32,33):raise
                 except SourceModifiedError:continue
         after=load.sample()
         end=device12(root)
-        if x_health(end) or link_key(device)!=link_key(end) or queue_volume(resolve_volume_info(target))!=queue_volume(volume):
+        if x_health(end):return dict(ok=False,reason='smart',temp=end.get('temp_c'))
+        if link_key(device)!=link_key(end) or queue_volume(resolve_volume_info(target))!=queue_volume(volume):
             return dict(ok=False,reason='changed')
         peak=max(temp or 0,end.get('temp_c') or 0) or None
-        p=preflight_profile(samples,block,device,peak,x_busy(after),baseline,past)
+        if (peak or 0)>=60:return dict(ok=False,reason='hot',temp=peak)
+        if x_busy(after):return dict(ok=False,reason='busy')
+        if len(samples)<7:return dict(ok=False,reason='few',count=len(samples))
+        p=preflight_profile(samples,block,device,peak,False,baseline,past)
         if not p:return dict(ok=False,reason='unstable',count=len(samples))
         if not before or not after:p['confidence']='medium'
         p.pop('key')

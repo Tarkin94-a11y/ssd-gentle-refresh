@@ -2,6 +2,41 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v13.2 · Guided refresh with a write budget
+
+[Illustrated guide](docs/GUIDE_13_2_EN.md) · [Český návod](docs/GUIDE_13_2_CS.md) · [Český přehled změn](docs/RELEASES_CS.md) · [Test report](docs/TESTS_13_2.md)
+
+### One queue for all slow files
+
+The wizard includes every slow file in the Scan queue, including unconfirmed slowdowns. Review the total before you confirm. Safety checks and exclusions still apply.
+
+Set a write cap of 1–120 GiB (default 120). If the estimate exceeds it, the wizard blocks the entire queue. Raise the cap within this range, scan a smaller folder or select files manually in Pro.
+
+![Scan findings with sample data](docs/v13_2/advice13-en.png)
+
+The tree button switches the seasonal theme, blinking lights and fireworks together in both Wizard and Pro. Lights and fireworks sit side by side behind the controls without changing the header height. With reduced motion enabled, only the static decorations remain.
+
+### What else changed
+
+- **Target and history.** Open the last saved scan, export its report or reuse the target and game selection. A fresh wizard scan is required before writing.
+- **Calibration.** Preview the threshold and see the original profile, sample count and reason for a fallback. At 60 °C or above, wait up to five minutes, retry, cancel or continue the scan with the previous threshold. The separate thermal guard remains at 70 °C.
+- **Progress.** See current and peak temperature, measured bytes, skipped entries and an estimate of remaining time when enough information is available.
+- **Pre-write checks.** Review the volume, SMART, temperature, free space, write holds and applicable NTFS, administrator and game launcher checks. Repeat the checks after resolving a conflict.
+- **Results.** Compare verified before/after speeds and time saved. Inspect matched heatmaps, recheck eligible files and export HTML from the same screen.
+
+### Fixes
+
+- Changing the drive, folder or game selection invalidates old recommendations. Previously the wizard could display old measurements under a new path even though writing was blocked.
+- A hot drive now gets a separate calibration message from a critical SMART alarm.
+- The write estimate covers the entire queue. The 100-file preview does not limit the selection.
+- The wizard no longer opens a duplicate results dialog. Launcher warnings, Windows checks and method details remain available on the results screen.
+
+### Verification and installation
+
+535 regression tests and 443 WebView2 checks passed. The wizard flow was exercised with simulated disks. A read-only scan of 576 MiB of temporary files preserved all SHA-256 hashes. The 13.1 → 13.2 upgrade passed on isolated copies. No live system volume was refreshed.
+
+**Windows 10/11 x64.** Download the portable EXE and its SHA-256 file. The EXE is unsigned. Keep Windows protections enabled and back up important data before refreshing. The guides ZIP includes both languages and opens offline.
+
 ## v13.1 · Calibrated scan thresholds and a physical disk benchmark
 
 [Český přehled oprav](docs/RELEASES_CS.md) · [English guide](docs/GUIDE_13_1_EN.md) · [Český návod](docs/GUIDE_13_1_CS.md) · [Test results](docs/TESTS_13_1.md)

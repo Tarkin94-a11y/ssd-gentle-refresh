@@ -39,6 +39,7 @@ diagnostics/sample
 diagnostics/all_files
 diagnostics/api
 updater/api
+analytics/wizard
 analytics/api
 core/queue
 core/jobs
@@ -49,7 +50,7 @@ main
 """.split()
 def build():
     source='\n\n'.join((ROOT/'app'/(name+'.py')).read_text('utf8') for name in UNITS)
-    p=ROOT/'src/ssd_gentle_refresh_v13.1_webview.py'
+    p=ROOT/'src/ssd_gentle_refresh_v13.2_webview.py'
     compile(source,str(p),'exec')
     raw=source.encode()
     if '--check' in sys.argv:

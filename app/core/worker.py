@@ -141,6 +141,7 @@ class WorkerAPI:
             now_p = time.perf_counter()
             done_eff = int(stats.get('scanned_bytes',0)) if file_pass else max(0, prog_done_bytes + in_flight_bytes)
             with self._lock:
+                if "current_c" in stats:self._stats["current_c"]=stats["current_c"]
                 paused_extra = (now_p - self._pause_started_at) if self._pause_started_at is not None else 0.0
                 elapsed_s = max(0.0, (now_p - job_start_t) - self._paused_accum_s - paused_extra)
                 speed_mb: Optional[float] = None
@@ -200,6 +201,8 @@ class WorkerAPI:
             last_thermal_check_t = now_th
             tel = sample if sample is not None else query_drive_telemetry(target_drive_letter + "\\")
             temp_c = tel.get("temp_c")
+            stats["current_c"]=temp_c
+            if temp_c:stats["peak_c"]=max(stats.get("peak_c") or 0,temp_c)
             v4_peak(session,tel)
             if session and (session.strict or (apply_mode and session.opt.get('smart_guard'))) and x_unsafe(tel):
                 v4_alarm(session,tel,'SMART / temperature')
@@ -234,6 +237,7 @@ class WorkerAPI:
                     tel2 = query_drive_telemetry(target_drive_letter + "\\")
                     v4_peak(session,tel2)
                     t2 = tel2.get("temp_c")
+                    stats["current_c"]=t2
                     if session and (session.strict or (apply_mode and session.opt.get("smart_guard"))) and x_unsafe(tel2):
                         v4_alarm(session,tel2,'SMART / temperature')
                         raise MoveSafetyStop(telemetry_message(tel2,lang))
@@ -2443,7 +2447,7 @@ class WorkerAPI:
                             final_msg=_tr(lang,"Neúplný chráněný Scan. Zopakuj měření.","Incomplete protected Scan. Scan again.")
                     if can_publish_dry:
                         if session and scan_completed_ok and not stopped_by_user:
-                            self._review=dict(mode='DRY-RUN',id=session.id,stats=stats,warning=x_health(session.data['before']))
+                            self._review=dict(mode='DRY-RUN',id=session.id,stats=stats,warning=bool(x_health(session.data['before']) or session.data.get('warning') or session.data.get('alarm')))
                         if dry_candidates:
                             self._last_dry_candidates = dry_candidates
                             self._last_dry_meta = {

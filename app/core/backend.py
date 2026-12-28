@@ -80,7 +80,7 @@ def _recover_copy131(p,d,which=None):
                 return dict(ok=True,out=display_path(out))
     return dict(error='Missing copy') if which else dict(copies=result)
 
-class RefreshBackendAPI(DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAPI, WorkerAPI):
+class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAPI, WorkerAPI):
     def __init__(self):
         self._window = None
         self._win_title = ""

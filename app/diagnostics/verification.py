@@ -36,7 +36,7 @@ def effectiveness12(db,rid):
         meta=json.loads(row['data'])
         if row['done']==1 and meta.get('days',0)>=30:summary['longterm']+=1
         if meta.get('manual12'):checks[row['path']]=(row['done'],meta)
-    before=after=0
+    before=after=paired_bytes=0
     details=[]
     for f in db.execute("select * from files where run=? and status='refreshed'",(rid,)):
         extra=json.loads(f['extra'])
@@ -52,6 +52,7 @@ def effectiveness12(db,rid):
                 summary['bytes']+=f['size']
             if f['avg'] and f['after']:
                 summary['paired']+=1
+                paired_bytes+=f['size']
                 before+=f['size']/f['avg']
                 after+=f['size']/f['after']
         if extra.get('id_before12') and extra.get('id_after12') and extra['id_before12']!=extra['id_after12']:
@@ -67,6 +68,9 @@ def effectiveness12(db,rid):
         if len(details)<200 and (meta or extra.get('verified12')):
             details.append([f['path'],f['avg'],f['after'],meta.get('measured'),status])
     summary['gain']=round((before/after-1)*100,1) if after else None
+    if before>0 and after>0:
+        summary.update(before_avg=paired_bytes/before,after_avg=paired_bytes/after,
+                       saved_seconds=(before-after)/1e6,paired_bytes=paired_bytes)
     summary['details']=details
     return summary
 

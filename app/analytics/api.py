@@ -1,9 +1,17 @@
 class AnalyticsAPI:
-    def review_result(self, choice='', version=-1):
+    def review_result(self, choice='', version=-1, wizard_cap=None):
         with self._lock:
             if self._running or self._starting or self._closing:return {}
             report=dict(self._review)
             if report.get('mode')!='DRY-RUN':return report
+            if wizard_cap is not None:
+                if version!=self._dry_queue_ver:return dict(error='Scan changed')
+                try:
+                    details=wizard_summary(self._last_dry_candidates,self._opt20['selective'],wizard_cap)
+                except (ValueError,TypeError,KeyError,OverflowError):return dict(error='Invalid plan')
+                if choice and (choice!='all' or details['selection']['cost']>wizard_cap*2**30):
+                    return dict(error='Invalid wizard selection or write cap')
+                report.update(details)
             if choice:
                 if version!=self._dry_queue_ver or choice not in ('recommended','all'):
                     return dict(error='Scan changed')

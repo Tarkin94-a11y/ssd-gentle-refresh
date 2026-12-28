@@ -2,6 +2,37 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v13.2 · Průvodce s nastavitelným limitem zápisu
+
+[Obrázkový návod](GUIDE_13_2_CS.md) · [Ověření sestavy](TESTS_13_2.md)
+
+### Jedna fronta pro všechny pomalé soubory
+
+Průvodce zahrne všechny pomalé soubory z fronty Scanu včetně nepotvrzených propadů. Před potvrzením zkontroluj celkový objem. Bezpečnostní kontroly a výluky zůstávají v platnosti.
+
+Nastav limit zápisu 1–120 GiB (výchozí hodnota 120). Pokud odhad limit překročí, průvodce zablokuje celou frontu. Můžeš zvýšit limit v tomto rozsahu, změřit menší složku nebo soubory ručně vybrat v Pro.
+
+![Nálezy na ukázkových datech](v13_2/advice13.png)
+
+Tlačítko se stromkem zapíná i vypíná vánoční vzhled, blikající světýlka a ohňostroj v Průvodci i v Pro. Světýlka a ohňostroj jsou vedle sebe na pozadí za tlačítky. Výška lišty se při přepnutí nemění. Při omezení pohybu zůstává jen statická výzdoba.
+
+### Další novinky
+
+- Poslední Scan načte souhrn i po restartu. Můžeš exportovat report nebo obnovit výběr cíle včetně herních složek. Před zápisem průvodce vyžaduje nový Scan.
+- Kalibraci si můžeš vyzkoušet před měřením. Při teplotě od 60 °C lze až pět minut čekat na ochlazení, přeměřit, zrušit nebo pokračovat s původním prahem. Pojistka při operaci zůstává na 70 °C.
+- Průběh ukazuje teplotu, maximum, přečtené bajty, důvody vynechání a při dostatku dat odhad zbývajícího času.
+- Před potvrzením můžeš zopakovat kontroly svazku, SMART, teploty, volného místa, blokací a podle režimu také NTFS, oprávnění správce a herních launcherů.
+- Výsledek porovnává spárovaná ověřená měření. Na jedné stránce najdeš také heatmapy, kontrolní čtení a export HTML.
+
+### Opravené chyby
+
+- Po změně cíle už průvodce neukazuje výsledky předchozí složky pod novou cestou. Původní verze zápis v tomto stavu správně blokovala.
+- Dosažení teplotního limitu kalibrace už nesdílí stejné hlášení s alarmem SMART.
+- Odhad zápisu zahrnuje celou frontu. Náhled prvních 100 souborů výběr neomezuje.
+- Po obnově už nevyskakuje duplicitní dialog. Upozornění launcheru, výsledky kontrol Windows a podrobnosti metody zůstávají na obrazovce Výsledek.
+
+Prošlo 535 regresních testů a 443 kontrol WebView2. Na izolovaných kopiích prošla aktualizace z 13.1. EXE nemá digitální podpis Authenticode.
+
 ## v13.1 · Kalibrace před Scanem a benchmark fyzického disku
 
 [Obrázkový návod](GUIDE_13_1_CS.md) · [Podrobný seznam oprav a testů](FIXES_13_1_CS.md)

@@ -209,6 +209,7 @@ class DiagnosticAPI:
             if self._running or self._starting or self._closing or self._probing:return dict(ok=False,reason='busy')
             self._probing=True
         try:
+            self._wizard_probe=dict(stage="volume")
             value=float(baseline)
             if not math.isfinite(value) or not 0<value<=1000000:return dict(ok=False,reason='scope')
             return probe_files131(self,cfg,value)

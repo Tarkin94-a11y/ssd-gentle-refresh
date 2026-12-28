@@ -162,6 +162,7 @@ def iter_eligible_files(
                         continue
                     seen_inodes.add(ino_key)
 
+            stats["enumerated_bytes"]=stats.get("enumerated_bytes",0)+st.st_size
             yield (entry_path, st.st_size, st.st_mtime_ns, attrs, reparse_tag, st.st_nlink)
 
 
