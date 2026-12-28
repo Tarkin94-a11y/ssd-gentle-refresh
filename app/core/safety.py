@@ -379,9 +379,16 @@ def read_temperature131(api,sample,record,limit):
 
 _schema131_lock=threading.RLock()
 
+def _history_float1324(token):
+    # Reject both non-standard constants and JSON exponents outside float range.
+    value=float(token)
+    if not math.isfinite(value):raise ValueError('Non-finite history number')
+    return value
+
+
 def _history_dict132(raw):
     try:
-        data=json.loads(raw)
+        data=json.loads(raw,parse_constant=_history_float1324,parse_float=_history_float1324)
         return data if isinstance(data,dict) else None
     except (ValueError,TypeError,RecursionError):
         return None

@@ -2,6 +2,27 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v13.2.4 · History validation and drive aliases
+
+**Audit of v13.2.3** · Four findings fixed. Authenticode enrollment remains open. Both P2 findings were reproduced on v13.2.3 and checked against v13.2.4 with the same inputs.
+
+### P2 · Data integrity and verification
+
+1. **Non-finite history values.** One invalid record could propagate `NaN` into method costs or infinity into retention summaries. The history parser now rejects `NaN`, `Infinity`, `-Infinity` and overflowing exponents such as `1e999`, including nested values. Method statistics also check numeric SQLite columns. The summaries skip invalid rows, count each affected row once and leave stored data intact. In the two-row reproduction, the invalid count went from 0 to 2. A mixed-data test confirms valid measurements still appear.
+2. **Missing file on a SUBST alias.** An empty `final_path` could exclude an unresolved JSONL incident even when the alias referred to the target volume. The check now considers the volume GUID and, when needed, resolves the drive root. It retains same-volume incidents for verification before APPLY. Tests cover a missing path, a failed lookup and an existing mount on a different volume. The alias mapping was simulated.
+
+### P3 · Interface, diagnostics and signing
+
+3. **History archiving.** The Czech and English history button, dialog title, confirmation button and error message now describe archiving. The JSONL file moves to a backup in the same folder. SQLite history stays intact. WebView2 checks the labels in both languages.
+4. **Authenticode — open.** The EXE remains unsigned. In-app installation stays blocked until a trusted publisher fingerprint is configured. Downloads and SHA-256 checks remain available. Enabling installation requires a signed build and an approved SHA-256 fingerprint of the DER certificate.
+5. **PowerShell diagnostics.** Failed commands now separate standard output and error text with a newline. PowerShell decodes the streams independently so a UTF-8 message and a Czech OEM 852 error remain legible. Tests also cover UTF-16 and UTF-8 with a byte order mark.
+
+### Verification
+
+**581 regression tests and 454 WebView2 checks passed**, including seven new regression tests and two new language checks. The EXE opened in diagnostic mode and preserved a test record from a v13.2.3 database. No live drive refresh or TRIM was performed.
+
+[Regression cases](tests/test_hotfix1324.py) · [UI checks](tests/test_ui_100.js) · [Test record and hashes](docs/TESTS_13_2_4.md) · [Signing policy](CODE_SIGNING.md) · [Czech changelog](docs/RELEASES_CS.md)
+
 ## v13.2.3 · APPLY queue and history
 
 - Queue comparisons normalize Windows path prefixes, separators and case. Legacy records without volume IDs on other letters are logged separately unless the same volume is identified.

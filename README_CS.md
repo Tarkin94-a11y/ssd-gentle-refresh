@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-13.2.3-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-13.2.4-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -37,17 +37,17 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[v13.2.3 · Fronta APPLY a historie](docs/GUIDE_13_2_3_CS.md)**
+**[v13.2.4 · Kontrola historie a aliasů svazků](docs/GUIDE_13_2_4_CS.md)**
 
-Neúplný chráněný Scan zachová blokaci. SSD Lab odlišuje ověřenou kopii od neověřeného fragmentu. [Přehled oprav](docs/RELEASES_CS.md)
+[Audit verze 13.2.3 a přehled oprav](docs/RELEASES_CS.md) zahrnuje neplatná měření, chybějící soubory na aliasech svazků, archivaci historie a diagnostiku PowerShellu. [Výsledky testů a kontrolní součty](docs/TESTS_13_2_4.md)
 
-[![Nálezy na simulovaných datech](docs/v13_2_1/advice13.png)](docs/GUIDE_13_2_3_CS.md)
+[![Nálezy na simulovaných datech](docs/v13_2_1/advice13.png)](docs/GUIDE_13_2_4_CS.md)
 
-EXE není digitálně podepsané. Aktualizátor kontroluje SHA-256 staženého souboru. Bez otisku certifikátu vydavatele je instalace aktualizací z aplikace vypnutá. Ochrany Windows ponech zapnuté. [Testy](docs/TESTS_13_2_3.md) · [Odinstalování](docs/UNINSTALL.md) · [Soukromí](PRIVACY.md) · [Zásady podepisování](CODE_SIGNING.md) · [Sestavení](docs/BUILD_12.md)
+EXE není digitálně podepsané. Aktualizátor kontroluje SHA-256 staženého souboru. Bez otisku certifikátu vydavatele je instalace aktualizací z aplikace vypnutá. Ochrany Windows ponech zapnuté. [Testy](docs/TESTS_13_2_4.md) · [Odinstalování](docs/UNINSTALL.md) · [Soukromí](PRIVACY.md) · [Zásady podepisování](CODE_SIGNING.md) · [Sestavení](docs/BUILD_12.md)
 
 **Ochrany Windows** · [Návod s obrázky](docs/GUIDE_11_3_CS.md) · [Podrobný changelog](docs/RELEASES_CS.md)
 
-**[Stabilní verze pro Windows x64 · v13.2.3](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v13.2.3)** · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Výsledky testů](docs/RELEASES_CS.md)
+**[Stabilní verze pro Windows x64 · v13.2.4](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v13.2.4)** · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Výsledky testů](docs/RELEASES_CS.md)
 
 Při 60 % odhadované životnosti už samotné opotřebení nezastaví scan. U systémového svazku lze ověřit Windows před obnovou i po ní. Vytvoření bodu obnovení je dobrovolné.
 
@@ -119,7 +119,7 @@ Po výběru disku nebo složky EZ ukáže připojení, práh a metodu. Běžný 
 
 ### Aktualizace a chybějící ikona
 
-Při potížích s přechodem z 10.2 stáhni 13.2.3 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v13.2.3.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
+Při potížích s přechodem z 10.2 stáhni 13.2.4 ručně z GitHub Releases do místní složky mimo OneDrive. Porovnej výstup příkazu Get-FileHash .\SSDGentleRefresh_v13.2.4.exe s přiloženým SHA-256. Pokud Windows odepře přístup nebo chybí ikona, ověř dostupnost souboru, oprávnění a historii ochrany v Zabezpečení Windows. Při neshodě nebo bezpečnostním varování soubor nespouštěj. Ochranu nevypínej.
 
 Ve verzích 10.3 až 11.0 ukládá SSD Lab nové verze do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Po uložení znovu ověří velikost a SHA-256. Soubor nespouští ani nepřepisuje. Přenosná historie a nastavení zůstávají u původního EXE. Chceš-li je zachovat, ukonči starou verzi a umísti ověřené EXE do stejné místní složky jako dosud. Před stěhováním z OneDrivu zálohuj celou složku s daty programu.
 
@@ -157,7 +157,7 @@ V režimu Pro otevři **Aktualizace**. Kontrola probíhá přes GitHub bez účt
 
 - **Pouze stáhnout a ověřit** uloží verzované EXE do %LOCALAPPDATA%\SSDGentleRefresh\Updates. Přenosnou kopii spouštíš ručně.
 - **Aktualizovat nyní** vymění stálé EXE po zavření aplikace. Můžeš ponechat zálohu a nechat aplikaci restartovat. Instalace vyžaduje připojení k internetu, zapisovatelnou složku a běžný uživatelský účet.
-- Ve verzi 13.2.3 lze zkontrolovat dostupnost aktualizací a stáhnout EXE. Instalace z aplikace je do přidání důvěryhodného otisku certifikátu vypnutá.
+- Ve verzi 13.2.4 lze zkontrolovat dostupnost aktualizací a stáhnout EXE. Instalace z aplikace je do přidání důvěryhodného otisku certifikátu vypnutá.
 
 
 ## Pravidla V4
@@ -187,10 +187,10 @@ V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v13.2.3_webview.py
+pythonw .\src\ssd_gentle_refresh_v13.2.4_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v13.2.3.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v13.2.4.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Spuštění testů
 

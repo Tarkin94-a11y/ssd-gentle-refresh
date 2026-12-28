@@ -3,6 +3,8 @@ const tests=[];
 function ok(c,label){if(!c)throw Error(label);window.whereTest=label;tests.push(label)}
 for (const lang of ['cs','en']){
  state.lang=lang;applyStaticI18n();
+ const archive=lang==='cs'?'Archivovat':'Archive';
+ ok(t('delHistTitle').startsWith(archive)&&t('delHistBtn')===archive&&$('btnDelHistory').textContent.startsWith(archive),'Archive JSONL '+lang);
  ok(panel12({mismatch:1,details:[['x',10,20,30,'mismatch']]}).includes(lang==='cs'?'Neshoda SHA-256':'SHA-256 mismatch'),'SHA mismatch '+lang);
  for(const m of ['safe','replace','move','hybrid']){
   $('methodSelect').value=m;$('methodSelect').dispatchEvent(new Event('change'));
@@ -102,16 +104,16 @@ xo.diagnostic=false;
 labOpen();await xrender(5);
 ok(!$('checkStartup').checked,'opt-in');
 await checkRelease();
-ok($('releaseResult').textContent.includes('v13.2.3'),'version');
+ok($('releaseResult').textContent.includes('v13.2.4'),'version');
 ok(!$('releaseResult').querySelector('b')&&$('releaseResult').textContent.includes('<b>Demo</b>'),'notes escaped');
 ok($('releaseResult').querySelectorAll('button').length===3,'update choices');
-await checkRelease('v13.2.3','a'.repeat(64));
+await checkRelease('v13.2.4','a'.repeat(64));
 ok($('releaseResult').textContent.includes('Test.exe'),'download result');
 $('lab20').close();
-await updatePrefs(true,'v13.2.3');await startupUpdate();
+await updatePrefs(true,'v13.2.4');await startupUpdate();
 ok(!$('lab20').open,'skip release');
 await updatePrefs(true,'');await startupUpdate();
-ok($('lab20').open&&$('releaseResult').textContent.includes('v13.2.3'),'automatic update');
+ok($('lab20').open&&$('releaseResult').textContent.includes('v13.2.4'),'automatic update');
 $('lab20').close();
 $('lab20').showModal();await xrender(6);
 await new Promise(r=>setTimeout(r,350));
@@ -197,7 +199,7 @@ state.lang='cs';applyStaticI18n();
 ok($('updateNow11').textContent==='Aktualizace','Czech');
 $('updateNow11').click();
 for(let i=0;i<60&&!$('releaseResult')?.querySelector('h3');i++)await new Promise(r=>setTimeout(r,50));
-ok($('lab20').open&&xt===5&&$('releaseResult').textContent.includes('v13.2.3'),'direct check');
+ok($('lab20').open&&xt===5&&$('releaseResult').textContent.includes('v13.2.4'),'direct check');
 $('lab20').close();
 switchTab('heatmap');ok(!seen11('speedCanvas')&&seen11('hmBody'),'classic map');
 switchTab('console');ok(seen11('consoleBox')&&!seen11('hmBody'),'log');

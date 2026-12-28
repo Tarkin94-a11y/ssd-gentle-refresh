@@ -2,6 +2,27 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v13.2.4 · Kontrola historie a aliasů svazků
+
+**Audit verze 13.2.3** · Čtyři nálezy jsou opravené. Podepisování přes Authenticode zůstává otevřené. Oba nálezy P2 se podařilo reprodukovat ve verzi 13.2.3 a ověřit na stejných vstupech ve verzi 13.2.4.
+
+### P2 · Správnost statistik a kontrola před zápisem
+
+1. **Neplatné hodnoty v historii.** Jediný vadný záznam mohl do statistik metod zanést `NaN` nebo do výsledků opakovaných měření nekonečno. Načítání historie nyní odmítá `NaN`, `Infinity`, `-Infinity` i přetékající exponenty typu `1e999`, a to i ve vnořených datech. Přehledy metod kontrolují také číselné sloupce SQLite. Každý vadný řádek se započítá jednou a v databázi zůstane beze změny. Při zopakování původního testu se počet zachycených vadných řádků zvýšil z 0 na 2. Samostatný test ověřil, že platná měření v přehledu zůstávají.
+2. **Chybějící soubor na jednotce SUBST.** Prázdná hodnota `final_path` mohla vyřadit neuzavřený záznam JSONL z kontroly, i když alias odkazoval na cílový svazek. Program nyní porovná GUID svazku a podle potřeby ověří kořen jednotky. Záznam ze stejného svazku zůstane ke kontrole před APPLY. Testy pokryly chybějící cestu, selhání dotazu a existující přípojný bod jiného svazku. Mapování SUBST bylo simulované.
+
+### P3 · Rozhraní, diagnostika a podepisování
+
+3. **Archivace historie.** Tlačítko historie, nadpis dialogu, potvrzovací tlačítko i chybová zpráva v češtině a angličtině nyní popisují archivaci. Soubor JSONL se přesune do zálohy ve stejné složce. Historie SQLite se nemění. Test WebView2 ověřuje popisky v obou jazycích.
+4. **Authenticode — otevřeno.** EXE zůstává nepodepsané. Instalace aktualizací z aplikace je nadále zablokovaná. Stažení a kontrola SHA-256 zůstávají dostupné. K aktivaci instalace je potřeba podepsané sestavení a schválený otisk SHA-256 certifikátu vydavatele ve formátu DER.
+5. **Chybová hlášení PowerShellu.** Při neúspěchu příkazu se běžný a chybový výstup oddělí novým řádkem. Každý proud se dekóduje zvlášť, takže lze současně přečíst text v UTF-8 i českou chybu v OEM 852. Testy pokrývají také UTF-16 a UTF-8 se značkou pořadí bajtů.
+
+### Ověření
+
+**Prošlo 581 regresních testů a 454 kontrol WebView2**, včetně sedmi nových regresních testů a dvou nových jazykových kontrol. EXE se spustilo v diagnostickém režimu a zachovalo záznam ve zkušební databázi z verze 13.2.3. Obnova skutečného disku ani TRIM neproběhly.
+
+[Regresní testy](../tests/test_hotfix1324.py) · [Kontroly rozhraní](../tests/test_ui_100.js) · [Výsledky a kontrolní součty](TESTS_13_2_4.md) · [Pravidla podepisování](../CODE_SIGNING.md) · [Anglický changelog](../CHANGELOG.md)
+
 ## v13.2.3 · Fronta APPLY a historie
 
 - Při porovnávání cest se sjednotí velikost písmen, oddělovače i prefix Windows pro dlouhé cesty. Staré záznamy bez identifikátoru svazku na jiném písmenu jednotky se vypíší do logu. Pokud Windows potvrdí, že jde o alias stejného svazku, záznam se dál kontroluje.

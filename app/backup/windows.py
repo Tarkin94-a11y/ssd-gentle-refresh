@@ -94,6 +94,12 @@ def _finish_group(child):
         finally:lib.CloseHandle(job)
     _finish_child(child,deadline)
 
+def _diagnostic_text1324(raw):
+    if raw.startswith((b'\xff\xfe',b'\xfe\xff')):return raw.decode('utf-16','replace')
+    try:return raw.decode('utf-8-sig')
+    except UnicodeDecodeError:return raw.decode('oem','replace')
+
+
 def run113(exe,args,timeout,env_extra=None):
     root=system32_113()
     env=_system_env132()
@@ -122,13 +128,19 @@ def run113(exe,args,timeout,env_extra=None):
         raw=output.read()
         if code:
             errors.seek(0)
-            raw+=errors.read(4096)
+            err=errors.read(4096)
+            if os.path.basename(exe).lower()=='powershell.exe':
+                # PowerShell and a native subprocess can use different encodings.
+                parts=(_diagnostic_text1324(b).strip() for b in (raw,err))
+                raw='\n'.join(part for part in parts if part).encode('utf-8')
+            elif err:
+                raw+= (b'\n' if raw else b'')+err
         return code,raw
 
 def ps113(code,timeout=60,env_extra=None):
     script="$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$WarningPreference='SilentlyContinue';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"+code
     rc,raw=run113(r'WindowsPowerShell\v1.0\powershell.exe',['-NoProfile','-NonInteractive','-NoLogo','-Command',script],timeout,**({'env_extra':env_extra} if env_extra else {}))
-    if rc:raise OSError('PowerShell '+str(rc)+' · '+raw.decode('utf8','replace').strip()[:256])
+    if rc:raise OSError('PowerShell '+str(rc)+' · '+_diagnostic_text1324(raw).strip()[:512])
     return json.loads(raw.decode('utf-8-sig').strip())
 
 def text113(raw):

@@ -24,17 +24,23 @@ def _path_key(path):
 
 def _legacy_other_volume(path,target,disk):
     # For older log entries the path is the only scope available.
-    drive=os.path.splitdrive(path)[0]
+    drive=os.path.splitdrive(_path_key(path))[0]
     target_drive=os.path.splitdrive(_path_key(target))[0]
     if not all(re.fullmatch('[a-zA-Z]:',d) for d in (drive,target_drive)):return False
     if drive==target_drive:return False
-    try:
-        if disk and kernel32.GetDriveTypeW(drive+'\\') in (2,3):
-            volume=resolve_volume_info(path)
-            if volume.get('is_ready') and volume.get('vol_guid') and volume.get('final_path'):
-                return x_disk_id(volume)!=str(disk).upper()
-    except (ValueError,OSError):pass
-    return True
+    root=drive+'\\'
+    if not disk or kernel32.GetDriveTypeW(root) not in (2,3):return True
+    # Prefer the resolved file (possibly inside a mounted volume). For a
+    # missing file, inspect the drive root before excluding a SUBST alias.
+    try:volume=resolve_volume_info(path)
+    except (ValueError,OSError):volume={}
+    expected=str(disk).upper()
+    if volume.get('is_ready') and volume.get('vol_guid'):
+        if x_disk_id(volume)==expected:return False
+        if volume.get('final_path'):return True
+    try:base=resolve_volume_info(root)
+    except (ValueError,OSError):return False
+    return bool(base.get('is_ready') and base.get('vol_guid') and x_disk_id(base)!=expected)
 
 
 def is_cloud_reparse_tag(tag: int) -> bool:

@@ -1,8 +1,8 @@
 # Security Policy
 
-The v13.2.3 build is unsigned. [Signing policy](CODE_SIGNING.md) · [Privacy](PRIVACY.md) · [Test scope](docs/TESTS_13_2_3.md).
+The v13.2.4 build is unsigned. [Signing policy](CODE_SIGNING.md) · [Privacy](PRIVACY.md) · [Test scope](docs/TESTS_13_2_4.md).
 
-## Self Update in v13.2.3
+## Self Update in v13.2.4
 
 This build has no pinned certificates. Installation via the updater is disabled. Downloads are checked against the release SHA-256 digest. A separate updater checks the latest immutable GitHub release again before replacing the stable file. This requires internet and trusts GitHub metadata. The executable is not Authenticode-signed. Run from a trusted local folder writable only by trusted users. Do not elevate for installation. The app preserves the Windows Internet zone marker when copying downloaded files. Startup checks, automatic downloads and exit installation default to off for new users. Rollback is best effort, applies only to the executable and can fail if Windows locks the file. See [the upgrade guide](docs/GUIDE_11_1_EN.md).
 

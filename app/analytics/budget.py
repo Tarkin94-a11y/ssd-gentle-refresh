@@ -60,7 +60,9 @@ def _method_row1323(row,invalid):
     d=_history_dict132(row['data'])
     if (meta is None or not d or not isinstance(d.get('policy'),dict)
             or not isinstance(d.get('method'),str) or type(d.get('block')) is not int
-            or type(meta.get('cost',row['size'])) not in (int,float)):
+            or type(meta.get('cost',row['size'])) not in (int,float)
+            or any(type(row[k]) not in (int,float) or not math.isfinite(row[k])
+                   for k in ('size','avg','after'))):
         if invalid is not None:invalid.add(('files',row['id']))
         return None
     return (meta,d) if meta.get('verified12') else None
