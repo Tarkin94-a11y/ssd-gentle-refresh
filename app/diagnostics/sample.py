@@ -9,6 +9,7 @@ def file_sampler(api,root,volume,depth,threshold,options):
     buckets={}
     stats=api._empty_stats()
     try:
+        set_prevent_sleep(True)
         token,ok=acquire_physical_disk_mutex(volume['phys_nums'][0])
         if not ok or not token:raise ValueError('Disk busy')
         scope={'selected_roots':options['game_roots']} if options.get('game_roots') else {}
@@ -73,6 +74,7 @@ def file_sampler(api,root,volume,depth,threshold,options):
     except StopRequested:data['state']='Stop'
     except Exception as exc:data['state']='Error · '+str(exc)
     finally:
+        set_prevent_sleep(False)
         if buf:buf.close()
         if token:release_physical_disk_mutex(token)
         with api._lock:

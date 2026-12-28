@@ -11,7 +11,7 @@ class DiagnosticAPI:
             v=resolve_volume_info(root)
             if v.get('is_subst') or not v.get('vol_guid') or len(v.get('phys_nums',[]))!=1 or v.get('drive_type') not in (2,3):
                 raise ValueError('Local volume / Místní svazek')
-            if type(block)!=int or not 1<=block<=256 or not 0<float(threshold)<1e6 or not 45<=int(thermal)<=95:
+            if type(block)!=int or not 1<=block<=256 or type(threshold) not in (int,float) or not 0<threshold<1e6 or type(thermal)!=int or not 45<=thermal<=95:
                 raise ValueError('MB/s · MiB · °C')
             with self._lock:
                 if self._running or self._starting or self._closing or self._probing:raise ValueError('Busy')

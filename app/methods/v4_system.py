@@ -7,6 +7,7 @@ def active_hold(db,disk):
         try:
             raw=json.loads(row['sample'])
             if not isinstance(raw,dict):return row
+            if raw.get('temp_c') in (None,'None') or any(isinstance(v,bool) for v in raw.values()):return row
             sample={k:float(v) for k,v in raw.items() if v!='None'}
             if 'temp_c' in sample and not 0<sample['temp_c']<70:return row
             if all(math.isfinite(v) for v in sample.values()) and x_unsafe(sample) and not telemetry_fault(sample) and (wear113(sample) is None or wear113(sample)>=70):
@@ -19,6 +20,8 @@ def v4_hold(db,disk,sample,reason):
     clean={k:str(v) for k,v in sample.items() if k in ('temp_c','crit_warning','media_errors','health_pct','pct_used','avail_spare','avail_spare_thresh')}
     table='integrity131' if reason in ('SHA-256 mismatch','Mapping error / manual verification required') else 'v4hold'
     if table=='integrity131':
+        for name in ('first_mismatch','retry_sha'):
+            if sample.get(name):clean[name]=sample[name]
         clean.update(path=sample.get('path') or '',expected=sample.get('expected') or '')
     db.execute('insert or replace into '+table+' values(?,?,?,?)',(disk,stamp,reason,x_json(clean)))
     db.commit()
@@ -50,7 +53,7 @@ def v4_age(meta,lang):
 def v4_maintenance():
     import csv,subprocess
     try:
-        exe=os.path.join(os.environ['SystemRoot'],'System32','tasklist.exe')
+        exe=os.path.join(system32_113(),'tasklist.exe')
         out=subprocess.run([exe,'/fo','csv','/nh'],capture_output=True,timeout=5,
                            creationflags=subprocess.CREATE_NO_WINDOW,check=True)
         names={r[0].lower() for r in csv.reader(out.stdout.decode(errors='replace').splitlines()) if len(r)>=5}

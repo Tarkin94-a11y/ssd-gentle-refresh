@@ -4,13 +4,21 @@ STABLE_EXE = 'SSDGentleRefresh.exe'
 UPDATE_TAG = 'v' + VERSION.split()[0]
 
 
+def _discard_stage132(exe,stage):
+    try:
+        if stage.resolve()!=stage or stage.parent!=exe.parent or not stage.name.startswith('sgr20.update-'):return
+        for name in ('Next.exe','Previous.exe'):
+            (stage/name).unlink(missing_ok=True)
+        stage.rmdir()
+    except OSError:pass
+
 def _app_binary():
     if not getattr(sys, 'frozen', False) or os.name != 'nt':
         raise ValueError('EXE only / Pouze v EXE')
     if is_admin():
         raise PermissionError('Restart as a standard user / Spusť jako běžný uživatel')
     exe = Path(sys.executable)
-    if exe.resolve() != exe or not exe.is_absolute() or exe.drive.startswith('\\') or not exe.is_file():
+    if exe.resolve() != exe or not exe.is_absolute() or exe.drive.startswith('\\') or kernel32.GetDriveTypeW(exe.anchor) not in (2,3) or not exe.is_file():
         raise ValueError('Local executable required / Vyžaduje místní EXE')
     return exe
 
@@ -78,8 +86,8 @@ foreach($name in @('Desktop','Programs')){
  else{[IO.File]::Move($tmp,$file)}
 }
 """
-    powershell = Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
-    env = dict(os.environ, SGR_EXE=str(exe), SGR_DESKTOP=str(int(desktop)), SGR_MENU=str(int(menu)))
+    powershell = Path(system32_113())/'WindowsPowerShell/v1.0/powershell.exe'
+    env = dict(_system_env132(), SGR_EXE=str(exe), SGR_DESKTOP=str(int(desktop)), SGR_MENU=str(int(menu)))
     result = subprocess.run([str(powershell), '-NoProfile', '-NonInteractive', '-Command', code],
                             env=env, capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
     if result.returncode:
@@ -226,6 +234,8 @@ def _prune_updates(exe):
             if data.get('keep') is not False or _binary_info(stage/'Previous.exe')!=data['previous']:
                 continue
             (stage/'Previous.exe').unlink()
+            for tmp in stage.glob('ready-*'):
+                if re.fullmatch('ready-[0-9a-f]{32}',tmp.name) and not tmp.is_symlink():tmp.unlink(missing_ok=True)
             (stage/'ready').unlink(missing_ok=True)
             marker.unlink()
             stage.rmdir()

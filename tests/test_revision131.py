@@ -83,7 +83,7 @@ class Revision(unittest.TestCase):
    t.files.return_value=[(r['win_path'],s['N'],1,0,0,1) for r in t.rows]
    t.cfg.update(method='replace',x20=m.x_options(dict(battery=False)))
    with patch.object(m,'load_done_log') as load:
-    def pending(*args):
+    def pending(*args,**kwargs):
      for r in t.rows:args[3][(m.os.path.normcase(r['path']),s['N'],1)]=dict(disk='old',identity=r['identity'],pre_sha='sha')
      return set()
     load.side_effect=pending

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v13.2 WebView
+# SSD Gentle Refresh v13.2.1 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "13.2 WebView"
+VERSION = "13.2.1 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -770,15 +770,21 @@ def get_physical_drive_numbers(volume_path: str) -> List[int]:
         if ok and ret.value >= ctypes.sizeof(sdn) and sdn.DeviceType == 7 and sdn.DeviceNumber != 0xFFFFFFFF:
             return [int(sdn.DeviceNumber)]
         # Fallback for Storage Spaces / spanned / striped / RAID-5 dynamic volumes
-        ext_buf = ctypes.create_string_buffer(8 + 64 * 24)
-        ret_e = wt.DWORD(0)
-        ok_e = kernel32.DeviceIoControl(
-            h, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, None, 0,
-            ext_buf, len(ext_buf), ctypes.byref(ret_e), None,
-        )
-        if ok_e and ret_e.value >= 32:
-            cnt = struct.unpack_from("<I", ext_buf.raw, 0)[0]
-            max_cnt = min(cnt, (ret_e.value - 8) // 24)
+        capacity=64
+        while capacity<=65536:
+            ext_buf=ctypes.create_string_buffer(8+capacity*24)
+            ret_e=wt.DWORD()
+            ctypes.set_last_error(0)
+            ok_e=kernel32.DeviceIoControl(h,IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,None,0,
+                                          ext_buf,len(ext_buf),ctypes.byref(ret_e),None)
+            err=ctypes.get_last_error()
+            cnt=struct.unpack_from("<I",ext_buf,0)[0]
+            if not ok_e:
+                if err!=ERROR_MORE_DATA:return []
+                capacity=max(capacity*2,cnt)
+                continue
+            if not cnt or cnt>capacity or ret_e.value<8+cnt*24:return []
+            max_cnt=cnt
             nums = sorted({
                 int(struct.unpack_from("<I", ext_buf.raw, 8 + i * 24)[0])
                 for i in range(max_cnt)
@@ -804,7 +810,7 @@ def resolve_volume_info(path: str) -> Dict[str, Any]:
         "drive_type": 0,
         "is_subst": False,
         "is_locked": False,
-        "is_ready": True,
+        "is_ready": False,
         "usage_error": "",
         "final_path": "",
         "phys_nums": [],

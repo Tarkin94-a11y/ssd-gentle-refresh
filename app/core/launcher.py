@@ -11,11 +11,19 @@ def game_snapshot12(roots):
     result={}
     for root in roots:
         for folder in (Path(root)/'steamapps',Path(root),*Path(root).parents):
-            if folder.name.lower()=='steamapps' and folder.is_dir():
-                for p in folder.glob('appmanifest_*.acf'):
-                    st=p.lstat()
-                    result[str(p)]=(st.st_size,st.st_mtime_ns,st.st_ino)
-                break
+            if folder.name.lower()!='steamapps':continue
+            try:attrs=folder.lstat().st_file_attributes
+            except FileNotFoundError:continue
+            if attrs&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):
+                raise OSError('Redirected launcher folder')
+            with os.scandir(folder) as entries:
+                for p in entries:
+                    name=p.name.lower()
+                    if not (name.startswith('appmanifest_') and name.endswith('.acf')):continue
+                    st=p.stat(follow_symlinks=False)
+                    if st.st_file_attributes&FILE_ATTRIBUTE_REPARSE_POINT:raise OSError('Redirected launcher manifest')
+                    result[p.path]=(st.st_size,st.st_mtime_ns,st.st_ino)
+            break
         for name in ('.egstore','game.info','.build.info'):
             marker=Path(root)/name
             try:st=marker.lstat()

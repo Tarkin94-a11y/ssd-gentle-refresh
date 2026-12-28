@@ -45,11 +45,14 @@ class UpdaterAPI:
             stage=getattr(self,'_update_stage',None)
             if stage is not None and self._checking_start:
                 tmp=stage/('ready-'+uuid.uuid4().hex)
-                with tmp.open('x',encoding='ascii') as f:
-                    f.write(UPDATE_TAG)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp,stage/'ready')
+                try:
+                    with tmp.open('x',encoding='ascii') as f:
+                        f.write(UPDATE_TAG)
+                        f.flush()
+                        os.fsync(f.fileno())
+                    os.replace(tmp,stage/'ready')
+                finally:
+                    tmp.unlink(missing_ok=True)
                 self._checking_start=False
             return True
 
@@ -85,7 +88,7 @@ class UpdaterAPI:
             # Close via the normal WebView path so worker and disk locks are released.
             try:
                 threading.Timer(.4,self._window.destroy).start()
-            except Exception:
+            except BaseException:
                 with self._lock:
                     self._closing=False
                     self._install_plan=None
@@ -95,12 +98,7 @@ class UpdaterAPI:
         except Exception as exc:return dict(error=str(exc))
         finally:
             if abandoned is not None:
-                try:
-                    if abandoned.resolve()==abandoned and abandoned.parent==exe.parent:
-                        for name in ('Next.exe','Previous.exe'):
-                            (abandoned/name).unlink(missing_ok=True)
-                        abandoned.rmdir()
-                except OSError:pass
+                _discard_stage132(exe,abandoned)
             if reserved:
                 with self._lock:self._starting=False
 
@@ -120,7 +118,11 @@ class UpdaterAPI:
             return completed
         finally:
             if not completed:
-                with self._lock:self._closing=False
+                with self._lock:
+                    plan=getattr(self,'_install_plan',None)
+                    self._closing=False
+                    self._install_plan=self._setup_plan=self._exit_release=None
+                if plan and len(plan)==5:_discard_stage132(plan[0],plan[1])
 
     def _after_exit(self):
         if not self._shutdown_done:return

@@ -29,7 +29,7 @@ class Regression(unittest.TestCase):
     def test_existing_missing(self):
         with m.closing(m.x_db(self.api)) as db:
             m.v4_hold(db,'D',dict(temp_c=None,health_pct=100),'SMART / temperature')
-            self.assertIsNone(m.active_hold(db,'D'))
+            self.assertIsNotNone(m.active_hold(db,'D'))
     def test_recorded_fault(self):
         with m.closing(m.x_db(self.api)) as db:
             for d in (dict(media_errors=2),dict(health_pct=15),dict(crit_warning=1),dict(pct_used=100)):

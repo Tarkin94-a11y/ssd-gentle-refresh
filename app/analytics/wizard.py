@@ -62,12 +62,24 @@ class WizardAPI:
             if version is not None and version!=self._dry_queue_ver:return dict(error='Queue changed')
             meta=dict(self._last_dry_meta or {}) if version is not None else {}
             largest=max((c['size'] for c in self._last_dry_candidates if c.get('enabled',True)),default=0) if meta else 0
+            if getattr(self,'_probing',False):return dict(error='Busy')
+            if game is not None and not isinstance(game,dict):return dict(error='Game selection')
+            self._probing=True
+        try:
+            from contextlib import ExitStack
+            with ExitStack() as stack:
+                return self._wizard_reserved(stack,target,guid,version,game,meta,largest)
+        finally:
+            with self._lock:self._probing=False
+
+    def _wizard_reserved(self,stack,target,guid,version,game,meta,largest):
         if not target or not guid or not os.path.isdir(target):return dict(error='Target')
         vol=resolve_volume_info(target)
         disk=x_disk_id(vol)
         if not vol.get('vol_guid') or disk!=guid or (meta and (meta.get('disk')!=disk or
             os.path.normcase(os.path.abspath(meta['target']))!=os.path.normcase(os.path.abspath(target)))):
             return dict(error='Volume changed')
+        _reserve_volume132(stack,target,disk,vol)
         d=device12(vol['real_root'])
         free=shutil.disk_usage(target).free
         with closing(x_db(self)) as db:

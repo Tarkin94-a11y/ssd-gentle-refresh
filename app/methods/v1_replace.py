@@ -377,7 +377,7 @@ def refresh_single_file_replace(
                                 )
                             ) from collision
                         except ReplaceConflictError as conflict:
-                            if getattr(conflict.__cause__,'winerror',None) not in (32,33):raise
+                            if getattr(conflict.__cause__,'winerror',None) not in (5,32,33):raise
                             rec_err=conflict
                             time.sleep(.25*(rec_try+1))
                         except OSError as e_rec:
@@ -402,7 +402,10 @@ def refresh_single_file_replace(
                                 "ReplaceFileW returned 1177 — data recovered via FileRenameInfo "
                                 "(check ACL / ADS / Object ID and stray ~RF*.tmp)",
                             )
-                        if _win32_path_state(win_bak)=="exists":
+                        backup_state=_win32_path_state(win_bak)
+                        if backup_state not in ('missing','exists'):
+                            recovery_warning+=_tr(lang," · Neověřená záloha "," · Unverified backup ")+display_path(win_bak)
+                        if backup_state=="exists":
                             try:
                                 with _verified_refresh_handle(win_bak,file_size,src_digest,block_size,win_bak,lang,
                                                               backup_mtime_ns=orig_st.st_mtime_ns) as h_bak:

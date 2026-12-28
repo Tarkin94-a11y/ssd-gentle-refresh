@@ -117,5 +117,5 @@ class Features(unittest.TestCase):
         self.db.execute("update files set extra='{}' where run='two'")
         self.db.commit()
         self.assertEqual(compare(self.api,'two','one')['matched'],0)
-        self.assertRaises(ValueError,compare,self.api,'two','one',1024)
+        self.assertIn('error',compare(self.api,'two','one',1024))
 

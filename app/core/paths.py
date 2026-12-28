@@ -132,7 +132,7 @@ def decimate_points_preserve_dips(
     return out
 
 
-def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pending=None, require_sha=False, partial=None) -> Set[Tuple[str, int, int]]:
+def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pending=None, require_sha=False, partial=None, disk=None) -> Set[Tuple[str, int, int]]:
     done: Set[Tuple[str, int, int]] = set()
     if not os.path.exists(log_path):
         return done
@@ -149,6 +149,10 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pendi
                     key = (os.path.normcase(os.path.normpath(display_path(str(rec["path"])))),
                            int(rec["size"]), int(rec["mtime_ns"]))
                     status = rec.get("status")
+                    if disk and rec.get("disk") != disk:
+                        # Old pending records remain visible but may never authorize a write.
+                        if rec.get("disk") or status not in ("pending_verify","sha_mismatch","moved_verify_stopped","modified_during_move"):
+                            continue
                     if status=="mapping_error":
                         if partial is not None:partial.pop(key,None)
                         done.discard(key)

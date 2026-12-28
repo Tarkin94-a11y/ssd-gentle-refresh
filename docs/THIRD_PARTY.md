@@ -1,4 +1,4 @@
-# SSD Gentle Refresh 13.1 — dependencies
+# SSD Gentle Refresh 13.2.1 — dependencies
 
 See the build-specific SBOM.cdx.json and THIRD_PARTY_NOTICES.zip for the packaged components.
 

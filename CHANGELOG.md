@@ -2,6 +2,22 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v13.2.1 · V4 scan and journal recovery safeguards
+
+[Illustrated guide](docs/GUIDE_13_2_1_EN.md) · [Czech guide](docs/GUIDE_13_2_1_CS.md) · [Czech release notes](docs/RELEASES_CS.md) · [Tests](docs/TESTS_13_2_1.md)
+
+- **V4 and V4 Full.** A file that changes during measurement or stays locked after retry prevents the protected scan from publishing an incomplete queue or clearing a SMART hold. A successful retry is allowed. A missing or malformed legacy temperature cannot clear a hold. Integrity incidents remain separate.
+- **Concurrency.** Calibration blocks scheduled starts, verification, recovery and history deletion. Wizard checks and SSD Lab recovery reserve the physical disk and recheck the volume.
+- **SSD Lab.** Recovery reads the locked handle. Verified copies must match the recorded size and SHA-256. Incomplete metadata requires a separate fragment export confirmation. Diagnostics only blocks both writes. Ambiguous replacement and move records remain available for review.
+- **V1–V4.** Long SHA reads now participate in thermal checks during refresh. NTFS Move retries check identity and retain both mismatches. V1 retries specific access failures during recovery and reports uncertain backups. History separates volumes and includes small files pending verification.
+- **Windows and updates.** Closing the restore point dialog releases profile and Lab prompts. A vetoed exit cancels pending installation. Changes cover PowerShell environment, bounded process cleanup, EXE location checks and temporary files.
+- **History and UI.** Repair missing indexes and WAL mode, handle damaged records, distinguish SHA failures, improve chart errors, counters, light theme dialogs, localization and keyboard navigation.
+- **Drives and games.** Validate NVMe replies, improve telemetry cache identity, display locked removable volumes, retry extent queries, check launcher folders and inhibit sleep during extended reads.
+
+548 Python tests and 450 WebView2 checks passed. The 13.2 to 13.2.1 upgrade used isolated copies. A read-only scan of 12 temporary files totaling 576 MiB finished without errors or SHA-256 changes. V4 locks, file changes and failures were simulated. No live system drive was refreshed.
+
+The EXE is unsigned. The updater checks the downloaded file against its SHA-256 digest. Authenticode publisher verification is not active yet. Keep Windows protections enabled.
+
 ## v13.2 · Guided refresh with a write budget
 
 [Illustrated guide](docs/GUIDE_13_2_EN.md) · [Český návod](docs/GUIDE_13_2_CS.md) · [Český přehled změn](docs/RELEASES_CS.md) · [Test report](docs/TESTS_13_2.md)

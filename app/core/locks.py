@@ -217,11 +217,14 @@ def get_local_drives_info() -> List[Dict[str, Any]]:
             letter = f"{chr(65 + i)}:\\"
             dtype = kernel32.GetDriveTypeW(letter)
             if dtype in (DRIVE_FIXED, DRIVE_REMOVABLE):
+                locked_removable=False
                 # Skip empty removable card readers / floppies
                 if dtype == DRIVE_REMOVABLE:
                     fs_chk = ctypes.create_unicode_buffer(32)
+                    ctypes.set_last_error(0)
                     if not kernel32.GetVolumeInformationW(letter, None, 0, None, None, None, fs_chk, 32):
-                        continue
+                        if not volume_locked_error(ctypes.get_last_error()):continue
+                        locked_removable=True
                 pnum = get_physical_drive_number(letter)
                 if pnum is not None and pnum in disk_cache:
                     # Reuse physical-disk telemetry for sibling partitions (e.g. C:\ & D:\ on Disk 0)
@@ -253,6 +256,7 @@ def get_local_drives_info() -> List[Dict[str, Any]]:
                     tel = query_drive_telemetry(letter, pcie_map=pcie_map)
                     if pnum is not None and tel.get("model"):
                         disk_cache[pnum] = dict(tel)
+                if locked_removable:tel.update(is_locked=True,is_ready=False)
                 tel["is_system"] = letter.upper() == sys_drive
                 drives.append(tel)
     return drives

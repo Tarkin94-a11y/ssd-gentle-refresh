@@ -2,6 +2,22 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v13.2.1 · Bezpečnější Scan V4 a obnova ze žurnálu
+
+[Návod](GUIDE_13_2_1_CS.md) · [Ověření](TESTS_13_2_1.md)
+
+- **V4 a V4 Full.** Pokud se soubor při měření změní nebo zůstane zamčený i po opakování, chráněný Scan nepředá neúplnou frontu a neuvolní blokaci SMART. Úspěšné opakování je přípustné. Starý záznam s chybějící či neplatnou teplotou už sám o sobě neodblokuje zápis. Incidenty integrity zůstávají oddělené.
+- **Souběh.** Kalibrace blokuje spuštění plánované úlohy, kontrolního měření, záchrany kopie a mazání historie. Průvodce před kontrolou a SSD Lab při práci s kopií rezervují fyzický disk a znovu ověří svazek.
+- **SSD Lab.** Zdroj se čte ze zamčeného popisovače. Ověřená kopie vyžaduje souhlas velikosti a SHA-256 se záznamem. Při neúplných údajích je zvlášť potvrzovaný export fragmentu. V režimu Jen diagnostika jsou oba zápisy vypnuté. Nejasný výsledek nahrazení či přesunu zůstává v žurnálu k prověření.
+- **V1–V4.** Při zápisu se kontroluje teplota také během dlouhých čtení SHA. Opakované ověření po NTFS Move kontroluje identitu a ukládá obě neshody. V1 opakuje i některá odmítnutí přístupu při záchraně a hlásí neověřenou zálohu. Historie odlišuje svazky. Kontrolní čtení zohledňuje i malé soubory čekající na ověření.
+- **Windows a aktualizace.** Po zavření dialogu bodu obnovení lze znovu uložit profil a potvrzovat operace. Odmítnuté ukončení ruší čekající instalaci. Úpravy zahrnují prostředí PowerShellu, časový limit ukončení podprocesů, kontroly umístění EXE a úklid pomocných souborů.
+- **Historie a rozhraní.** Opravy obnovují indexy a režim WAL, ošetřují poškozené záznamy, odlišují neshodu SHA od neznámého výsledku a upravují graf, součty, dialogy světlého motivu, lokalizaci a ovládání klávesnicí.
+- **Zařízení a hry.** Přísnější kontroly odpovědí NVMe, identifikace média pro mezipaměť, výpis zamčených vyměnitelných disků, čtení rozsahů svazku, kontrola složek launcherů a ochrana před uspáním při rozšířeném čtení.
+
+Prošlo 548 regresních testů a 450 kontrol WebView2. Přechod z 13.2 na 13.2.1 proběhl na izolovaných kopiích. Scan přečetl 12 dočasných souborů o celkové velikosti 576 MiB bez chyb a bez změny jejich SHA-256. Zámky, změny souborů a poruchy V4 byly simulované. Živý systémový disk nebyl obnoven.
+
+EXE není digitálně podepsané. Aktualizátor kontroluje SHA-256 staženého souboru. Ověřování vydavatele přes Authenticode zatím není aktivní. Ochrany Windows ponech zapnuté.
+
 ## v13.2 · Průvodce s nastavitelným limitem zápisu
 
 [Obrázkový návod](GUIDE_13_2_CS.md) · [Ověření sestavy](TESTS_13_2.md)

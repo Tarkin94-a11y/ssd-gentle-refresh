@@ -23,23 +23,25 @@ def paired12(run,rec):
 
 def recheck_maps12(db,rid):
     maps={}
-    for path,done,data in db.execute("select path,done,data from due where json_extract(data,'$.origin')=? and json_extract(data,'$.manual12')=1 order by id",(rid,)):
-        maps[path]=json.loads(data).get('post12',[]) if done==1 else []
+    for path,done,data in db.execute("select path,done,data from due where json_valid(data) and json_extract(data,'$.origin')=? and json_extract(data,'$.manual12')=1 order by id",(rid,)):
+        maps[path]=(_history_dict132(data) or {}).get('post12',[]) if done==1 else []
     return maps
 
 
 def effectiveness12(db,rid):
     summary=dict(total=0,sha=0,allocation=0,mapped=0,paired=0,unknown=0,recovered=0,improved=0,
-                 slow=0,regressed=0,changed_id=0,eligible=0,verified=0,longterm=0,failed=0,bytes=0)
+                 slow=0,regressed=0,changed_id=0,eligible=0,verified=0,longterm=0,mismatch=0,failed=0,bytes=0)
     checks={}
-    for row in db.execute("select path,data,done from due where json_extract(data,'$.origin')=? order by id",(rid,)):
+    for row in db.execute("select path,data,done from due where json_valid(data) and json_extract(data,'$.origin')=? order by id",(rid,)):
         meta=json.loads(row['data'])
         if row['done']==1 and meta.get('days',0)>=30:summary['longterm']+=1
-        if meta.get('manual12'):checks[row['path']]=(row['done'],meta)
+        # A later throughput measurement cannot resolve a recorded integrity incident.
+        if row['done']==-2 or (meta.get('manual12') and checks.get(row['path'],(0,))[0]!=-2):
+            checks[row['path']]=(row['done'],meta)
     before=after=paired_bytes=0
     details=[]
     for f in db.execute("select * from files where run=? and status='refreshed'",(rid,)):
-        extra=json.loads(f['extra'])
+        extra=_history_dict132(f['extra']) or {}
         summary['total']+=1
         alloc=extra.get('allocation') or {}
         if alloc.get('checked'):
@@ -62,6 +64,9 @@ def effectiveness12(db,rid):
         if done==1:
             summary['verified']+=1
             status=classify(f['avg'],meta.get('measured'),meta.get('p5'),f['lim'],extra.get('avg_only12'))
+        elif done==-2:
+            summary['failed']+=1
+            status='mismatch'
         elif done==-1:
             summary['failed']+=1
         summary[status]+=1

@@ -34,12 +34,25 @@ class AnalyticsAPI:
     def lab_view(self,rid='',query='',cell=-1,resolution=512,metric='speed',rechecked=False):
         with closing(x_db(self)) as db:
             runs=[dict(row) for row in db.execute('select id,ts,disk,target,mode,data from runs order by rowid desc limit 100')]
-            for row in runs:
-                d=json.loads(row.pop('data')); sm=d.get('after') or d.get('before',{})
+            invalid=0
+            for row in runs[:]:
+                d=_history_dict132(row.pop('data'))
+                if d is None:
+                    invalid+=1
+                    runs.remove(row)
+                    continue
+                sm=d.get('after') or d.get('before') or {}
+                if not isinstance(sm,dict):sm={}
                 row.update(model=sm.get('model'),temp=sm.get('temp_c'),wear=sm.get('pct_used'),writes=sm.get('tb_written'),
                            avg=db.execute('select avg(avg) from files where run=?',(row['id'],)).fetchone()[0])
             rid=rid or (runs[0]['id'] if runs else '')
-            run=x_disk_report(db,rid)
+            try:run=x_disk_report(db,rid)
+            except (TypeError,ValueError):
+                run=None
+                invalid+=1
+            if run and not isinstance(run['data'],dict):
+                run=None
+                invalid+=1
             if resolution not in (512,2048,8192):raise ValueError('Resolution')
             cells=[None]*resolution
             byte_cells={}
@@ -47,7 +60,10 @@ class AnalyticsAPI:
             items=[]
             if run:
                 for r in db.execute('select * from files where run=? order by score desc,id desc',(rid,)):
-                    extra=json.loads(r['extra'])
+                    extra=_history_dict132(r['extra'])
+                    if extra is None:
+                        invalid+=1
+                        continue
                     hit=False
                     if rechecked and metric in ('share12','after12','delta12'):
                         extra['post12']=verified_maps.get(r['path'],[])
@@ -87,12 +103,15 @@ class AnalyticsAPI:
             if run and run['mode']=='APPLY':
                 checks=[]
                 for check in db.execute("select path,due,done,data from due where disk=? order by id desc",(run['disk'],)):
-                    info=json.loads(check['data'])
+                    info=_history_dict132(check['data'])
+                    if info is None:
+                        invalid+=1
+                        continue
                     if info.get('origin')==rid:
                         checks.append([check['path'],check['due'],check['done'],info.get('measured'),info.get('after')])
                     if len(checks)>=100:break
                 run['data']['checks']=checks
-        return dict(runs=runs,run=run,cells=cells,items=items,journal=journal,incidents=incidents,due=due,plan=plan[0] if plan else None,live=self._live20)
+        return dict(invalid=invalid,runs=runs,run=run,cells=cells,items=items,journal=journal,incidents=incidents,due=due,plan=plan[0] if plan else None,live=self._live20)
 
     def calibration(self,target,block=16):
         if self._running or self._starting or self._closing or not os.path.isdir(target):
@@ -101,7 +120,7 @@ class AnalyticsAPI:
 
     def verify_refresh(self,rid):
         with self._lock:
-            if self._starting or self._running or self._closing:return dict(error='Busy')
+            if self._starting or self._running or self._closing or getattr(self,'_probing',False):return dict(error='Busy')
             self._starting=True
         try:
             with closing(x_db(self)) as db:

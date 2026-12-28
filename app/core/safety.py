@@ -348,7 +348,7 @@ def db_guard131(fn):
     @wraps(fn)
     def guarded(self,*args,**kwargs):
         try:return fn(self,*args,**kwargs)
-        except (sqlite3.Error,OSError,json.JSONDecodeError,TypeError,KeyError,OverflowError) as exc:
+        except (sqlite3.Error,OSError,ValueError,TypeError,AttributeError,KeyError,OverflowError) as exc:
             message='SSD Lab · '+str(exc)
             if fn.__name__ in ('lab_pending','lab_trend'):
                 self._emit_log(message+'\n','warn')
@@ -366,13 +366,24 @@ def read_temperature131(api,sample,record,limit):
 
 _schema131_lock=threading.RLock()
 
+def _history_dict132(raw):
+    try:
+        data=json.loads(raw)
+        return data if isinstance(data,dict) else None
+    except (ValueError,TypeError,RecursionError):
+        return None
+
 def x_db(api):
     db=sqlite3.connect(os.path.join(api._data_dir,'sgr20.sqlite'),timeout=8)
     db.row_factory=sqlite3.Row
     try:
         with _schema131_lock:
             tables={r[0] for r in db.execute("select name from sqlite_master where type='table'")}
-            if {'v4hold','integrity131','runs','files','due','plan','journal','surveys','calibration12'}<=tables and not any(r['pk'] for r in db.execute('pragma table_info(integrity131)')):return db
+            indexes={r[0] for r in db.execute("select name from sqlite_master where type='index'")}
+            ready=('incident_legacy131' not in tables and
+                   {'by_path','by_run','j_open','by_due_file','by_incident'}<=indexes and
+                   db.execute('pragma journal_mode').fetchone()[0]=='wal')
+            if ready and {'v4hold','integrity131','runs','files','due','plan','journal','surveys','calibration12'}<=tables and not any(r['pk'] for r in db.execute('pragma table_info(integrity131)')):return db
             return _init_db131(db)
     except BaseException:
         db.close()
@@ -396,15 +407,21 @@ def _init_db131(db):
     CREATE TABLE IF NOT EXISTS plan(id INTEGER PRIMARY KEY,epoch INTEGER,config TEXT);
     CREATE TABLE IF NOT EXISTS integrity131(disk TEXT,stamp TEXT,reason TEXT,sample TEXT);
     """)
+    # Recheck the schema inside BEGIN IMMEDIATE. Preserve all independent incidents.
     if any(r['pk'] for r in db.execute('pragma table_info(integrity131)')):
-        db.execute('alter table integrity131 rename to incident_legacy131')
+        db.execute('alter table integrity131 rename to incident_pk132')
         db.execute('create table integrity131(disk TEXT,stamp TEXT,reason TEXT,sample TEXT)')
-        db.execute('insert into integrity131 select disk,stamp,reason,sample from incident_legacy131')
+        db.execute('insert into integrity131 select disk,stamp,reason,sample from incident_pk132')
+        db.execute('drop table incident_pk132')
+    def import_incidents(table,where):
+        db.execute(f"""INSERT INTO integrity131 SELECT s.disk,s.stamp,s.reason,s.sample FROM {table} s
+            WHERE {where} AND NOT EXISTS (SELECT 1 FROM integrity131 t WHERE
+            t.disk IS s.disk AND t.stamp IS s.stamp AND t.reason IS s.reason AND t.sample IS s.sample)""")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='incident_legacy131'").fetchone():
+        import_incidents("incident_legacy131","1")
         db.execute('drop table incident_legacy131')
     db.execute('CREATE INDEX IF NOT EXISTS by_incident ON integrity131(disk,stamp)')
-    db.execute("""
-    INSERT OR IGNORE INTO integrity131 SELECT * FROM v4hold WHERE reason IN ('SHA-256 mismatch','Mapping error / manual verification required');
-    """)
+    import_incidents("v4hold","s.reason IN ('SHA-256 mismatch','Mapping error / manual verification required')")
     db.execute("DELETE FROM v4hold WHERE reason IN ('SHA-256 mismatch','Mapping error / manual verification required')")
     db.commit()
     return db

@@ -69,6 +69,7 @@ def wide_worker(api,root,volume,threshold,block,thermal):
                 api._stats=dict(stats)
                 api._progress.update(skipped=sum(n for n,_ in counts.values()),done_bytes=stats['scanned_bytes'],used_bytes=used,files_done=stats['scanned_files'])
     try:
+        set_prevent_sleep(True)
         token,ok=acquire_physical_disk_mutex(volume['phys_nums'][0])
         if not ok or not token:raise RuntimeError('Disk busy')
         tick(root)
@@ -138,6 +139,7 @@ def wide_worker(api,root,volume,threshold,block,thermal):
         stats['errors']+=1
         status=tr('Nedokončeno · ','Incomplete · ')+str(exc)
     finally:
+        set_prevent_sleep(False)
         if stream is not None:
             with api._csv_lock:
                 api._active_csv_file=None

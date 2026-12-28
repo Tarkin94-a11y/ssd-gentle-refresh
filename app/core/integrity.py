@@ -5,7 +5,7 @@ def get_file_times(win_path: str) -> Tuple[FILETIME, FILETIME, FILETIME]:
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         None,
         OPEN_EXISTING,
-        FILE_FLAG_OPEN_NO_RECALL,
+        FILE_FLAG_OPEN_NO_RECALL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
         None,
     )
     if not is_valid_handle(h):
@@ -27,7 +27,7 @@ def set_file_times(win_path: str, times: Tuple[FILETIME, FILETIME, FILETIME]) ->
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         None,
         OPEN_EXISTING,
-        FILE_FLAG_OPEN_NO_RECALL,
+        FILE_FLAG_OPEN_NO_RECALL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
         None,
     )
     if not is_valid_handle(h):

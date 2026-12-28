@@ -51,7 +51,7 @@ class WorkerAPI:
         pending = {}
         if apply_mode:
             done_set = load_done_log(self._log_path, log_thresh, full_refresh or cfg.get("full4"),
-                                     pending, move_mode and verify_move_sha, partial if move_mode else None)
+                                     pending, move_mode and verify_move_sha, partial if move_mode else None, disk=cfg.get("disk20"))
             if ignore_log:done_set.clear()
         safety_reason = ""
         retry_items = []
@@ -176,7 +176,7 @@ class WorkerAPI:
 
         def make_file_cb(cur_size: int, read_path=None):
             def _cb(frac: float, phase: str) -> None:
-                if read_path and not apply_mode:check_thermal_guard(read_path)
+                if read_path:check_thermal_guard(read_path)
                 f_clamped = max(0.0, min(1.0, float(frac)))
                 update_progress(
                     in_flight_bytes=int(f_clamped * cur_size),
@@ -375,6 +375,7 @@ class WorkerAPI:
 
         def write_jsonl_record(record: Dict[str, Any]) -> None:
             nonlocal log_file, log_unflushed, last_log_flush, log_write_warned
+            record.setdefault("disk",cfg.get("disk20"))
             line = json.dumps(record, ensure_ascii=False) + "\n"
             try:
                 if log_file is None:
@@ -517,7 +518,7 @@ class WorkerAPI:
                     k = (os.path.normcase(row['path']),int(meta['size']),int(meta['mtime']))
                     partial.pop(k,None)
                     pending[k]=dict(jid=row['id'],identity=meta['identity'],pre_sha=meta['sha'],
-                            disk=session.disk,safe=meta.get('safe'),data_only4=meta.get('data_only4'),sha_status=meta.get('reason'),
+                            disk=session.disk,safe=meta.get('safe'),data_only4=meta.get('data_only4'),sha_status=meta.get('reason'),first_mismatch=meta.get('first_mismatch'),retry_sha=meta.get('retry_sha'),
                         size=k[1],mtime_ns=k[2],path=row['path'],engine='ntfs_move')
             if hybrid and (cfg.get("move_unavailable") or not target_drive_letter):
                 emit(_tr(lang,"[NTFS] Move nedostupný. Pouze běžná data. Pro systémové soubory spusť jako správce na místním NTFS.\n",
@@ -603,13 +604,18 @@ class WorkerAPI:
                         stats["pending_verify"] += 1
                         stats["pending_bytes"] += file_size
                         stats["moved_unverified"] += 1
+                    if rec.get('sha_status')=='sha_mismatch' or rec.get('status')=='sha_mismatch':
+                        if session:
+                            session.data['alarm']=v4_hold(session.db,session.disk,dict(path=clean_path,expected=rec['pre_sha'],first_mismatch=rec.get('first_mismatch'),retry_sha=rec.get('retry_sha')),'SHA-256 mismatch')
+                        raise MoveSafetyStop('SHA-256 · '+clean_path)
                     if rec.get('sha_status')=='mapping_error':
                         if session:session.data['alarm']=v4_hold(session.db,session.disk,dict(path=clean_path,expected=rec['pre_sha']),'Mapping error / manual verification required')
                         raise MoveSafetyStop('NTFS mapping · '+clean_path)
                     with x_locked(win_path,rec["identity"]):
                         speed,_,_,n,digest = scan_file_blocks(
                             win_path,buf,block_size,self._stop_event,self._pause_event,
-                            use_backup_semantics=use_backup_semantics,compute_sha=True,file_size_hint=file_size)
+                            use_backup_semantics=use_backup_semantics,compute_sha=True,file_size_hint=file_size,
+                            scan_identity=rec["identity"],progress_cb=make_file_cb(file_size,clean_path))
                         if digest != rec["pre_sha"] or n != file_size:
                             stats["integrity_errors"] += 1
                             stats["integrity_bytes"] += file_size
@@ -617,7 +623,7 @@ class WorkerAPI:
                                 session.data['alarm']=v4_hold(session.db,session.disk,dict(path=clean_path,expected=rec['pre_sha']),'SHA-256 mismatch')
                             raise MoveSafetyStop(f"SHA-256 · {clean_path} · {rec['pre_sha']} / {digest}")
                         x_guard(win_path,rec["identity"])
-                        result = dict(rec,status="refreshed",sha_status="ok",sha_verified=True,sha256=digest,
+                        result = dict(rec,disk=session.disk if session else cfg.get('disk20'),status="refreshed",sha_status="ok",sha_verified=True,sha256=digest,
                                       after_avg=speed,ts=datetime.datetime.now().isoformat(timespec="seconds"),detail="")
                         write_jsonl_record(result)
                         if log_file: log_file.flush()
@@ -701,7 +707,7 @@ class WorkerAPI:
                             win_p, buf, block_size, self._stop_event, self._pause_event,
                             use_backup_semantics=use_backup_semantics,
                             compute_sha=True,
-                            file_size_hint=fsize,
+                            file_size_hint=fsize,scan_identity=snapshot,
                             progress_cb=_sub_cb(0.0, 0.25, "Pre-SHA"),pre_bins=session.pre_bins if session else None,
                         )
                     except StopRequested:
@@ -857,7 +863,7 @@ class WorkerAPI:
                     rec=dict(ts=datetime.datetime.now().isoformat(timespec="seconds"),status={"verify_stopped":"moved_verify_stopped","sha_mismatch":"sha_mismatch"}.get(reason,"pending_verify"),
                              engine="ntfs_move",path=clean_p,size=fsize,mtime_ns=orig_mtime_ns,sha_verified=False,
                              disk=session.disk if session else cfg.get('disk20'),safe=bool(session and session.opt['safe']),
-                             first_mismatch=first_mismatch,data_only4=bool(cfg.get('data_only4')),identity=snapshot,pre_sha=pre_sha,sha_status=reason,detail=str(detail),
+                             first_mismatch=first_mismatch,retry_sha=post_sha if reason=='sha_mismatch' else None,data_only4=bool(cfg.get('data_only4')),identity=snapshot,pre_sha=pre_sha,sha_status=reason,detail=str(detail),
                              before_avg=before_avg,before_p5=before_p5,moved_bytes=effective_bytes)
                     if session:
                         if old and old.get("jid"):
@@ -865,7 +871,7 @@ class WorkerAPI:
                                                (old["jid"],clean_p))
                         rec["jid"] = session.jid
                         session.capture=False
-                        session.phase("PENDING_VERIFY",first_mismatch=first_mismatch,data_only4=bool(cfg.get("data_only4")),sha=pre_sha,identity=snapshot,reason=reason,detail=str(detail))
+                        session.phase("PENDING_VERIFY",first_mismatch=first_mismatch,retry_sha=post_sha if reason=='sha_mismatch' else None,data_only4=bool(cfg.get("data_only4")),sha=pre_sha,identity=snapshot,reason=reason,detail=str(detail))
                     moved_here.add((os.path.normcase(clean_p),fsize,orig_mtime_ns))
                     pending_here.add((os.path.normcase(clean_p),fsize,orig_mtime_ns))
                     write_jsonl_record(rec)
@@ -893,7 +899,7 @@ class WorkerAPI:
                             win_p, buf, block_size, self._stop_event, self._pause_event,
                             use_backup_semantics=use_backup_semantics,
                             compute_sha=True,
-                            file_size_hint=fsize,
+                            file_size_hint=fsize,scan_identity=snapshot,
                             progress_cb=_sub_cb(0.75, 1.0, "Post-SHA"),
                         )
                         if session:
@@ -909,7 +915,8 @@ class WorkerAPI:
                                               reason="retry_sha",data_only4=bool(cfg.get("data_only4")))
                             after_avg,_,_,post_bytes,post_sha = scan_file_blocks(
                                 win_p,buf,block_size,self._stop_event,self._pause_event,
-                                use_backup_semantics=use_backup_semantics,compute_sha=True,file_size_hint=fsize)
+                                use_backup_semantics=use_backup_semantics,compute_sha=True,file_size_hint=fsize,
+                                scan_identity=snapshot,progress_cb=_sub_cb(0.75,1.0,"Retry SHA"))
                             if post_bytes!=fsize or not post_sha:
                                 pending_record("incomplete_retry",f"{post_bytes}/{fsize}")
                                 raise MoveSafetyStop("Incomplete SHA-256 retry · "+clean_p)
@@ -917,7 +924,7 @@ class WorkerAPI:
                                 pending_record("modified_during_move")
                                 raise MoveSafetyStop("File changed during verification · "+clean_p)
                             if post_sha != pre_sha:
-                                if session:session.data['alarm']=v4_hold(session.db,session.disk,dict(path=clean_p,expected=pre_sha),'SHA-256 mismatch')
+                                if session:session.data['alarm']=v4_hold(session.db,session.disk,dict(path=clean_p,expected=pre_sha,first_mismatch=first_mismatch,retry_sha=post_sha),'SHA-256 mismatch')
                                 pending_record("sha_mismatch",f"{pre_sha} / {post_sha}")
                                 stats["integrity_errors"] += 1
                                 stats["integrity_bytes"] += fsize
@@ -926,8 +933,12 @@ class WorkerAPI:
                         final_sha = post_sha
                         sha_verified = True
                         sha_status = "ok"
-                    except StopRequested:
-                        pending_record("verify_stopped")
+                    except SourceModifiedError:
+                        pending_record("modified_during_move")
+                        raise MoveSafetyStop("File changed during verification · "+clean_p)
+                    except (MoveSafetyStop,StopRequested):
+                        if (os.path.normcase(clean_p),fsize,orig_mtime_ns) not in moved_here:
+                            pending_record("verify_stopped")
                         raise
                     except OSError as err:
                         pending_record("locked_verify",err)
@@ -1106,7 +1117,7 @@ class WorkerAPI:
                             self._stop_event,
                             self._pause_event,
                             unreadable_dirs=unreadable_dirs,
-                            **({'verify_keys':pending} if pending and not allow_hardlinks else {}),
+                            **({'verify_keys':pending} if pending else {}),
                             **({'selected_roots':session.opt['game_roots']} if session and session.opt.get('game_roots') else {}),
                         ))
 
@@ -1137,7 +1148,9 @@ class WorkerAPI:
                                     normalized=os.path.normcase(os.path.normpath(display_path(clean_path)))
                                     denied=(os.path.normcase(clean_path)!=normalized or
                                         (use_dry_queue and os.path.normcase(os.path.normpath(display_path(item.get('path',''))))!=normalized) or
-                                        rec_pending.get('disk')!=session.disk or
+                                        (rec_pending.get('disk')!=session.disk and
+                                         (rec_pending.get('disk') or not session.disk or not rec_pending.get('pre_sha') or
+                                          rec_pending.get('identity')!=x_fingerprint(os.lstat(win_path)))) or
                                         x_excluded(clean_path,session.opt) or
                                         (rec_pending.get('safe') and v4_excluded(clean_path,session.opt)) or
                                         is_path_under_onedrive(clean_path,root_clean,onedrive_env_roots) or
@@ -1406,8 +1419,8 @@ class WorkerAPI:
                                     continue
                                 except OSError as err:
                                     check_media(err,clean_path)
-                                    if not defer_locked(err):
-                                        stats["errors"] += 1
+                                    if not defer_locked(err,reading=True):
+                                        if not strict_move or getattr(err,'winerror',None)!=5:stats["errors"] += 1
                                         emit(f"[NTFS] {clean_path} · {err}\n","warn")
                                     continue
                             if session:
@@ -1826,7 +1839,7 @@ class WorkerAPI:
                             prog_files_done += 1
                             continue
                         check_thermal_guard(clean_path)
-                        apply_file_cb = make_file_cb(file_size)
+                        apply_file_cb = make_file_cb(file_size,clean_path)
                         trig_lbl, trig_short = format_trigger_tag(
                             avg_mb, p5_mb, trig_thresh, trig_p5_thresh, full_refresh, avg_only
                         )
@@ -1929,12 +1942,15 @@ class WorkerAPI:
                             continue
 
                         item_accounted = False
+                        attempt_started=False
                         try:
                             did_write = False
                             move_started = False
                             errors_before_apply = stats["errors"]
                             if session:watch_games12(session)
-                            if session:session.begin(clean_path,'move' if prefer_move else 'replace',file_size,mtime_ns)
+                            if session:
+                                session.begin(clean_path,'move' if prefer_move else 'replace',file_size,mtime_ns)
+                                attempt_started=True
                             if prefer_move:
                                 did_write = guarded_move(
                                     win_path, clean_path, file_size, mtime_ns, avg_mb, p5_mb, cur_pt_id, cum_gib,
@@ -2161,9 +2177,6 @@ class WorkerAPI:
                         except OSError as e:
                             check_media(e,clean_path)
                             if not move_started and defer_locked(e):
-                                if session and session.current:
-                                    session.phase("COMPLETED",deferred=True)
-                                    session.current=None
                                 continue
                             stats["errors"] += 1
                             if cur_pt_id is not None:
@@ -2187,6 +2200,7 @@ class WorkerAPI:
                                 )
                             emit(f"[ZASTAVENO/CHYBA] {clean_path} ({e})\n", "err")
                         finally:
+                            if attempt_started:session.settle_attempt132(clean_path)
                             if not retrying and (not self._stop_event.is_set() or item_accounted):
                                 prog_done_bytes += file_size
                                 prog_files_done += 1
@@ -2197,7 +2211,12 @@ class WorkerAPI:
                         more_u = f" (+{len(unreadable_dirs) - 10})" if len(unreadable_dirs) > 10 else ""
                         emit(_tr(lang, f"[VAROVÁNÍ SKENU] Nečitelné položky ({len(unreadable_dirs)}): {sample_u}{more_u} — uložená fronta zůstane zachována.\n", f"[SCAN WARNING] Unreadable entries ({len(unreadable_dirs)}): {sample_u}{more_u} — saved queue preserved.\n"), "warn")
                     if not root_blocked_onedrive and not unreadable_dirs:
-                        scan_completed_ok = True
+                        incomplete = strict_move and not apply_mode and (
+                            stats['modified_skipped'] or stats['still_locked'] or stats['locked_read_skipped'])
+                        scan_completed_ok = not incomplete
+                        if incomplete:
+                            emit(_tr(lang,"Neúplný Scan. Soubor se změnil nebo zůstal zamčený.\n",
+                                     "Incomplete Scan. A file changed or remained locked.\n"),"err")
                 except MoveSafetyStop as exc:
                     safety_reason = _tr(lang,"Operace zastavena pro ochranu dat. ","Operation stopped to protect data. ")+str(exc)
                     stats["errors"] += 1

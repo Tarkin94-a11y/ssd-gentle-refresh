@@ -3,6 +3,13 @@ class XRun:
         self.api,self.cfg,self.opt,self.drive=api,cfg,cfg['x20'],drive
         self.id=uuid.uuid4().hex
         self.db=x_db(api)
+        try:
+            self._initialize132(api,cfg,drive)
+        except BaseException:
+            self.db.close()
+            if getattr(self,'load',None):self.load.close()
+            raise
+    def _initialize132(self,api,cfg,drive):
         self.disk=cfg['disk20']
         self.root=cfg['real_root']
         self.trials={}
@@ -185,6 +192,22 @@ class XRun:
         self.db.execute('update journal set stage=?,data=?,closed=? where id=?',
                         (stage,x_json(self.current),int(stage=='COMPLETED'),self.jid))
         self.db.commit()
+    def settle_attempt132(self,path):
+        # Never close a partial move, pending hash or an ambiguous replacement.
+        if not self.current:return
+        events=self.current.get('events') or []
+        if not events:return
+        stage=events[-1][0]
+        if stage in ('COPYING','VERIFIED'):
+            tmp=self.current.get('tmp')
+            if not tmp or _win32_path_state(tmp)!='missing' or _win32_path_state(to_win32_path(path))!='exists':
+                return
+        elif stage not in ('DISCOVERED','SCANNED'):
+            return
+        self.db.execute("update journal set closed=1,stage='ABORTED' where id=? and run=? and path=? and stage=?",
+                        (self.jid,self.id,path,stage))
+        self.db.commit()
+        self.current=None
     def begin(self,p,method,size,mtime):
         self.current={'events':[],'safe':self.opt['safe'],'disk':self.disk,'size':size,'mtime':str(mtime),'method':method,'target':self.cfg['target']}
         self.jid=self.db.execute('insert into journal(run,path,ts,stage,data) values(?,?,?,?,?)',

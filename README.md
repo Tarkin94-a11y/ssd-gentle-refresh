@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-13.2-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-13.2.1-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -37,17 +37,17 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[New in v13.2 · Choose how much to write](docs/GUIDE_13_2_EN.md)**
+**[v13.2.1 · V4 scan and journal recovery safeguards](docs/GUIDE_13_2_1_EN.md)**
 
-The wizard includes every slow file in the Scan queue, including unconfirmed slowdowns. Review the total before you confirm. Safety checks and exclusions still apply. One tree button controls all seasonal effects. [Release notes](CHANGELOG.md) · [Calibration and benchmark](docs/GUIDE_13_1_EN.md)
+An incomplete protected scan preserves the hold. SSD Lab distinguishes verified copies from unverified fragments. [Change log](CHANGELOG.md)
 
-[![Wizard results with simulated data](docs/v13_2/outcome13-en.png)](docs/GUIDE_13_2_EN.md)
+[![Wizard results with simulated data](docs/v13_2_1/outcome13-en.png)](docs/GUIDE_13_2_1_EN.md)
 
-The portable EXE is unsigned. Keep Windows protections enabled. [Test report](docs/TESTS_13_2.md) · [Build](docs/BUILD_12.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING.md) · [Removal](docs/UNINSTALL.md)
+The EXE is unsigned. The updater checks the downloaded file against its SHA-256 digest. Authenticode publisher verification is not active yet. Keep Windows protections enabled. [Test report](docs/TESTS_13_2_1.md) · [Build](docs/BUILD_12.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING.md) · [Removal](docs/UNINSTALL.md)
 
 **Windows safeguards** · [Windows checks, optional restore point and SMART thresholds](docs/GUIDE_11_3_EN.md) · [Changelog](CHANGELOG.md)
 
-**[Download v13.2 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v13.2)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
+**[Download v13.2.1 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v13.2.1)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
 
 Scans can now continue at 60% estimated life if wear is the only issue. For the Windows volume, review integrity checks and an optional restore point before refresh. [Verification and limitations](docs/TESTS_11_3_EN.md)
 

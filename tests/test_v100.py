@@ -4,9 +4,9 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v13.2_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v13.2.1_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != '7c92a7148e4a224d1eeba23389184495b9f26ac9015e7e0983a7ac84ff1e149d':
+if hashlib.sha256(raw).hexdigest() != '4eb66ff0678d2f4cb327504de3e908b04e215580a1d13eab3d5816e1a058910f':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 m = ModuleType('review')
 m.__file__ = str(source)
@@ -1039,7 +1039,10 @@ class LabIO(unittest.TestCase):
         bak=self.path.with_name('backup.ssdrefresh.bak');bak.write_bytes(b'old')
         r.phase('REPLACING',bak=str(bak))
         self.assertEqual(len(self.api.lab_recover(r.jid,'compare')['copies']),2)
-        out=self.api.lab_recover(r.jid,'restore','bak')['out']
+        denied=self.api.lab_recover(r.jid,'restore','bak')
+        self.assertTrue(denied.get('fragment'),denied)
+        self.assertNotIn('out',denied)
+        out=self.api.lab_recover(r.jid,'fragment','bak')['out']
         self.assertEqual(Path(out).read_bytes(),b'old')
         self.assertEqual(self.path.read_bytes(),self.data)
         self.assertTrue(bak.exists())
@@ -1048,7 +1051,8 @@ class LabIO(unittest.TestCase):
         st=self.path.stat()
         r.begin(str(self.path),'move',st.st_size,st.st_mtime_ns)
         r.phase('PENDING_VERIFY',identity=m.x_fingerprint(st),sha=hashlib.sha256(self.data).hexdigest())
-        with patch.object(m,'resolve_volume_info',return_value=dict(vol_guid='D')):
+        volume=m.resolve_volume_info(str(self.path.parent))
+        with patch.object(m,'resolve_volume_info',return_value=dict(volume,vol_guid='D')):
             result=self.api.lab_recover(r.jid,'verify_v2')
         self.assertTrue(result.get('ok'),result)
         self.assertTrue(m.load_done_log(self.api._log_path,1000,False))

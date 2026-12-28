@@ -10,23 +10,41 @@ def system32_113():
 
 _windows_checks=threading.local()
 
-def _finish_child(child):
+def _system_env132():
+    root=system32_113()
+    # Sysnative is visible to the WOW64 parent only.
+    if os.path.basename(root).casefold()=='sysnative':
+        root=os.path.join(os.path.dirname(root),'System32')
+    return dict(os.environ,PSModulePath=os.path.join(root,r'WindowsPowerShell\v1.0\Modules'))
+
+def _finish_child(child,deadline=None):
+    if deadline is None:deadline=time.monotonic()+3
     if child.poll() is not None:return
     for stop in (child.terminate,child.kill):
         try:stop()
         except OSError:pass
         try:
-            child.wait(timeout=3)
+            child.wait(timeout=max(0,min(1.5,deadline-time.monotonic())))
             return
         except subprocess.TimeoutExpired:pass
-    if child.poll() is None:raise OSError('Process did not exit within 6 s')
+    if child.poll() is None:raise OSError('Timed out while stopping process')
 
 def _managed_child(command,**params):
     # CREATE_SUSPENDED prevents one-file bootloaders from spawning outside the job.
     lib=ctypes.WinDLL('kernel32',use_last_error=True)
     ptr=ctypes.c_void_p
-    for name in ('CreateJobObjectW','CreateToolhelp32Snapshot','OpenThread'):
-        getattr(lib,name).restype=ptr
+    u,b=wt.DWORD,wt.BOOL
+    for name,result,args in (
+        ('CreateJobObjectW',ptr,[ptr,wt.LPCWSTR]),
+        ('CreateToolhelp32Snapshot',ptr,[u,u]),('OpenThread',ptr,[u,b,u]),
+        ('SetInformationJobObject',b,[ptr,ctypes.c_int,ptr,u]),
+        ('AssignProcessToJobObject',b,[ptr,ptr]),
+        ('Thread32First',b,[ptr,ptr]),('Thread32Next',b,[ptr,ptr]),
+        ('ResumeThread',u,[ptr]),('CloseHandle',b,[ptr]),
+        ('TerminateJobObject',b,[ptr,u]),('QueryInformationJobObject',b,[ptr,ctypes.c_int,ptr,u,ptr])):
+        fn=getattr(lib,name)
+        fn.argtypes=args
+        fn.restype=result
     job=ptr(lib.CreateJobObjectW(None,None))
     if not job.value:raise ctypes.WinError(ctypes.get_last_error())
     child=None
@@ -63,22 +81,22 @@ def _managed_child(command,**params):
         raise
 
 def _finish_group(child):
+    deadline=time.monotonic()+3
     group=vars(child).pop('_sgr_job',None)
     if group:
         lib,job=group
         try:
             lib.TerminateJobObject(job,1)
             counters=(ctypes.c_uint32*12)()
-            end=time.monotonic()+3
+            end=deadline-1.5
             while lib.QueryInformationJobObject(job,1,ctypes.byref(counters),ctypes.sizeof(counters),None) and counters[10] and time.monotonic()<end:
                 time.sleep(.025)
         finally:lib.CloseHandle(job)
-    _finish_child(child)
+    _finish_child(child,deadline)
 
 def run113(exe,args,timeout,env_extra=None):
     root=system32_113()
-    env=os.environ.copy()
-    env['PSModulePath']=os.path.join(root,r'WindowsPowerShell\v1.0\Modules')
+    env=_system_env132()
     if env_extra:env.update(env_extra)
     command=[os.path.join(root,exe),*args]
     params=dict(cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,creationflags=CREATE_NO_WINDOW)
@@ -232,11 +250,12 @@ def _windows_plan113(session,plan,post,step,lang):
 
 
 def x_bitlocker(letter):
-    if not letter or not re.fullmatch('[A-Z]:',letter):return ''
+    if not isinstance(letter,str) or not re.fullmatch('[A-Za-z]:',letter):return ''
+    letter=letter.upper()
     try:
         p=subprocess.run([os.path.join(system32_113(),'manage-bde.exe'),'-status',letter],
             stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=8,creationflags=CREATE_NO_WINDOW)
-        return p.stdout.decode('oem','replace').strip()[:2500]
+        return '' if p.returncode else p.stdout.decode('oem','replace').strip()[:2500]
     except Exception:return ''
 
 def x_smart(letter):

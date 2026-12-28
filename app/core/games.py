@@ -62,7 +62,14 @@ def game_dirs(root):
     try:
         if os.lstat(root).st_file_attributes & FILE_ATTRIBUTE_REPARSE_POINT:return []
         with os.scandir(root) as entries:
-            return [e.path for e in entries if e.is_dir(follow_symlinks=False) and not e.stat(follow_symlinks=False).st_file_attributes&FILE_ATTRIBUTE_REPARSE_POINT][:1000]
+            dirs=[]
+            for e in entries:
+                try:
+                    if e.is_dir(follow_symlinks=False) and not e.stat(follow_symlinks=False).st_file_attributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):
+                        dirs.append(e.path)
+                        if len(dirs)>=1000:break
+                except OSError:continue
+            return dirs
     except OSError:return []
 
 def game_library(extra=''):
@@ -118,11 +125,12 @@ def game_guard(root):
     # Best-effort process detection. Process query never includes user paths in the command.
     import subprocess
     try:
-        exe=os.path.join(os.environ['SystemRoot'],r'System32\WindowsPowerShell\v1.0\powershell.exe')
+        exe=os.path.join(system32_113(),r'WindowsPowerShell\v1.0\powershell.exe')
         cmd="[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Process -ErrorAction SilentlyContinue | ForEach-Object {$_.Path}"
-        r=subprocess.run([exe,'-NoProfile','-NonInteractive','-Command',cmd],timeout=10,capture_output=True,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
+        r=subprocess.run([exe,'-NoProfile','-NonInteractive','-Command',cmd],env=_system_env132(),timeout=10,capture_output=True,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
         paths=r.stdout.decode('utf-8-sig',errors='replace').lower().splitlines()
         roots=[root] if isinstance(root,str) else root
+        if not roots or not all(isinstance(p,str) and os.path.isabs(p) for p in roots):return False
         if not paths or any(p.startswith(os.path.normcase(folder).rstrip('\\')+'\\')
                             for folder in roots for p in paths):return False
         if any(os.path.basename(p) in ('steam.exe','epicgameslauncher.exe','eadesktop.exe','battle.net.exe','galaxyclient.exe','upc.exe','ubisoftconnect.exe','steamwebhelper.exe','xboxpcapp.exe','ealauncher.exe','rockstargameslauncher.exe','riotclientservices.exe') for p in paths):return False
@@ -132,7 +140,13 @@ def game_guard(root):
                 steamapps=os.path.dirname(steamapps)
             if not os.path.basename(steamapps):steamapps=os.path.join(folder,'steamapps')
             for name in ('downloading','temp'):
-                if game_dirs(os.path.join(steamapps,name)):return False
+                folder_path=os.path.join(steamapps,name)
+                try:
+                    st=os.lstat(folder_path)
+                    if st.st_file_attributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):return False
+                    with os.scandir(folder_path) as entries:
+                        if next(entries,None) is not None:return False
+                except FileNotFoundError:continue
         return True
     except (OSError,subprocess.SubprocessError,KeyError):return False
 

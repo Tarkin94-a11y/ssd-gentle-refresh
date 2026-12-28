@@ -473,6 +473,7 @@ def _query_nvme_identify_temp_limits(h_dev: int, info: Dict[str, Any]) -> None:
             continue
         if ret.value < 8 + 40 + 270:
             continue
+        if struct.unpack_from('<II',buf.raw,8)!=(3,1):continue
         p_off, p_len = struct.unpack_from("<II", buf.raw, 8 + 16)
         start = 8 + p_off
         if p_off < 40 or p_len < 270 or start + 270 > ret.value:
@@ -496,31 +497,31 @@ def _query_nvme_identify_temp_limits(h_dev: int, info: Dict[str, Any]) -> None:
 
 
 def _query_wmi_temp_cached(
-    phys_num: int, diag: Optional[List[str]] = None
+    phys_num: int, diag: Optional[List[str]] = None, device_key=None
 ) -> Tuple[Optional[int], Optional[int]]:
     now = time.monotonic()
     with _WMI_TEMP_LOCK:
         cached = _WMI_TEMP_CACHE.get(phys_num)
+        if cached and (len(cached)<4 or cached[3]!=device_key):cached=None
         if diag is None and cached is not None and now < cached[0]:
             return (cached[1], cached[2])
     temp_c: Optional[int] = None
     max_c: Optional[int] = None
     try:
         ps_cmd = (
-            f"$rc = Get-PhysicalDisk -DeviceNumber {int(phys_num)} -ErrorAction SilentlyContinue "
+            f"$rc = Get-Disk -Number {int(phys_num)} -ErrorAction SilentlyContinue "
             "| Get-StorageReliabilityCounter -ErrorAction SilentlyContinue; "
             "if ($rc -and $null -ne $rc.Temperature) { Write-Output \"$($rc.Temperature),$($rc.TemperatureMax)\" }"
         )
-        ps_exe = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-        if not os.path.exists(ps_exe):
-            ps_exe = "powershell"
+        ps_exe = os.path.join(system32_113(), "WindowsPowerShell", "v1.0", "powershell.exe")
         kw: Dict[str, Any] = {
             "capture_output": True, "text": True, "errors": "replace",
             "stdin": subprocess.DEVNULL, "timeout": 6.0,
         }
         if os.name == "nt":
             kw["creationflags"] = CREATE_NO_WINDOW
-        proc = subprocess.run([ps_exe, "-NoProfile", "-NonInteractive", "-Command", ps_cmd], **kw)
+        proc = subprocess.run([ps_exe, "-NoProfile", "-NonInteractive", "-Command", ps_cmd], env=_system_env132(), **kw)
+        if type(proc.returncode) is int and proc.returncode:raise OSError("Storage reliability query failed")
         out = (proc.stdout or "").strip()
         if out and "," in out:
             t_s, m_s = out.splitlines()[0].split(",", 1)
@@ -539,20 +540,23 @@ def _query_wmi_temp_cached(
             diag.append(f"WMI_Reliability: err ({e})")
     ttl = 12.0 if temp_c is not None else 30.0
     with _WMI_TEMP_LOCK:
-        _WMI_TEMP_CACHE[phys_num] = (now + ttl, temp_c, max_c)
+        _WMI_TEMP_CACHE[phys_num] = (now + ttl, temp_c, max_c, device_key)
     return (temp_c, max_c)
 
 
 _ata_retry={}
 _ata_retry_lock=threading.Lock()
 
+def _device_key132(info):
+    return tuple(info.get(k) for k in ('bus_type','model','serial','firmware','media_type','total_gb','drive_type','volume_serial132'))
+
 def _ata_deferred(info):
     # Back off optional missing attributes only. Never supply cached temperatures.
     if info.get('temp_c') is None or info.get('phys_num') is None:return False
-    key=(info.get('bus_type'),info.get('model'),info.get('serial'),info.get('firmware'))
+    key=_device_key132(info)
     with _ata_retry_lock:
         prev,until,uncertain=_ata_retry.get(info['phys_num'],(None,0,False))
-    if key==prev and uncertain and time.monotonic()<until:info['wear_uncertain']=True
+    if info.get('media_type')!='HDD' and info.get('serial') and key==prev and uncertain and time.monotonic()<until:info['wear_uncertain']=True
     return key==prev and time.monotonic()<until
 
 def ata_incomplete(info):
@@ -781,7 +785,9 @@ def query_drive_telemetry(
         info["drive_type"] = int(kernel32.GetDriveTypeW(d_root))
         fs_buf = ctypes.create_unicode_buffer(64)
         ctypes.set_last_error(0)
-        if kernel32.GetVolumeInformationW(d_root, None, 0, None, None, None, fs_buf, 64):
+        serial132=wt.DWORD()
+        if kernel32.GetVolumeInformationW(d_root, None, 0, ctypes.byref(serial132), None, None, fs_buf, 64):
+            info['volume_serial132']=serial132.value
             info["fs_type"] = fs_buf.value
             info["is_ready"] = True
         else:
@@ -830,12 +836,12 @@ def query_drive_telemetry(
     if phys_num is not None and info['drive_type']==DRIVE_FIXED and not _ata_deferred(info):
         with _ata_retry_lock:
             if ata_incomplete(info) and info.get('temp_c') is not None:
-                key=tuple(info.get(k) for k in ('bus_type','model','serial','firmware'))
+                key=_device_key132(info)
                 _ata_retry[phys_num]=(key,time.monotonic()+120,bool(info.get('wear_uncertain')))
             else:_ata_retry.pop(phys_num,None)
     # Stage 5: Admin-only cached WMI fallback (Intel VMD / AMD RAID / proprietary vendor stacks)
     if (info["temp_c"] is None or collect_diag) and phys_num is not None and is_admin():
-        w_t, w_m = _query_wmi_temp_cached(phys_num, diag=diag_lines)
+        w_t, w_m = _query_wmi_temp_cached(phys_num,diag=diag_lines,device_key=_device_key132(info))
         if info["temp_c"] is None and w_t is not None:
             info["temp_c"] = w_t
             info["sensors_c"] = [w_t]

@@ -24,7 +24,35 @@ def _recovery_parent(stack,path,disk,target):
     if v.get('is_subst') or not v.get('vol_guid') or x_disk_id(v)!=disk or not v.get('final_path'):
         raise ValueError('Recovery volume changed')
 
-def _recover_copy131(p,d,which=None):
+def _reserve_volume132(stack,target,disk,volume=None):
+    v=volume or resolve_volume_info(target)
+    if not disk or not v.get('vol_guid') or x_disk_id(v)!=disk or v.get('is_subst'):
+        raise ValueError('Recovery volume changed')
+    token,ok,_=acquire_physical_disk_mutexes(v.get('phys_nums'))
+    if not ok or not token:raise ValueError('Disk busy or unidentified')
+    stack.callback(release_physical_disk_mutex,token)
+    current=resolve_volume_info(target)
+    if any(v.get(k)!=current.get(k) for k in ('vol_guid','phys_nums','real_root','final_path','is_subst')):
+        raise ValueError('Volume changed')
+
+def _read_recovery132(handle,identity,dest=None):
+    check_move_handle(handle,identity)
+    buf=ctypes.create_string_buffer(1024*1024)
+    count=wt.DWORD()
+    digest=hashlib.sha256()
+    remaining=int(identity[2])
+    while remaining>0:
+        if not kernel32.ReadFile(handle,buf,min(remaining,len(buf)),ctypes.byref(count),None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not count.value:raise SourceModifiedError('Short recovery read')
+        block=buf[:count.value]
+        digest.update(block)
+        if dest is not None and dest.write(block)!=count.value:raise OSError('Incomplete copy')
+        remaining-=count.value
+    check_move_handle(handle,identity)
+    return digest.hexdigest()
+
+def _recover_copy131(p,d,which=None,fragment=False,opt=None):
     from contextlib import ExitStack
     import msvcrt
     p=_recovery_local(p)
@@ -37,6 +65,17 @@ def _recover_copy131(p,d,which=None):
             path=p if key=='file' else d.get(key)
             if not path:continue
             path=_recovery_local(path)
+            if is_path_under_onedrive(path,target,get_onedrive_env_paths()):
+                raise ValueError('OneDrive')
+            # Backups live in a protected application folder. Apply user masks to
+            # their actual name without treating every backup as an ordinary scan input.
+            if opt:
+                import fnmatch
+                for mask in opt.get('exclude','').replace(';','\n').splitlines():
+                    mask=mask.strip().lower().replace('/','\\')
+                    if mask.startswith('.') and '\\' not in mask:mask='*'+mask
+                    if mask and (fnmatch.fnmatchcase(path.lower(),mask) or fnmatch.fnmatchcase(Path(path).name.lower(),mask)):
+                        raise ValueError('Excluded recovery source')
             home=Path(p).parent
             parent=Path(path).parent
             if key=='tmp' and (parent!=home or not path.lower().endswith('.ssdrefresh.tmp')):
@@ -52,20 +91,23 @@ def _recover_copy131(p,d,which=None):
             if st.st_nlink!=1 or st.st_file_attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK|UNSUPPORTED_ATTR_MASK):
                 raise ValueError('Unsupported recovery source')
             identity=x_fingerprint(st)
-            with x_locked(win,identity):
-                digest=x_file_hash(win)
-                x_guard(win,identity)
-                result[key]=[path,digest]
-                if not which:continue
-                if d.get('sha') and d['sha']!=digest:raise ValueError('Recovery source SHA-256 mismatch')
-                out=to_win32_path(p+'.recovered-'+uuid.uuid4().hex)
+            with x_locked(win,identity) as source:
+                if not which:
+                    result[key]=[path,_read_recovery132(source,identity)]
+                    continue
+                expected=d.get('size')
+                if not fragment and (type(expected)!=int or st.st_size!=expected or not re.fullmatch('[a-fA-F0-9]{64}',d.get('sha') or '')):
+                    return dict(error='Unverified copy',fragment=True,size=st.st_size,expected=expected)
+                out=to_win32_path(p+('.unverified-' if fragment else '.recovered-')+uuid.uuid4().hex)
                 h=kernel32.CreateFileW(out,GENERIC_READ|GENERIC_WRITE|DELETE,0,None,CREATE_NEW,0,None)
                 if not is_valid_handle(h):raise ctypes.WinError(ctypes.get_last_error())
                 fd=None
                 try:
                     fd=msvcrt.open_osfhandle(int(h),os.O_BINARY|os.O_RDWR)
-                    with open(win,'rb') as src,open(fd,'w+b',closefd=False) as dest:
-                        shutil.copyfileobj(src,dest,1024*1024)
+                    with open(fd,'w+b',closefd=False) as dest:
+                        digest=_read_recovery132(source,identity,dest)
+                        if not fragment and digest!=d['sha'].lower():
+                            raise ValueError('Recovery source SHA-256 mismatch')
                         dest.flush();os.fsync(fd);dest.seek(0)
                         if hashlib.file_digest(dest,'sha256').hexdigest()!=digest:raise ValueError('Recovery SHA-256 mismatch')
                         x_guard(win,identity)
@@ -77,7 +119,7 @@ def _recover_copy131(p,d,which=None):
                 finally:
                     if fd is None:kernel32.CloseHandle(h)
                     else:os.close(fd)
-                return dict(ok=True,out=display_path(out))
+                return dict(ok=True,out=display_path(out),verified=not fragment,size=st.st_size)
     return dict(error='Missing copy') if which else dict(copies=result)
 
 class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAPI, WorkerAPI):
@@ -252,14 +294,16 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
 
     @db_guard131
     def lab_tick(self,force=False):
-        if self._running or self._starting or self._closing:return {}
-        if not (self._opt20['delay'] or self._opt20.get('long_term') or self._opt20['reboot'] or self._opt20['schedule'] or force):return {}
+        with self._lock:
+            if self._running or self._starting or self._closing or getattr(self,'_probing',False):return {}
+            options=dict(self._opt20)
+        if not (options['delay'] or options.get('long_term') or options['reboot'] or options['schedule'] or force):return {}
         now=int(time.time())
         with closing(x_db(self)) as db:
-            if self._opt20['delay'] or self._opt20.get('long_term') or self._opt20['reboot'] or force:
-                rows=list(map(dict,db.execute("""select * from due where done=0 and
+            if options['delay'] or options.get('long_term') or options['reboot'] or force:
+                rows=list(map(dict,db.execute("""select * from due where done=0 and json_valid(data) and json_type(data)='object' and
                     ((? and coalesce(json_extract(data,'$.days'),0)<30) or (due<=? and ((boot='' and case when coalesce(json_extract(data,'$.days'),0)>=30 then ? else ? end) or (boot<>'' and ? and abs(cast(boot as integer)-?)>120))))
-                    order by due limit 1000""",(int(force),now,int(bool(self._opt20.get('long_term'))),int(self._opt20['delay']),int(self._opt20['reboot']),int(x_boot())))))
+                    order by due limit 1000""",(int(force),now,int(bool(options.get('long_term'))),int(options['delay']),int(options['reboot']),int(x_boot())))))
                 if rows:
                     first=rows[0];meta=json.loads(first['data'])
                     cfg=dict(target=meta['target'],apply=False,method='replace',auto_trim=False,full_refresh=False,
@@ -270,7 +314,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                         db.executemany('update due set due=? where id=?',[(now+3600,r['id']) for r in items]);db.commit()
                     return res
             if force:return {'ok':False,'error':_tr(self._lang,'Žádná čekající kontrola.','No pending check.')}
-            if self._opt20['schedule']:
+            if options['schedule']:
                 row=db.execute('select * from plan where epoch<=?',(now,)).fetchone()
                 if row:
                     cfg=json.loads(row['config'])
@@ -280,14 +324,14 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                     result=self._launch20(cfg,'SCHEDULE',[])
                     if result.get('ok'):
                         db.execute('update plan set epoch=? where epoch=? and config=?',
-                                   (now+self._opt20['hours']*3600,row['epoch'],row['config']))
+                                   (now+options['hours']*3600,row['epoch'],row['config']))
                         db.commit()
                     return result
         return {}
 
     def _launch20(self,cfg,mode,items):
         with self._lock:
-            if self._starting or self._running or self._closing:return {}
+            if self._starting or self._running or self._closing or getattr(self,'_probing',False):return {}
             self._starting=True
         try:
             return self._start_job_inner(cfg,mode,items)
@@ -296,7 +340,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
 
     def lab_recover(self,jid,action,which=''):
         with self._lock:
-            if self._running or self._starting or self._closing:return {'error':'Busy'}
+            if self._running or self._starting or self._closing or self._probing:return {'error':'Busy'}
             self._starting=True
         try:return self._recover20(jid,action,which)
         except (KeyError,TypeError,ValueError,OSError,sqlite3.Error,SourceModifiedError) as exc:return dict(error=str(exc))
@@ -304,12 +348,26 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
             with self._lock:self._starting=False
 
     def _recover20(self,jid,action,which):
-        with closing(x_db(self)) as db:
+        from contextlib import ExitStack
+        with ExitStack() as stack, closing(x_db(self)) as db:
             row=db.execute('select * from journal where id=? and closed=0',(int(jid),)).fetchone()
             if not row:return {'error':'No record'}
             d=json.loads(row['data'])
+            if not isinstance(d,dict):return dict(error='Invalid journal')
             p=row['path']
+            if action in ('compare','restore','fragment','verify_v2'):
+                p=_recovery_local(p)
+                target=_recovery_local(d['target'])
+                if x_excluded(p,self._opt20) or is_path_under_onedrive(p,target,get_onedrive_env_paths()) or (d.get('safe') and v4_excluded(p,self._opt20)):
+                    return dict(error='Excluded recovery path')
+                if action in ('restore','fragment') and self._opt20['diagnostic']:
+                    return dict(error='Read only / Jen čtení')
+                _reserve_volume132(stack,target,d['disk'])
             if action=='verify_v2':
+                _recovery_parent(stack,p,d['disk'],target)
+                if d.get('reason')=='sha_mismatch':
+                    v4_hold(db,d['disk'],dict(path=p,expected=d.get('sha')),'SHA-256 mismatch')
+                    return dict(error='SHA-256 mismatch · manual verification required')
                 if not d.get('disk') or not d.get('target'):return dict(error='Unknown volume or target')
                 target=os.path.normcase(os.path.normpath(display_path(d['target'])))
                 try:
@@ -323,8 +381,8 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                 win=to_win32_path(p)
                 if x_disk_id(resolve_volume_info(p)) != d["disk"]:
                     return {"error":_tr(self._lang,"Jiný svazek.","Different volume.")}
-                with x_locked(win,d["identity"]):
-                    digest=x_file_hash(win)
+                with x_locked(win,d["identity"]) as source:
+                    digest=_read_recovery132(source,d["identity"])
                     x_guard(win,d["identity"])
                     if digest!=d["sha"]:
                         v4_hold(db,d['disk'],dict(path=p,expected=d['sha']),'SHA-256 mismatch')
@@ -334,7 +392,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                         return dict(error='SHA-256 OK · NTFS mapping error · '+p)
                     rec=dict(ts=datetime.datetime.now().isoformat(timespec="seconds"),path=p,size=d["size"],
                              mtime_ns=int(d["mtime"]),engine="ntfs_move",status="refreshed",sha_status="ok",
-                             sha_verified=True,sha256=digest,verified_only=True,identity=d["identity"])
+                             sha_verified=True,sha256=digest,verified_only=True,identity=d["identity"],disk=d["disk"])
                     with open(self._log_path,"a",encoding="utf-8") as log:
                         log.write(x_json(rec)+"\n")
                     db.execute("update journal set stage='COMPLETED',closed=1 where id=?",(row['id'],))
@@ -347,9 +405,9 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                 return {'ok':True}
             if action=='resume':
                 return {'target':d['target'],'method':d['method'],'path':p,'queue':bool(self._last_dry_meta and self._last_dry_meta.get('target')==d['target'])}
-            if action=='compare':return _recover_copy131(p,d)
-            if action=='restore' and which in ('tmp','bak') and not self._opt20['diagnostic']:
-                return _recover_copy131(p,d,which)
+            if action=='compare':return _recover_copy131(p,d,opt=self._opt20)
+            if action in ('restore','fragment') and which in ('tmp','bak') and not self._opt20['diagnostic']:
+                return _recover_copy131(p,d,which,fragment=action=='fragment',opt=self._opt20)
             return {'error':'Read only / Jen čtení'}
 
     def lab_estimate(self):
@@ -742,7 +800,8 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
                 if not 0<kernel32.GetWindowsDirectoryW(root,len(root))<len(root):
                     raise OSError("Windows directory")
                 exe=os.path.join(root.value,'explorer.exe')
-                subprocess.Popen(f'"{exe}" /select,"{clean}"',executable=exe,cwd=root.value)
+                args=[exe,clean] if os.path.isdir(win_p) else f'"{exe}" /select,"{clean}"'
+                subprocess.Popen(args,executable=exe,cwd=root.value)
                 return {"ok": True}
             parent = os.path.dirname(clean)
             if parent and os.path.isdir(to_win32_path(parent)):
@@ -919,7 +978,10 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         base_pts: List[Dict[str, Any]] = []
         base_map: Dict[str, float] = {}
         try:
+            import stat
+            if not stat.S_ISREG(os.stat(dest).st_mode):raise ValueError("CSV file required")
             with open(dest, "r", encoding="utf-8-sig", newline="") as f:
+                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):raise ValueError("CSV file required")
                 if os.fstat(f.fileno()).st_size>64*2**20:raise ValueError('CSV > 64 MiB')
                 reader = csv.DictReader(f, delimiter=";")
                 pid = 1
@@ -1438,7 +1500,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
 
     def delete_history(self) -> Dict[str, Any]:
         with self._lock:
-            if self._running or self._starting:
+            if self._running or self._starting or self._closing or self._probing:
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze smazat historii.", "Cannot delete history while a job is running.")}
             if not os.path.exists(self._log_path):
                 return {"ok": True, "message": _tr(self._lang, "Žádný .jsonl log neexistuje.", "No .jsonl log file exists.")}
