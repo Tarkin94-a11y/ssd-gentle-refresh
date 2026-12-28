@@ -23,7 +23,7 @@ SignPath Foundation is the intended provider. No application has been submitted.
 > Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
 ## Candidate
-Only reviewed MIT project sources and approved dependencies belong in an artifact. Build from a reviewed commit with read-only CI permissions. Keep the report, SHA-256, component manifest and notices with the artifact. A GitHub digest establishes byte equality to the release asset. It does not identify a Windows publisher.
+Only reviewed GPL-3.0-only project sources and approved dependencies belong in an artifact. Build from a reviewed commit with read-only CI permissions. Keep the report, SHA-256, component manifest and notices with the artifact. A GitHub digest establishes byte equality to the release asset. It does not identify a Windows publisher.
 
 ## Enrollment and release
 1. Prepare repository ownership evidence, project description, maintainers, downstream dependency licenses, privacy policy, removal instructions, release history and build logs. Resolve the [notice checklist](docs/THIRD_PARTY.md) before applying.

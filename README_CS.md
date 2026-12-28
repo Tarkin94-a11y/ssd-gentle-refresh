@@ -28,7 +28,7 @@
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
-  <img alt="Licence" src="https://img.shields.io/badge/licence-MIT-green" />
+  <img alt="Licence" src="https://img.shields.io/badge/licence-GPL--3.0--only-blue" />
   <img alt="Vytvořeno v Codexu · GPT-6.3 Astra" src="https://img.shields.io/badge/Vytvo%C5%99eno_v_Codexu-GPT--6.3_Astra-0f766e" />
 </p>
 
@@ -281,5 +281,7 @@ Pokud ti **SSD Gentle Refresh** pomohl nebo ušetřil čas:
 
 ## Licence
 
-Šířeno pod licencí [MIT](LICENSE) — Copyright (c) 2026 **Tarkin94-a11y**.
+Šířeno pod licencí [GNU GPL verze 3 (GPL-3.0-only)](LICENSE) — Copyright (c) 2026 **Tarkin94-a11y**.
 Software je poskytován *„tak jak je“* bez jakékoli záruky.
+
+Pro tuto verzi platí GPL-3.0-only. Dřívější vydání pod MIT i komponenty třetích stran si ponechávají původní licence.

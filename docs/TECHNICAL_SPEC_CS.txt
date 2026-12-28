@@ -1170,6 +1170,6 @@ Soubory vytvářené za běhu
   `ssd_gentle_refresh_config.json`
 
 Licence a upozornění:
-Software je poskytován "tak jak je" (MIT License) bez jakékoli záruky.
+Software je poskytován "tak jak je" (GPL-3.0-only) bez jakékoli záruky.
 Před prací s důležitými daty vždy udržuj aktuální zálohu.
 ================================================================================

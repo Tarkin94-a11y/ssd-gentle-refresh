@@ -6,7 +6,7 @@ VSVersionInfo(
     StringStruct('FileDescription','SSD Gentle Refresh for Windows x64'),
     StringStruct('FileVersion','13.2.1.0'),
     StringStruct('InternalName','SSDGentleRefresh'),
-    StringStruct('LegalCopyright','Copyright (c) SSD Gentle Refresh contributors. MIT License.'),
+    StringStruct('LegalCopyright','Copyright (c) SSD Gentle Refresh contributors. GPL-3.0-only.'),
     StringStruct('OriginalFilename','SSDGentleRefresh_v13.2.1.exe'),
     StringStruct('ProductName','SSD Gentle Refresh'),
     StringStruct('ProductVersion','13.2.1.0'),

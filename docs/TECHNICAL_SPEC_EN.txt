@@ -1050,6 +1050,6 @@ Files in v9.18 WebView:
   `ssd_gentle_refresh_queue.json`, `ssd_gentle_refresh_config.json`
 
 License & disclaimer:
-Provided "as is" (MIT License) without warranty of any kind. Always keep an
+Provided "as is" (GPL-3.0-only) without warranty of any kind. Always keep an
 up-to-date backup before working on important data.
 ================================================================================
