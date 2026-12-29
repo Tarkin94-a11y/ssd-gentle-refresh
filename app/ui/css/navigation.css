@@ -16,7 +16,7 @@ body:not(.ui-ez):not(.lab15)[data-page15="0"] #home15{display:block!important;mi
 #nav15{border-bottom:1px solid var(--border-strong);overflow:auto;gap:5px}
 #nav15 button{background:none;color:var(--text-muted);border:0;border-bottom:3px solid transparent;gap:8px;font:600 14px var(--font-ui);padding:11px clamp(8px,1.3vw,23px);cursor:pointer;white-space:nowrap}
 #nav15 button:hover,.homeCard15:hover{background:var(--surface-hover);color:var(--text);border-color:var(--accent)}
-#nav15 button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:linear-gradient(transparent,var(--accent-soft))}
+#nav15 button[aria-current=page]{color:var(--accent);border-color:var(--accent);background:linear-gradient(transparent,var(--accent-soft))}
 body:not(.ui-ez) .workspace{grid-template-columns:minmax(0,1fr) clamp(315px,26vw,375px);margin-top:5px}
 body:not(.ui-ez) .workspace>aside{grid-column:2;grid-row:1}
 body:not(.ui-ez) .right-col{grid-column:1;grid-row:1;min-width:0}
@@ -55,3 +55,12 @@ body:not(.ui-ez) .brand-title{font-size:16px}
 @media(max-width:1120px){#nav15 button{padding:8px 9px;font-size:13px;gap:5px}#health15{gap:9px}#capacity15{font-size:11px}#drive15{gap:10px}.homeCard15{padding:12px}.cards15{gap:9px}}
 @media(max-height:780px){#nav15 button{padding-block:6px}#drive15{padding:1px 3px}#drive15 select{padding-block:4px}body:not(.ui-ez) .app{gap:4px}#home15 .drive-card{padding:9px}.homeCard15{gap:4px;padding:12px}}
 @media(max-width:900px){.cards15{grid-template-columns:repeat(2,minmax(0,1fr))}#capacity15{display:none}#bmLayout15{grid-template-columns:1fr}}
+
+#capacity15>span{display:block;overflow:hidden;text-overflow:ellipsis}
+#health15>span:empty{display:none}
+#actions15{display:flex;gap:8px;justify-content:flex-end;margin-bottom:4px}
+:is(#nav15,#xnav) button:focus-visible,#bmChart:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+#drive15{flex-wrap:wrap;row-gap:5px}
+#drive15>*{min-width:0;max-width:100%}
+#job15{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:min(100%,290px)}
+@media(max-width:1120px){#job15{max-width:210px}}

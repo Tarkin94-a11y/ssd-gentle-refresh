@@ -2,6 +2,7 @@ import os
 import statistics
 import time
 from contextlib import closing
+from app.core.paths import display_path, to_win32_path
 from app.core.safety import _db_object1322, _history_dict132, db_guard131, x_boot, x_db
 from app.core.windows import (
     CLOUD_FILE_MASK, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT, _tr,
@@ -23,7 +24,7 @@ class ScheduleAPI:
                     and json_type(data,'$.block')='integer' and json_extract(data,'$.block') between 1 and 256
                     else 0 end and
                     ((? and coalesce(json_extract(data,'$.days'),0)<30) or (due<=? and ((boot='' and case when coalesce(json_extract(data,'$.days'),0)>=30 then ? else ? end) or (boot<>'' and ? and abs(cast(boot as integer)-?)>120))))
-                    order by due limit 1000""",(int(force),now,int(bool(options.get('long_term'))),int(options['delay']),int(options['reboot']),int(x_boot())))))
+                    order by due limit 1000""",(int(force),now,int(bool(force or options.get('long_term'))),int(options['delay']),int(options['reboot']),int(x_boot())))))
                 if rows:
                     first=rows[0];meta=_db_object1322(first['data'])
                     cfg=dict(target=meta['target'],apply=False,method='replace',auto_trim=False,full_refresh=False,
@@ -71,7 +72,7 @@ class ScheduleAPI:
         return dict(bytes=selected,seconds=(2*total+selected)/max(1,rate*1e6) if rate else None)
 
     def lab_find(self,path):
-        root=os.path.abspath(str(path))
+        root=to_win32_path(os.path.abspath(str(path)))
         if not path or not os.path.isdir(root):raise ValueError('Target / Cíl')
         pending=[root];hits=[];seen=0;errors=0
         while pending and len(hits)<200 and seen<50000:
@@ -85,7 +86,7 @@ class ScheduleAPI:
                         try:
                             if e.stat(follow_symlinks=False).st_file_attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):continue
                             if e.is_dir(follow_symlinks=False):pending.append(e.path)
-                            elif e.name.lower().endswith(('.ssdrefresh.tmp','.ssdrefresh.bak')):hits.append(e.path)
+                            elif e.name.lower().endswith(('.ssdrefresh.tmp','.ssdrefresh.bak')):hits.append(display_path(e.path))
                         except OSError:
                             errors+=1
             except OSError:errors+=1

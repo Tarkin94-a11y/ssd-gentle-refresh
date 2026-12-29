@@ -89,7 +89,10 @@ def diag_index(data,path,rows,ext,cs):
     if not cs or data.get('fs')!='NTFS' or not rows:return
     i=0
     for vcn,n,lcn in ext:
-        if lcn<0 or vcn<0 or n<=0 or (lcn+n)*cs>data['length']:continue
+        if lcn == -1 and vcn >= 0 and n > 0:continue
+        if lcn<0 or vcn<0 or n<=0 or (lcn+n)*cs>data['length']:
+            data['truncated']=True
+            continue
         lo=vcn*cs
         hi=lo+n*cs
         while i<len(rows) and sum(rows[i][:2])<=lo:i+=1

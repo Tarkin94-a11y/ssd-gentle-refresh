@@ -125,9 +125,11 @@ def refresh_single_file_replace(
 
         h_tmp = INVALID_HANDLE_VALUE
         try:
-            check_write_location(h_src,write_policy,True)
+            links = check_move_handle(h_src,expected_identity)
+            if links != 1:
+                raise SourceModifiedError("NTFS links changed before copy")
+            check_write_location(h_src,write_policy,True,links)
             if expected_identity:
-                check_move_handle(h_src,expected_identity)
                 x_guard(win_orig,expected_identity)
             live_attrs = kernel32.GetFileAttributesW(win_orig)
             if live_attrs != INVALID_FILE_ATTRIBUTES:
@@ -335,7 +337,7 @@ def refresh_single_file_replace(
                 cur_st_try.st_size != orig_st.st_size
                 or cur_st_try.st_mtime_ns != orig_st.st_mtime_ns
                 or (orig_st.st_ino and cur_st_try.st_ino != orig_st.st_ino)
-                or getattr(cur_st_try, "st_nlink", 1) > 1
+                or getattr(cur_st_try, "st_nlink", 0) != 1
             ):
                 raise SourceModifiedError(
                     _tr(
@@ -345,10 +347,11 @@ def refresh_single_file_replace(
                     )
                 )
             if run and getattr(run,'opt',{}).get('game_root'):watch_games12(run,True)
-            if write_policy:
-                with x_locked(win_orig,expected_identity) as current:
-                    check_move_handle(current,expected_identity)
-                    check_write_location(current,write_policy,True)
+            with x_locked(win_orig,expected_identity) as current:
+                links = check_move_handle(current,expected_identity)
+                if links != 1:
+                    raise SourceModifiedError("NTFS links changed before replacement")
+                check_write_location(current,write_policy,True,links)
             ok = kernel32.ReplaceFileW(
                 win_orig, win_tmp, win_bak, 0, None, None
             )

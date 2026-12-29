@@ -11,8 +11,8 @@ from app.analytics.budget import (
 from app.backup.windows import x_bitlocker
 from app.core.games import game_library, game_options, game_selection
 from app.core.locking import x_locked
-from app.core.paths import to_win32_path
-from app.core.queue import QueueAPI
+from app.core.paths import _path_key, to_win32_path
+from app.core.queue import QueueAPI, map_identity151, map_queue151, map_busy151
 from app.core.safety import (
     _db_object1322, _history_dict132, db_guard131, x_cluster_size, x_db, x_disk_id,
     x_fingerprint,
@@ -305,14 +305,14 @@ class DiagnosticAPI:
                 return dict(ok=False,error=str(exc))
         return dict(ok=True)
 
-    def benchmark_files15(self, stamp, slot):
+    def benchmark_files15(self, stamp, slot, selection=False):
         """Intersect the actual read requests with a scan snapshot. Never change selection."""
         if type(slot) is not int or not 0 <= slot < 512 or type(stamp) is not int:
             return dict(error='slot')
         with self._lock:
             d = getattr(self, '_bench131', {})
             files = self._diag_files
-            if (self._running or d.get('status') != 'OK' or d.get('stamp') != stamp
+            if (map_busy151(self) or d.get('status') != 'OK' or type(d.get('stamp')) is not int or d.get('stamp') != stamp
                     or d['curve'][slot] is None):
                 return dict(error='stale')
         total, block = d['total'], d['block']
@@ -328,10 +328,7 @@ class DiagnosticAPI:
             start = (slot * total + step-1) // step * block
             stop = min(total, ((slot+1) * total + step-1) // step * block)
         result = dict(first=start // d['sector'], last=(stop-1) // d['sector'], paths=[])
-        keys = ('disk','guid','vol_serial','layout_id','total','base','length','sector')
-        if (files.get('stale15') or not d.get('guid') or not d.get('layout_id') or files.get('fs') != 'NTFS'
-                or any(d.get(k) is None or files.get(k) != d[k] for k in keys)
-                or not files.get('ranges')):
+        if not map_identity151(d,files) or not files.get('ranges'):
             return dict(result, error='scan')
         hits = {}
         for a,b,path,_ in files['ranges']:
@@ -341,12 +338,38 @@ class DiagnosticAPI:
         result.update(paths=sorted(hits.items(), key=lambda pair:-pair[1])[:100],
                       truncated=bool(files.get('truncated') or len(hits)>100),
                       target=files.get('target',''))
-        return result
+        with self._lock:
+            if (map_busy151(self) or self._diag_files is not files or self._bench131 is not d
+                    or d.get('stamp') != stamp):
+                return dict(error='stale')
+            meta = getattr(self, '_last_dry_meta', None) or {}
+            run_id = files.get('run_id')
+            result['map_partial'] = bool(files.get('truncated'))
+            result['can_select'] = map_queue151(d,files,meta,stamp) and not getattr(self,'_opt20',{}).get('diagnostic')
+            if selection and result['can_select']:
+                queue = [(c['path'], c['size']) for c in self._last_dry_candidates]
+                result.update(version=self._dry_queue_ver, run_id=run_id)
+            else:
+                return result
+        # The table is a preview. Use all indexed overlaps for the actual queue.
+        keys_hit = {_path_key(path) for path in hits}
+        indexed = {_path_key(row[2]) for row in files['ranges']}
+        disabled, count, size = [], 0, 0
+        for path, length in queue:
+            key = _path_key(path)
+            if key not in indexed:
+                return dict(result, can_select=False, map_partial=True)
+            if key in keys_hit:
+                count += 1
+                size += length
+            else:
+                disabled.append(path)
+        return dict(result, disabled=disabled, count=count, size=size)
 
     def diag_view(self,raw=False,slot=-1,lba=''):
         with self._lock:
             if raw=='benchmark':
-                return dict(data=getattr(self,'_bench131',{}),active=self._running and self._job_kind=='benchmark')
+                return dict(data=getattr(self,'_bench131',{}),busy=self._running,active=self._running and self._job_kind=='benchmark')
             files=self._diag_files
             d=self._diag_raw if raw else files
             active=self._running and self._job_kind=='lba'
@@ -363,12 +386,15 @@ class DiagnosticAPI:
             b=((slot+1)*total+MAP_N-1)//MAP_N
         else:return res
         res.update(first=a//sector,last=(b-1)//sector)
-        if d.get('partition'):return res
-        if any(d[k]!=files.get(k) for k in ('disk','guid','total','base','sector')):return res
+        if d.get('partition') or files.get('stale15') or files.get('complete') is False:return res
+        if not map_identity151(d,files):return res
         for start,end,path,offset in files['ranges']:
             if start<b and end>a:
                 res['paths'].append([max(a,start)//sector,(min(b,end)-1)//sector,path,offset+max(0,a-start)])
                 if len(res['paths'])>=100:
                     res['more']=True
                     break
+        with self._lock:
+            if self._diag_files is not files or self._running and self._job_kind in ('apply','apply_queue'):
+                res.update(paths=[], more=False)
         return res

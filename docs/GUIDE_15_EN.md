@@ -1,6 +1,8 @@
-# SSD Gentle Refresh 15.0 • First measurements
+# SSD Gentle Refresh 15.0.1 • First measurements
 
-Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v15.0.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
+**v15.0.1** The table shows up to 100 matching files. Selection includes every matching queued file, even beyond the preview. Incomplete maps and target changes block selection. Scan again after refresh. Use the arrow keys, Home and End on the chart.
+
+Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v15.0.1.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
 
 ## 1. Overview and Scan
 
@@ -23,3 +25,9 @@ Select a slow region. With a matching NTFS scan map, the panel lists up to 100 o
 Confirming a region selection narrows the current queue without starting a write. In **Refresh**, review the target, files, V1–V4 method and write budget. If the queue and target differ, scan the intended folder again. Stop here for a read-only trial. Back up important files before starting an actual refresh.
 
 Compare runs in **History** and repeat measurements later to check how well an improvement holds up. Open **Settings** for SSD Lab preferences and updates. In-app installation remains disabled until a trusted publisher fingerprint is configured.
+
+## Unfinished operations
+
+If the final identity check failed after a move without an original SHA-256 digest, the application cannot prove that the contents match. Compare the file with a trusted backup. In Refresh, open the recovery journal, select **Dismiss unverified** and confirm. This closes only the entry. The file remains unchanged and is not marked verified. The action is unavailable for SHA-256 mismatches or mapping errors.
+
+If the journal write fails, processing stops. Check the log and file before retrying because the move may already have taken place.

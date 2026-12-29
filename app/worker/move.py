@@ -328,19 +328,20 @@ class WorkerMove:
                                        (old["jid"],clean_p))
                 rec["jid"] = self.session.jid
                 self.session.capture=False
-                self.session.phase("PENDING_VERIFY",first_mismatch=first_mismatch,retry_sha=post_sha if reason=='sha_mismatch' else None,data_only4=bool(self.cfg.get("data_only4")),sha=pre_sha,identity=snapshot,reason=reason,detail=str(detail))
-            self.moved_here.add((_path_key(clean_p),fsize,orig_mtime_ns))
-            self.pending_here.add((_path_key(clean_p),fsize,orig_mtime_ns))
+                self.session.phase("UNVERIFIED_IDENTITY" if reason=="final_identity_unverified" else "PENDING_VERIFY",first_mismatch=first_mismatch,retry_sha=post_sha if reason=='sha_mismatch' else None,data_only4=bool(self.cfg.get("data_only4")),sha=pre_sha,identity=snapshot,reason=reason,detail=str(detail))
             self.write_jsonl_record(rec)
             if self.log_file: self.log_file.flush()
             self.stats["pending_verify"] += 1
             self.stats["pending_bytes"] += fsize
             self.stats["moved_unverified"] += 1
-            if self.use_dry_queue:
+            if self.use_dry_queue and reason != "final_identity_unverified":
                 self.done_dry_indices.discard(file.item_idx)
-            self.write_csv_row(pt_id or self.alloc_pt_id(),cum_gib,size_mib,before_avg,before_p5,None,reason,"NTFS Move",clean_p)
+            self.write_csv_row(pt_id if pt_id is not None else self.alloc_pt_id(),cum_gib,size_mib,before_avg,before_p5,None,reason,"NTFS Move",clean_p)
             self.emit(_tr(self.lang,"[NTFS] Čeká na ověření","[NTFS] Pending verification")+f" · {clean_p} · {detail}\n","warn")
-            self.pending[(_path_key(clean_p),fsize,orig_mtime_ns)] = rec
+            self.moved_here.add(entry_key)
+            if pre_sha:
+                self.pending_here.add(entry_key)
+                self.pending[entry_key] = rec
 
         if audit.get("map_error"):
             self.stats["map_errors"]+=1
@@ -412,8 +413,20 @@ class WorkerMove:
                 return False
         else:
             sha_note = _tr(self.lang, "bez SHA kontroly", "no SHA check")
-        check_move_handle(locked_handle,snapshot)
-        x_guard(win_p,snapshot)
+        try:
+            check_move_handle(locked_handle,snapshot)
+            x_guard(win_p,snapshot)
+        except (OSError, SourceModifiedError, MoveSafetyStop, StopRequested) as exc:
+            reason = "final_identity_check" if pre_sha else "final_identity_unverified"
+            try:
+                pending_record(reason, exc)
+            except Exception as report_error:
+                raise MoveSafetyStop(f"NTFS · {clean_p} · {exc} · journal: {report_error}") from report_error
+            if not pre_sha and self.use_dry_queue:
+                self.done_dry_indices.add(file.item_idx)
+            if isinstance(exc, StopRequested):
+                raise
+            raise MoveSafetyStop(f"NTFS · {clean_p} · {exc}") from exc
         # No reporting or database calls before retiring this verified queue entry.
         if self.use_dry_queue:
             self.done_dry_indices.add(file.item_idx)

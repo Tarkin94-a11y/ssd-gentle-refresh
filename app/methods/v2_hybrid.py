@@ -39,6 +39,10 @@ class V2Hybrid:
         if needed > remaining:
             run.tbw_limit_reached = True
             run.stats['tbw_skipped'] += 1
+            row = file.cur_pt_id if file.cur_pt_id is not None else run.alloc_pt_id()
+            run.write_csv_row(row, file.cum_gib, file.size_mib, file.avg_mb, file.p5_mb,
+                              None, "skipped_tbw", "V2 fallback", file.clean_path)
+            file.file_csv_written = True
             run.emit(_tr(run.lang,
                 f"[TBW LIMIT - FALLBACK PŘESKOČEN] {needed / 2**30:.2f} GiB pro NTFS Move se nevejde do zbývajících {max(0, remaining) / 2**30:.2f} GiB (ponecháno ve frontě) | {file.clean_path}\n",
                 f"[TBW LIMIT - FALLBACK SKIPPED] {needed / 2**30:.2f} GiB for NTFS Move does not fit in remaining {max(0, remaining) / 2**30:.2f} GiB (kept in queue) | {file.clean_path}\n"), "warn")

@@ -4,9 +4,9 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v15.0_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v15.0.1_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != '3777da1ff0b46e5d90eb61875fb97d94b2e2ac3ed5db62f5c207170a47355bc4':
+if hashlib.sha256(raw).hexdigest() != 'c76ca55c8e09fc4e55efe061039e7509df5fd0e641289e0c8d7f118775144f20':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 if '--modules' in sys.argv:
     from modular_fixture import application as m
@@ -40,6 +40,7 @@ class Audit(unittest.TestCase):
         def handle_info(h,ref):
             obj=ref._obj
             st=self.st
+            obj.nNumberOfLinks=st.st_nlink
             obj.dwVolumeSerialNumber=st.st_dev
             obj.nFileIndexLow=st.st_ino
             obj.nFileSizeHigh=st.st_size>>32
@@ -76,7 +77,7 @@ class Audit(unittest.TestCase):
         k=self.k
         k.GetFileAttributesW.return_value=0
         def transfer(h,p,n,out,unused):
-            if h in (5,6): ctypes.memmove(p,b'abc',3)  # obsah nové zálohy po kolizi
+            if h in (6,7): ctypes.memmove(p,b'abc',3)  # obsah nové zálohy po kolizi
             out._obj.value=3
             return True
         k.ReadFile.side_effect=k.WriteFile.side_effect=transfer
@@ -96,7 +97,7 @@ class Audit(unittest.TestCase):
         with self.assertRaises(OSError): self.copy_file()
         self.fakeos.remove.assert_not_called()
     def test_retry_changed(self):
-        self.k.CreateFileW.side_effect=[1,2,3]
+        self.k.CreateFileW.side_effect=[1,2,3,4]
         def attempt(*args):
             if self.k.ReplaceFileW.call_count==1:
                 self.fakeos.lstat.return_value=NS(st_dev=77,st_file_attributes=0,st_size=4,st_ino=2,st_mtime_ns=2,st_nlink=1)
@@ -269,6 +270,30 @@ class Audit(unittest.TestCase):
         ctypes.set_last_error(5)
         with self.assertRaises(OSError) as exc: self.copy_file()
         self.assertEqual(exc.exception.winerror,5)
+    def test_failed_sort_leaves_selection(self):
+        a=self.api
+        a._last_dry_candidates=[dict(path='a',size=1,enabled=True)]
+        a._last_dry_meta=dict(target='folder')
+        a._dry_queue_ver=1
+        self.assertFalse(a.update_dry_queue_selection(['a'],'keep',True)['ok'])
+        with patch.object(m,'sort_dry_candidates',side_effect=ValueError('bad sort')):
+            self.assertFalse(a.update_dry_queue_selection(['a'],'avg',1)['ok'])
+        self.assertTrue(a._last_dry_candidates[0]['enabled'])
+        self.assertEqual(a._dry_queue_ver,1)
+
+    def test_failure_after_matching_sha_is_pending(self):
+        self.st.st_size=N
+        self.scan.side_effect=[(500,300,0,N,'sha'), (500,300,0,N,'sha')]
+        guard=m.check_move_handle
+        def final_check(*args):
+            if self.move.called and self.scan.call_count>=2:
+                raise m.SourceModifiedError('post-sha identity')
+            return guard(*args)
+        with patch.object(m,'check_move_handle',side_effect=final_check):
+            self.worker(method='move',verify_move_sha=True)
+        self.assertEqual(self.move.call_count,1)
+        self.assertIn('final_identity_check',Path(self.api._log_path).read_text(encoding='utf-8-sig'))
+
     def test_move_verify_record(self):
         self.scan.side_effect=[(500,300,0,N,'sha'),m.StopRequested()]
         self.st.st_size=N
@@ -325,13 +350,14 @@ class Audit(unittest.TestCase):
         self.k.CreateFileW.side_effect=create
         self.copy_file()
         calls=self.k.CreateFileW.call_args_list
-        self.assertEqual(len(calls),6)
+        self.assertEqual(len(calls),7)
         self.assertEqual(calls[4].args[0],calls[0].args[0])
-        self.assertTrue(calls[5].args[0].endswith('.ssdrefresh.bak'))
+        self.assertEqual(calls[5].args[0],calls[0].args[0])
+        self.assertTrue(calls[6].args[0].endswith('.ssdrefresh.bak'))
         self.assertNotEqual(calls[1].args[0],calls[2].args[0])
         self.fakeos.remove.assert_not_called()
         self.assertEqual([c.args[1] for c in self.k.SetFileInformationByHandle.call_args_list],[0,m.FileDispositionInfo])
-        self.assertEqual(self.k.SetFileInformationByHandle.call_args.args[0],6)
+        self.assertEqual(self.k.SetFileInformationByHandle.call_args.args[0],7)
     def test_shutdown_live_return(self):
         self.api._worker_thread=Mock(is_alive=lambda:True)
         self.assertIs(self.api._shutdown_graceful(0),False)
@@ -1055,6 +1081,21 @@ class LabIO(unittest.TestCase):
         self.assertEqual(Path(out).read_bytes(),b'old')
         self.assertEqual(self.path.read_bytes(),self.data)
         self.assertTrue(bak.exists())
+    def test_close_only_unverified_identity(self):
+        r=self.session()
+        st=self.path.stat()
+        for stage in ['UNVERIFIED_IDENTITY','PENDING_VERIFY']:
+            r.begin(str(self.path),'move',st.st_size,st.st_mtime_ns)
+            r.phase(stage,reason='final_identity_unverified',sha=None)
+            self.assertTrue(self.api.lab_recover(r.jid,'dismiss')['ok'])
+            entry=r.db.execute('select stage,closed from journal where id=?',(r.jid,)).fetchone()
+            self.assertEqual(tuple(entry),('DISMISSED_UNVERIFIED',1))
+        for reason,sha in [('sha_mismatch',None),('final_identity_unverified','abc'),('mapping_error',None)]:
+            r.begin(str(self.path),'move',st.st_size,st.st_mtime_ns)
+            r.phase('PENDING_VERIFY',reason=reason,sha=sha)
+            self.assertIn('error',self.api.lab_recover(r.jid,'dismiss'))
+        self.assertEqual(self.path.read_bytes(),self.data)
+
     def test_pending_manual(self):
         r=self.session()
         st=self.path.stat()

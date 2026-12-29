@@ -23,7 +23,7 @@ async function auto131(){
  }catch(e){showToast(String(e),'err')}finally{btn.disabled=state.running||full4Active();btn.textContent='Auto'}
 }
 function plot131(c,d,prev,slot=-1){
- const g=c.getContext('2d'), w=c.width,h=c.height,X=i=>72+i*(w-100)/511;
+ const g=c.getContext('2d'), w=1000,h=340,X=i=>72+i*(w-100)/511;
  g.textAlign='left';g.fillStyle='#0c1625';g.fillRect(0,0,w,h);
  const peak=Math.max(1,...d.curve,...(prev?.curve||[])),top=Math.ceil(peak/100)*100;
  const Y=v=>h-46-v/top*(h-110);
@@ -53,9 +53,23 @@ function plot131(c,d,prev,slot=-1){
 }
 let previous131=null;
 function benchKey131(d){return JSON.stringify([d.guid,d.layout_id,d.vol_serial,d.total,d.sector,d.block,d.benchmark])}
+let stopBenchmark151=null;
+function cancelBenchmark151(){
+ if(stopBenchmark151)stopBenchmark151();
+ stopBenchmark151=null;
+}
+function benchmarkOffset15(d,i){
+ const block=BigInt(d.block),total=BigInt(d.total),n=total/block;
+ const count=n<512n?n:512n,step=512n*block;
+ const request=(BigInt(i)*count+511n)/512n;
+ return Number((d.benchmark==='sample'?(n-1n)*request/(count>1n?count-1n:1n):
+  (BigInt(i)*total+step-1n)/step)*block);
+}
 async function benchmark131(b,gen){
  const api=api12(),root=$('targetInput').value.trim().replace(/^([a-z]:)$/i,'$1\\');
- const valid=()=>gen===xgen&&$('lab20').open;
+ let disposed=false;
+ const valid=()=>!disposed&&gen===xgen&&$('lab20').open;
+ const sameTarget=()=>normDriveVal($('targetInput').value)===normDriveVal(root);
  b.innerHTML='<h3>Benchmark · '+xe(root)+' · '+t('benchmark.read_only')+'</h3><p>'+
  t('benchmark.choose_drive_root_run_as_administrator_reads')+
  '</p><div class="xline"><select class="input" style="width:auto" id="bmSize">'+[64,128,256,512,1024,2048,4096,8192,16384].map(v=>'<option value="'+v+'" '+(v===8192?'selected':'')+'>'+(v<1024?v+' KiB':v/1024+' MiB')+'</option>').join('')+
@@ -71,14 +85,28 @@ async function benchmark131(b,gen){
  const hint=cs15('Po dokončení měření vyberte bod v grafu.','Select a point on the completed chart.');
  const heading=cs15('Nejpomalejší oblasti','Slowest regions');
  regions.innerHTML='<b>'+heading+'</b><small>'+hint+'</small>';
+ const scale=Math.max(1,Math.min(4,window.devicePixelRatio||1));
+ canvas.width=Math.round(1000*scale);canvas.height=Math.round(340*scale);
  const ctx=canvas.getContext('2d');
+ ctx.setTransform(canvas.width/1000,0,0,canvas.height/340,0,0);
+ canvas.tabIndex=0;canvas.setAttribute('role','slider');
+ canvas.setAttribute('aria-label',cs15('Oblast grafu, výběr šipkami','Chart region, select with arrow keys'));
+ canvas.setAttribute('aria-valuemin','0');canvas.setAttribute('aria-valuemax','511');
+ canvas.setAttribute('aria-valuenow','0');canvas.setAttribute('aria-disabled','true');
  ctx.fillStyle='#a5b8d0';ctx.font='18px Segoe UI';ctx.textAlign='center';
  ctx.fillText(cs15('Po spuštění se zde zobrazí průběh čtení','Start a test to display read speeds'),500,170);
- let current=null,pending=false,selected=-1,request=0;
+ let current=null,pending=false,selected=-1,request=0,timer,cycle=0,lastKey='',busy=false;
+ stopBenchmark151=()=>{disposed=true;clearTimeout(timer);cycle++;request++;canvas.onjob15=null};
+ const stale=cs15('Probíhá jiná úloha nebo se změnilo měření. Po dokončení vyber oblast znovu.','Another task is running or the measurement changed. Select the region again when idle.');
+ const empty=cs15('Tato oblast nebyla změřena.','This region was not measured.');
  const base=d=>previous131&&benchKey131(previous131)===benchKey131(d)?previous131:null;
  async function inspect(slot){
   const d=current,seq=++request;
-  if(!valid()||!d||d.status!=='OK'||!Number.isFinite(d.curve[slot]))return;
+  if(!valid()||!d||d.status!=='OK')return;
+  if(state.running||busy){paths.textContent=stale;return}
+  if(!Number.isFinite(d.curve[slot])){paths.textContent=empty;return}
+  canvas.setAttribute('aria-valuenow',String(slot));
+  canvas.setAttribute('aria-valuetext',d.curve[slot]+' MB/s · '+(benchmarkOffset15(d,slot)/2**30).toFixed(2)+' GiB');
   selected=slot;
   plot131(canvas,d,base(d),slot);
   regions.querySelectorAll('button').forEach(el=>el.classList.toggle('chosen',+el.dataset.slot===slot));
@@ -89,11 +117,10 @@ async function benchmark131(b,gen){
    const note=cs15('Průnik s posledním skenem NTFS. Výběr ve frontě se nemění.','Overlap with the last NTFS scan. Queue selection is unchanged.');
    const missing=cs15('Chybí odpovídající mapa. Spusťte sken souborů se zapnutou historií na stejném svazku.','No matching map. Run a file scan with history enabled on this volume.');
    paths.innerHTML='<div class="xline"><b>'+xe(d.curve[slot])+' MB/s '+(r.first!=null?' · LBA '+xe(r.first)+' – '+xe(r.last):'')+'</b><div class="xline">'+
-    xbtn(cs15('Sken souborů','File scan'),'page15(2)')+xbtn(t('tabQueueFmt',{n:state.dryQueue.count||0}),'switchTab(&quot;queue&quot;)')+'</div></div><small>'+
-    (r.error?missing:note+' '+xe(r.target)+(r.truncated?cs15(' · Částečný seznam',' · Partial list'):''))+'</small>';
+    xbtn(cs15('Sken souborů','File scan'),'page15(2)')+xbtn(t('tabQueueFmt',{n:state.dryQueue.count||0}),'reviewQueue15()')+'</div></div><small>'+
+    (r.error?(r.error==='stale'?stale:r.error==='slot'?empty:missing):note+' '+xe(r.target)+(r.truncated?(r.map_partial?cs15(' · Neúplná mapa, výběr zakázán',' · Incomplete map, selection disabled'):cs15(' · Prvních 100 souborů, výběr zahrne všechny shody',' · First 100 files, selection includes all matches')):''))+'</small>';
    if(!r.error)paths.innerHTML+=r.paths.length?xtable([t('heatmap.file'),cs15('Překryv (KiB)','Overlap (KiB)')],r.paths.map(([p,n])=>[xe(p),xn(n/1024)])):cs15('V oblasti nejsou žádné soubory z mapy.','No indexed files in this region.');
-   if(!r.error&&r.paths.length&&ezQueueMatches(root)&&!state.running){
-    const pathsInRegion=new Set(r.paths.map(([p])=>normDriveVal(p)));
+   if(state.uiMode!=='ez'&&!xo.diagnostic&&!r.error&&r.can_select&&!r.map_partial&&r.paths.length&&ezQueueMatches(r.target)&&!state.running&&sameTarget()){
     const btn=document.createElement('button');
     btn.className='btn btn-primary';
     btn.textContent=cs15('Vybrat ve frontě jen soubory z oblasti','Select only matching queued files');
@@ -101,26 +128,49 @@ async function benchmark131(b,gen){
      btn.disabled=true;
      try{
       const version=state.dryQueueVer;
-      await loadQueueTab();
-      const ready=()=>seq===request&&valid()&&!state.running&&!queueWrites&&version===state.dryQueueVer&&itemVersion===version&&ezQueueMatches(root);
-      if(!ready())return xnote(t('queue.review_updated_queue'));
-      const hits=state.queueItems.filter(it=>pathsInRegion.has(normDriveVal(it.path)));
-      if(!hits.length)return xnote(cs15('V této oblasti není žádný soubor z fronty.','No queued file in this region.'));
-      if(!await confirm131(cs15('Nahradit výběr ve frontě? Počet souborů: ','Replace the current queue selection? Files: ')+hits.length+' / '+state.queueItems.length+' · '+gib12(hits.reduce((n,f)=>n+f.size,0))+' GiB'))return;
-      if(!ready())return xnote(t('queue.review_updated_queue'));
-      state.queueItems.forEach(it=>it.enabled=pathsInRegion.has(normDriveVal(it.path)));
-      renderQueueTable();
-      await persistQueueSelection();
-      if(valid()&&seq===request){$('queueSearch').value='';switchTab('queue')}
-     }catch(e){xnote(String(e))}finally{btn.disabled=false}
+      const versionOK=()=>!xo.diagnostic&&seq===request&&valid()&&sameTarget()&&!state.running&&!state.starting&&!queueWrites&&version===state.dryQueueVer&&itemVersion===version&&ezQueueMatches(r.target);
+      if(!await loadQueueTabInner()){
+       if(valid())xnote(t('queue.review_updated_queue'));
+       return
+      }
+      if(!valid())return;
+      if(!versionOK())return xnote(t('queue.review_updated_queue'));
+      const plan=await api.benchmark_files15(d.stamp,slot,true);
+      if(!valid())return;
+      if(!versionOK()||plan.version!==version||!plan.can_select||!Array.isArray(plan.disabled))
+       return xnote(plan.map_partial?cs15('Neúplná mapa. Výběr se nezměnil.','Incomplete map. Selection unchanged.'):t('queue.review_updated_queue'));
+      if(!plan.count)return xnote(cs15('V této oblasti není žádný soubor z fronty.','No queued file in this region.'));
+      if(!await confirm131(cs15('Nahradit výběr ve frontě? ','Replace the current queue selection? ')+plan.target+' · '+plan.count+' / '+state.queueItems.length+' · '+gib12(plan.size)+' GiB'))return;
+      if(!valid())return;
+      if(!versionOK())return xnote(t('queue.review_updated_queue'));
+      const disabled=new Set(plan.disabled);
+      state.queueItems.forEach(it=>it.enabled=!disabled.has(it.path));
+      if(!await persistQueueSelection('keep',{stamp:d.stamp,run_id:plan.run_id}))return;
+      if(valid()&&seq===request&&sameTarget()){
+       $('queueSearch').value='';
+       restoreGames(state.dryQueue);
+       $('targetInput').value=state.dryQueue.target;
+       highlightActiveDrive();
+       reviewQueue15()
+      }
+     }catch(e){if(valid())xnote(String(e))}finally{btn.disabled=false}
     };
     paths.append(btn)
    }
   }catch(e){if(valid()&&seq===request)paths.textContent=String(e)}
  }
  canvas.onclick=e=>{
-  const x=e.offsetX*canvas.width/canvas.clientWidth;
+  const x=e.offsetX*1000/canvas.clientWidth;
   if(x>=72&&x<=972)inspect(Math.round((x-72)*511/900))
+ };
+ canvas.onkeydown=e=>{
+  if(!current||current.status!=='OK')return;
+  const dir={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1,Home:1,End:-1}[e.key];
+  if(!dir)return;
+  e.preventDefault();
+  let i=e.key==='Home'?0:e.key==='End'?511:selected+dir;
+  while(i>=0&&i<512&&!Number.isFinite(current.curve[i]))i+=dir;
+  if(i>=0&&i<512)inspect(i)
  };
  function listRegions(d){
   regions.innerHTML='<b>'+heading+'</b><small>'+hint+'</small>';
@@ -130,11 +180,11 @@ async function benchmark131(b,gen){
    used.push(i);
    const button=document.createElement('button');
    button.dataset.slot=i;button.onclick=()=>inspect(i);
-   button.innerHTML='<span>≈ '+(i*d.total/512/2**30).toFixed(1)+' GiB</span><strong>'+Math.round(v)+' MB/s</strong>';
+   button.innerHTML='<span>≈ '+(benchmarkOffset15(d,i)/2**30).toFixed(1)+' GiB</span><strong>'+Math.round(v)+' MB/s</strong>';
    regions.append(button);
    if(used.length===3)break;
   }
-  if(used.length)inspect(selected>=0?selected:used[0]);
+  if(used.length&&!busy&&!state.running)inspect(Number.isFinite(d.curve[selected])?selected:used[0]);
  }
  if(!/^[a-z]:\\$/i.test(root)){
   $('bmGo').hidden=true;
@@ -151,27 +201,43 @@ async function benchmark131(b,gen){
   current=d;
   const prev=previous131&&benchKey131(previous131)===benchKey131(d)?previous131:null;
   plot131(canvas,d,prev,selected);
-  if(d.status==='OK')listRegions(d);
+  const key=d.stamp+'|'+d.status;
+  canvas.setAttribute('aria-disabled',String(d.status!=='OK'||busy));
+  if(key!==lastKey){
+   lastKey=key;
+   if(d.status==='OK')listRegions(d)
+  }
   $('bmPin').disabled=d.status!=='OK';$('bmPng').disabled=false;
   $('bmStats').textContent='Min '+d.minimum.toFixed(1)+'   ·   AVG '+d.avg.toFixed(1)+'   ·   Max '+d.maximum.toFixed(1)+'   ·   P5 '+(d.p5??'–')+' MB/s   |   '+t('benchmark.latency')+' Ø '+d.latency.toFixed(3)+' / max '+d.max_ms.toFixed(2)+' ms';
   $('bmDelta').textContent=prev&&prev.stamp===d.stamp?t('benchmark.baseline_saved'):prev&&d.status==='OK'&&prev.avg>0&&Number.isFinite(d.avg/prev.avg)?'Δ AVG '+((d.avg/prev.avg-1)*100).toFixed(1)+' %':previous131&&!prev?t('benchmark.device_settings_differ'):''
  }
  async function refresh(){
   if(!valid())return;
-  const {data:d,active}=await api.diag_view('benchmark');
-  if(!valid())return;
+  clearTimeout(timer);
+  const tick=++cycle;
+  const {data:d,active,busy:working}=await api.diag_view('benchmark');
+  if(!valid()||tick!==cycle)return;
+  const wasBusy=busy;
+  busy=!!(working||active||state.running);
+  canvas.setAttribute('aria-disabled',String(busy||d.status!=='OK'));
+  if(busy&&!wasBusy&&!active){request++;paths.textContent=stale}
+  if(wasBusy&&!busy&&d.status==='OK'&&current?.stamp===d.stamp&&lastKey===d.stamp+'|OK'){
+   const first=regions.querySelector('button');
+   if(first)inspect(selected>=0?selected:+first.dataset.slot)
+  }
   const running=active&&!!d.benchmark;
   $('bmPause').disabled=$('bmStop').disabled=!running;
-  $('bmGo').disabled=active||pending||state.running;
-  $('bmSize').disabled=$('bmMode').disabled=active||pending;
-  if(d.benchmark&&normDriveVal(d.target)===normDriveVal(root)){
+  $('bmGo').disabled=busy||pending;
+  $('bmSize').disabled=$('bmMode').disabled=busy||pending;
+  if(d.benchmark&&normDriveVal(d.target)===normDriveVal(root).slice(0,3)){
    if(!current&&d.block){$('bmSize').value=String(d.block/1024);$('bmMode').value=d.benchmark}
    $('bmStatus').textContent=d.target+' · Disk '+d.disk+' · '+d.status+' · '+percent131(d.done,d.goal||d.total,1)+' % · '+(d.done/2**30).toFixed(3)+' GiB'+(d.temp?' · '+d.temp+' °C':'');
-   if(d.requests)paint(d)
+   if(d.requests&&(d.status!=='OK'||lastKey!==d.stamp+'|'+d.status))paint(d)
    else if(!current){$('bmChart').getContext('2d').clearRect(0,0,1000,340)}
   }
-  if(active||state.running)setTimeout(()=>refresh().catch(e=>xnote(String(e))),550)
+  if(busy)timer=setTimeout(()=>refresh().catch(e=>{if(valid())xnote(String(e))}),550)
  }
+ canvas.onjob15=()=>refresh().catch(e=>{if(valid())xnote(String(e))});
  $('bmGo').onclick=async()=>{
   if(pending)return;
   pending=true;$('bmGo').disabled=true;xnote('');
@@ -185,10 +251,10 @@ async function benchmark131(b,gen){
    const r=await api.diag_start(root,v.info,0,20,false,10000,0,false,m,k);
    if(!valid())return;
    if(!r.ok)return xnote(r.error);
-   current=null;selected=-1;request++;regions.textContent=hint;paths.textContent='';$('bmPin').disabled=$('bmPng').disabled=true;
+   current=null;selected=-1;request++;regions.innerHTML='<b>'+heading+'</b><small>'+hint+'</small>';paths.textContent='';$('bmPin').disabled=$('bmPng').disabled=true;
    $('bmStatus').textContent='…';$('bmStats').textContent=$('bmDelta').textContent='';
-   $('bmChart').width=1000;
-  }catch(e){xnote(String(e))}finally{pending=false;if(valid())await refresh()}
+   lastKey='';ctx.clearRect(0,0,1000,340);
+  }catch(e){if(valid())xnote(String(e))}finally{pending=false;if(valid())await refresh()}
  };
  await refresh()
 }

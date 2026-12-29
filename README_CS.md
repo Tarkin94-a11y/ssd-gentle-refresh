@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-15.0-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-15.0.1-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -37,15 +37,15 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[v15.0 · Průvodce novým režimem Pro](docs/GUIDE_15_CS.md)**
+**[v15.0.1 · Průvodce novým režimem Pro](docs/GUIDE_15_CS.md)**
 
 Vyber disk, proskenuj složku a před zápisem zkontroluj frontu. V benchmarku můžeš vybrat pomalou oblast a dohledat soubory z odpovídajícího skenu NTFS. Průvodce je dál v horní liště.
 
 [![Přehled disků s ukázkovými daty](assets/screenshots/v15.0/cs/overview.png)](assets/screenshots/v15.0/cs/overview.png)
 
-EXE není digitálně podepsané. Aktualizátor kontroluje SHA-256 staženého souboru. Bez otisku certifikátu vydavatele je instalace aktualizací z aplikace vypnutá. Ochrany Windows ponech zapnuté. [Testy v15.0](docs/TESTS_15_0.md) · [Odinstalování](docs/UNINSTALL.md) · [Soukromí](PRIVACY.md) · [Zásady podepisování](CODE_SIGNING.md) · [Sestavení](docs/BUILD_12.md)
+EXE není digitálně podepsané. Aktualizátor kontroluje SHA-256 staženého souboru. Bez otisku certifikátu vydavatele je instalace aktualizací z aplikace vypnutá. Ochrany Windows ponech zapnuté. [Testy v15.0.1](docs/TESTS_15_0_1.md) · [Odinstalování](docs/UNINSTALL.md) · [Soukromí](PRIVACY.md) · [Zásady podepisování](CODE_SIGNING.md) · [Sestavení](docs/BUILD_12.md)
 
-**[Stabilní verze pro Windows x64 · v15.0](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v15.0)** · [Ochrany Windows](docs/GUIDE_11_3_CS.md) · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Podrobný changelog](docs/RELEASES_CS.md)
+**[Poslední veřejné vydání pro Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest)** · [Ochrany Windows](docs/GUIDE_11_3_CS.md) · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Podrobný changelog](docs/RELEASES_CS.md)
 
 ## České návody
 
@@ -181,10 +181,10 @@ V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v15.0_webview.py
+pythonw .\src\ssd_gentle_refresh_v15.0.1_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v15.0.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v15.0.1.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Spuštění testů
 

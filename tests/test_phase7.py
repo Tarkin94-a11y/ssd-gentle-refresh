@@ -65,10 +65,16 @@ class MethodBoundaries(unittest.TestCase):
             written_out[0] = 1
             raise m.InsufficientSpaceError('test')
 
+        self.run.write_csv_row = Mock()
+        self.file.cur_pt_id = 17
+        self.file.cum_gib = self.file.size_mib = 0.1
+        self.file.avg_mb = self.file.p5_mb = 100
         with patch.object(m, 'refresh_single_file_replace', side_effect=partial):
             self.assertFalse(m.V2Hybrid.apply(self.run, None))
         self.assertEqual(self.run.stats['refreshed_bytes'], 1)
         self.assertEqual(self.run.stats['tbw_skipped'], 1)
+        self.assertEqual(self.run.write_csv_row.call_args.args[6], 'skipped_tbw')
+        self.assertTrue(self.file.file_csv_written)
         self.assertEqual(self.run.bytes_since_cooldown, 1)
         self.assertTrue(self.run.emit.call_args.args[0].endswith('\n'))
         self.run.move_candidate.assert_not_called()

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v15.0</title>
+<title>SSD Gentle Refresh v15.0.1</title>
 <style>
 /* @include css/theme.css */
 /* @include css/controls.css */
@@ -25,7 +25,7 @@
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v15.0</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v15.0.1</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">{{brandSub}}</div>
       </div>
     </div>
@@ -58,6 +58,10 @@
     <div id="drive15"><select class="select" id="pick15" onchange="pickDrive15(this.value)"></select>
       <div id="capacity15"></div><div id="health15"></div>
       <button class="btn btn-sm" id="job15" hidden onclick="jobView15()"></button>
+    </div>
+    <div id="actions15" hidden>
+      <button class="btn btn-sm" id="pause15" onclick="togglePause()"></button>
+      <button class="btn btn-sm btn-danger" id="stop15" onclick="stopJob()"></button>
     </div>
     <nav id="nav15"></nav>
   </section>

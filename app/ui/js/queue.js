@@ -57,18 +57,19 @@ function syncDryQueue(q, ver) {
   if (changed && $("tab-queue")?.classList.contains("active")) loadQueueTab();
 }
 
-async function loadQueueTab(){try{return await loadQueueTabInner()}catch(e){failure131(e)}}
+async function loadQueueTab(){try{return await loadQueueTabInner()}catch(e){failure131(e);return false}}
 async function loadQueueTabInner() {
   if (!state.ready || !window.pywebview?.api?.get_dry_queue_items) return;
   if(queueWrites)return;
   const read=++queueRead;
   const res = await window.pywebview.api.get_dry_queue_items();
-  if(queueWrites||read!==queueRead||!res?.ok||res.dry_queue_ver<state.dryQueueVer)return;
+  if(!res?.ok)throw new Error(res?.error||t('queue.review_updated_queue'));
+  if(queueWrites||read!==queueRead||res.dry_queue_ver<state.dryQueueVer)return false;
   if(res.dry_queue_ver>state.dryQueueVer)syncDryQueue(res.dry_queue,res.dry_queue_ver);
   itemVersion=res.dry_queue_ver;
   if (!res || !res.ok) return;
   state.queueItems = res.items || [];
-  renderQueueTable();
+  renderQueueTable();return true;
 }
 
 function renderQueueTable() {
@@ -123,25 +124,25 @@ function queueBusy(){
   showToast(t('queue.saving_selection_please_retry_shortly'),"warn");
   return true;
 }
-function persistQueueSelection(sortMode = "keep") {
+function persistQueueSelection(sortMode = "keep",region=null) {
   if(itemVersion!==state.dryQueueVer){
     showToast(t('queue.review_updated_queue'),"warn");
-    return loadQueueTab();
+    return loadQueueTab().then(()=>false);
   }
   const disabled=state.queueItems.filter(it=>!it.enabled).map(it=>it.path);
   const epoch=queueEpoch;
   queueWrites++;queueRead++;
   queueTail=queueTail.then(async()=>{
     if(epoch!==queueEpoch)return;
-    const res=await window.pywebview.api.update_dry_queue_selection(disabled,sortMode,itemVersion);
+    const res=await window.pywebview.api.update_dry_queue_selection(disabled,sortMode,itemVersion,region);
     if(!res?.ok)throw new Error(res?.error||"Queue");
     itemVersion=state.dryQueueVer=res.dry_queue_ver;
     state.dryQueue=res.dry_queue;
     renderDryQueue(res.dry_queue);
-    updateStartButton();
+    updateStartButton();return true;
   }).catch(e=>{
     queueEpoch++;itemVersion=-1;
-    showToast(String(e),"err");
+    showToast(String(e),"err");return false;
   }).finally(async()=>{
     queueWrites--;
     if(!queueWrites && itemVersion===-1){

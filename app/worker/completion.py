@@ -203,9 +203,11 @@ class WorkerCompletion:
                     self.emit(_tr(self.lang,'Ochrana systému · vynecháno: ','System protection · skipped: ')+str(self.session.data['protected_paths'])+'\n','info')
         except Exception as exc:
             report_fault(exc)
+        finished_scan = False
         if self.session:
             try:
                 self.session.finish(self.stats,self.final_msg)
+                finished_scan = True
                 if self.session.strict and self.session.data.get('warning'):
                     self.safety_reason=self.final_msg=self.session.data['status']
                     self.launch_auto_trim_drive=None
@@ -231,6 +233,8 @@ class WorkerCompletion:
         if self.api._closing:
             self.api._cleanup_temp()
         with self.api._lock:
+            if self.apply_mode and getattr(self.api,'_diag_files',None):
+                self.api._diag_files = dict(self.api._diag_files, stale15=True)
             if self.use_dry_queue and self.dry_queue_started:
                 remaining = [
                     cand for idx, cand in enumerate(self.dry_all_snapshot)
@@ -258,12 +262,19 @@ class WorkerCompletion:
                         self.api._dry_queue_ver+=1
                     if not self.safety_reason:
                         self.final_msg=_tr(self.lang,"Neúplný chráněný Scan. Zopakuj měření.","Incomplete protected Scan. Scan again.")
+                scan_id = None
+                if (can_publish_dry and finished_scan and self.scan_completed_ok and not self.stopped_by_user
+                        and not self.safety_reason and not self.stats["errors"] and not self.session.data.get("warning")
+                        and getattr(self.session, "diag", None)):
+                    scan_id = self.session.id
+                    self.api._diag_files = dict(self.session.diag, run_id=scan_id, complete=True)
                 if can_publish_dry:
                     if self.session and self.scan_completed_ok and not self.stopped_by_user:
                         self.api._review=dict(mode='DRY-RUN',id=self.session.id,stats=self.stats,warning=bool(x_health(self.session.data['before']) or self.session.data.get('warning') or self.session.data.get('alarm')))
                     if self.dry_candidates:
                         self.api._last_dry_candidates = self.dry_candidates
                         self.api._last_dry_meta = {
+                            "scan_run_id": scan_id,
                             "min_age":self.cfg['x20'].get('min_age',0) if self.cfg.get('x20') else 0,
                             **(game_settings(self.session.opt) if self.session and self.session.opt.get('game_root') else {}),
                             "full4":bool(self.cfg.get('full4')),

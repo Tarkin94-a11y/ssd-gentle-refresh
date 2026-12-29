@@ -82,7 +82,10 @@ function applyUiMode(mode, notifyBackend = false) {
   const m = mode === "ez" ? "ez" : "advanced";
   if (state.proTab && m==='ez' && state.uiMode==='ez') return;
   if(m!==state.uiMode){wiz.approved=false;wiz.stamp=''}
-  if(m==='ez')leave15();
+  if(m==='ez'){
+    state.proPage15={page:current15,inline:$('lab20').classList.contains('inline15')?xt:null};
+    leave15();
+  }
   state.uiMode = m;
   if(m==='advanced'&&state.ready&&xo.auto_profile&&!manualProfile)autoProfile();
   document.body.classList.toggle("ui-ez", m === "ez");
@@ -98,7 +101,12 @@ function applyUiMode(mode, notifyBackend = false) {
     scheduleEzVolume();
   } else if (state.proTab) {
     $('chkAutoScroll').checked=state.proScroll;
-    switchTab(state.proTab);
+    const saved=state.proPage15;
+    state.proPage15=null;
+    if($('lab20').open)$('lab20').close();
+    if(saved?.inline!=null)inline15(saved.inline);
+    else if(saved?.page===0)page15(0);
+    else switchTab(state.proTab);
     setLogFilter(state.proFilter || 'all');
     state.proTab=null;
   }

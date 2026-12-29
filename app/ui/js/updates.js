@@ -42,7 +42,7 @@ function firstSetup111(){
 }
 function renderUpdates(b){
  const info=state.lastInitInfo,stable=!!(info?.stable&&info?.can_install&&info?.publisher_ready!==false);
- b.innerHTML='<h3>GitHub Releases · v'+xe(info?.version||'15.0')+'</h3><p>'+
+ b.innerHTML='<h3>GitHub Releases · v'+xe(info?.version||'15.0.1')+'</h3><p>'+
  t('updates.no_account_needed_checks_read_github_metadata')+'</p>'+
  updateOption('checkStartup',t('updates.check_at_startup'),xo.check_updates)+
  updateOption('autoDownload111',t('updates.automatically_download_after_startup_check'),xo.auto_download)+
@@ -114,7 +114,9 @@ async function startupUpdate(){
    else showToast(r.tag+t('updates.downloaded_verified'),'ok')
   }
   if(!state.running&&!document.querySelector('dialog[open],#modalBg.open')){
-   $('lab20').showModal();await xrender(5);displayRelease($('releaseResult'),r)
+   if(state.uiMode==='ez'){$('lab20').showModal();await xrender(5)}
+   else await inline15(5);
+   if(xt===5&&$('lab20').open)displayRelease($('releaseResult'),r)
   }
  }catch(e){/* Offline startup stays quiet. */}
 }

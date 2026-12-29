@@ -213,7 +213,7 @@ async function togglePause() {
 async function stopJob() {
   await window.pywebview.api.stop_job();
   $("btnStop").disabled = true;
-  $("btnPause").disabled = true;
+  $("btnPause").disabled = true;jobActions15();
 }
 
 async function runTrim(){

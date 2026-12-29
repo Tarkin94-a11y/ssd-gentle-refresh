@@ -8,6 +8,7 @@ function folds11(){return [
 ];}
 let layoutTimer11,ready11=false;
 async function updateNow11(){
+ if(state.uiMode!=='ez'&&!$('lab20').open){await inline15(5);if(xt===5&&$('lab20').open)await checkRelease();return}
  if($('lab20').classList.contains('inline15')){await xrender(5);if(xt===5)await checkRelease();return}
  if($('lab20').open)return;
  $('lab20').showModal();

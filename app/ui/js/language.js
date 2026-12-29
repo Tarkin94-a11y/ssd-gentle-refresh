@@ -1,5 +1,4 @@
 function applyStaticI18n() {
-  $('btnTray').setAttribute('aria-label',t('trayTitle'));
   for(const [selector,caption] of [['.ui-mode-switch',t('language.mode')],['.lang-switch:not(.ui-mode-switch)',t('language.language')],['#ezDrive',t('language.drive')],['#lab20 button[aria-label]',t('wizard.close')]]){
     document.querySelector(selector)?.setAttribute('aria-label',caption)
   }
@@ -28,6 +27,7 @@ function applyStaticI18n() {
   document.querySelectorAll("[data-i18n-title]").forEach(el => {
     const k = el.getAttribute("data-i18n-title");
     if (k) el.title = t(k);
+    if(el.id==='btnTray')el.setAttribute('aria-label',el.title);
   });
   document.querySelectorAll("[data-i18n-hint]").forEach(el => {
     const k = el.getAttribute("data-i18n-hint");

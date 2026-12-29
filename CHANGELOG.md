@@ -2,6 +2,33 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v15.0.1 · NTFS recovery, benchmark selection and Pro fixes
+
+### Refresh and recovery
+
+- If the final identity check fails after NTFS Move, processing stops. If the journal write also fails, the file stays in the queue. Check the file and log before retrying because the move may already have taken place.
+- Recovery can close an unverified identity entry when there was no original SHA-256 digest. This requires confirmation and leaves the file marked unverified. Pending digest checks and integrity mismatches remain protected.
+- V1 checks the NTFS link count again before replacement. V2 records write-budget skips in CSV. Selective moves reject missing speed measurements.
+
+### Benchmark and queue
+
+- The table previews up to 100 matches. Selection now includes every matching queued file, including those beyond the preview. Incomplete indexes, stale maps and target mismatches block selection.
+- Scan maps and queues share a run ID. Benchmark and Latency/LBA validate volume identity and partition geometry. Refresh invalidates old file positions. A failed save keeps the panel open.
+
+### Pro and Wizard
+
+- Returning from the Wizard restores the previous panel. Reset redraws the current settings. Job controls remain accessible across panels.
+- Improved light-theme contrast, narrow-window layout, keyboard focus, high-DPI charts and Czech and English labels. The benchmark stops polling when you leave it.
+- Manual checks include long-term measurements that are due. Future checks keep their scheduled dates.
+
+### Download and verification
+
+For Windows 10/11 x64, download `SSDGentleRefresh_v15.0.1.exe` and compare its SHA-256 with the accompanying checksum. The executable is unsigned. In-app installation remains disabled until a trusted publisher fingerprint is configured. Keep Windows protections enabled and back up important files before refresh.
+
+The same 654 regression tests passed on the modular application and the standalone script. All 526 WebView2 checks passed. Fault tests used simulated moves and device maps.
+
+[English guide](docs/GUIDE_15_EN.md) · [Czech guide](docs/GUIDE_15_CS.md) · [Test report](docs/TESTS_15_0_1.md)
+
 ## v15.0 · Eight panels for Pro
 
 Start with **Overview**, scan a folder and review its slow files in **Refresh**. The drive selector stays in view across Overview, Benchmark, Scan, Refresh, Heatmap, Games, History and Settings. New installations open in Pro. Saved mode preferences and the Wizard remain available.

@@ -207,7 +207,7 @@ class JobAPI:
         if apply_mode and opts['safe'] and os.path.normcase(os.path.abspath(raw_cfg.get('target') or abs_target))!=os.path.normcase(abs_target):
             return dict(ok=False,error=_tr(self._lang,'Cíl fronty se liší. Spusť nový Scan v4.','Queue target differs. Run a new v4 Scan.'))
         if opts['safe'] or opts['selective']:
-            if apply_mode and any(not c.get('identity') or (opts['selective'] and not c.get('ranges')) for _,c in enabled_pairs):
+            if apply_mode and any(not c.get('identity') or (opts['selective'] and (not c.get('ranges') or type(c.get('avg')) not in (int,float) or not math.isfinite(c['avg']) or c['avg']<=0)) for _,c in enabled_pairs):
                 return {'ok':False,'error':_tr(self._lang,'Opakuj chráněný DRY-RUN.','Repeat protected DRY-RUN.')}
         windows_plan={}
         if apply_mode and not xmode and 'windows113' in raw_cfg:

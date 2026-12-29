@@ -1,8 +1,11 @@
 async function xrender(tab){
+ cancelBenchmark151();
+ const navFocus=$('xnav').contains(document.activeElement);
  const gen=++xgen;xt=tab;xnote('');
  const tabs=[t('reports.settings'),t('reports.history_smart'),t('reports.schedule'),t('reports.recovery'),t('reports.help'),t('language.updates'),t('wizard.latency_lba'),t('wizard.age_files'),t('wizard.coverage'),t('reports.budget'),t('wizard.results_v1_v4'),t('queue.games'),t('wizard.connection'),'Quick Scan','Benchmark'];
  $('xnav').innerHTML=tabs.map((v,i)=>xbtn(v,'xrender('+i+')','btn btn-sm '+(tab===i?'chosen':''))).join('');
  if($('lab20').classList.contains('inline15'))subnav15(tab);
+ if(navFocus)$('xnav').querySelector('.chosen')?.focus({preventScroll:true});
  $('xstate').textContent=t('reports.save_changes_before_switching_tabs');
  $('xfoot').innerHTML=[0,2].includes(tab)?xbtn(t('reports.save_settings'),'xsave()','btn btn-primary'):'';
  const b=$('xbody');b.scrollTop=0;b.textContent='…';
@@ -17,7 +20,7 @@ async function xrender(tab){
  const v=await window.pywebview.api.lab_view(xr,xq,xc);if(gen!==xgen)return;if(v.error){b.textContent=v.error;return}
  if(v.invalid)xnote(t('reports.skipped_damaged_records')+' · '+v.invalid);
  if(tab===2){b.innerHTML=xform(xplans())+'<p>'+xnum('hours',t('reports.scan_interval_hours'))+'</p>'+t('reports.only_while_app_open_no_automatic_refresh')+'<p>'+xe(xo.target)+' · '+xd(v.plan)+'</p>'+xbtn(t('reports.run_pending_checks_now'),'xnow()')+xtable([t('reports.when'),t('heatmap.file'),'Status'],v.due.map(d=>[d.boot?'Restart':xd(d.due),xe(d.path),d.done===1?'SHA ✓':d.done===-2?'⚠ SHA-256':d.done?'⚠':'…']));return}
- if(tab===3){const dMsg=xo.diagnostic?t('lab.blocked_by_diagnostics_only_mode_ssd_lab'):'';b.innerHTML=(v.incidents||[]).map(h=>'<div class="xline" style="border:1px solid currentColor;padding:10px;overflow-wrap:anywhere"><strong>'+t('reports.integrity_hold')+'</strong> '+xe(h.disk)+' · '+xe(h.stamp)+' · '+xe(h.reason)+' · '+xe(h.path)+'<br>'+t('reports.compare_file_trusted_backup_check_ntfs_after')+'</div>').join('')+xbtn(t('reports.find_tmp_bak_current_target'),'xfind()')+'<p>'+t('reports.unfinished_operations_recovery_creates_new_copy_beside')+'</p>'+(xo.diagnostic?'<p style="color:var(--amber);font-weight:600;">'+xe(dMsg)+'</p>':'')+xtable(['Status',t('hColPath'),''],v.journal.map(j=>[xe(j.stage)+'<br>'+xd(j.ts),xe(j.path)+'<br>'+xe(j.data.tmp)+'<br>'+xe(j.data.bak),(j.stage==='PENDING_VERIFY'?['compare','verify_v2']:['compare','resume','tmp','bak','dismiss']).map((a,i)=>{const dis=xo.diagnostic&&['tmp','bak'].includes(a);return xbtn(a==='verify_v2'?t('reports.finish_verification'):a==='dismiss'?t('reports.dismiss'):[t('reports.compare'),'Scan','+ TMP','+ BAK',t('reports.dismiss')][i],"xrecover("+j.id+",'"+a+"')",'btn btn-sm',dis,dis?dMsg:'')}).join(' ')]));return}
+ if(tab===3){const dMsg=xo.diagnostic?t('lab.blocked_by_diagnostics_only_mode_ssd_lab'):'';b.innerHTML=(v.incidents||[]).map(h=>'<div class="xline" style="border:1px solid currentColor;padding:10px;overflow-wrap:anywhere"><strong>'+t('reports.integrity_hold')+'</strong> '+xe(h.disk)+' · '+xe(h.stamp)+' · '+xe(h.reason)+' · '+xe(h.path)+'<br>'+t('reports.compare_file_trusted_backup_check_ntfs_after')+'</div>').join('')+xbtn(t('reports.find_tmp_bak_current_target'),'xfind()')+'<p>'+t('reports.unfinished_operations_recovery_creates_new_copy_beside')+'</p>'+(xo.diagnostic?'<p style="color:var(--amber);font-weight:600;">'+xe(dMsg)+'</p>':'')+xtable(['Status',t('hColPath'),''],v.journal.map(j=>[xe(j.stage)+'<br>'+xd(j.ts),xe(j.path)+'<br>'+xe(j.data.tmp)+'<br>'+xe(j.data.bak),(['PENDING_VERIFY','UNVERIFIED_IDENTITY'].includes(j.stage)&&j.data.reason==='final_identity_unverified'&&!j.data.sha?['dismiss_unverified']:j.stage==='PENDING_VERIFY'?['compare','verify_v2']:['compare','resume','tmp','bak','dismiss']).map((a,i)=>{const dis=xo.diagnostic&&['tmp','bak'].includes(a);return xbtn(a==='dismiss_unverified'?cs15('Uzavřít bez ověření','Dismiss unverified'):a==='verify_v2'?t('reports.finish_verification'):a==='dismiss'?t('reports.dismiss'):[t('reports.compare'),'Scan','+ TMP','+ BAK',t('reports.dismiss')][i],"xrecover("+j.id+",'"+a+"')",'btn btn-sm',dis,dis?dMsg:'')}).join(' ')]));return}
  if(!v.run){b.textContent=t('reports.run_scan_history_enabled_first');return}
  xr=v.run.id;const d=v.run.data;
  let s=xrunToolbar(v,d,'xrender(xt)','xnote');
@@ -44,15 +47,16 @@ async function xexport(noteTarget='xnote'){
  const out=(noteTarget==='hmNote'?hmNote:xnote);
  try{const result=await api12().lab_export(xr);out(result?.error||result)}catch(e){out(e)}
 }
-async function xnow(){try{const r=await window.pywebview.api.lab_tick(true);if(r.ok)$('lab20').close();else xnote(r.error||'Busy')}catch(e){failure131(e)}}
+async function xnow(){try{const r=await window.pywebview.api.lab_tick(true);if(r.ok)$('lab20').close();else xnote(r.error||cs15('Probíhá jiná úloha','Busy'))}catch(e){failure131(e)}}
 async function xfind(){try{xnote('…');const r=await window.pywebview.api.lab_find($('targetInput').value.trim());xnote(JSON.stringify(r,null,2))}catch(e){xnote(e)}}
 async function xrecover(id,a){
  const restore=['tmp','bak'].includes(a);
  if(restore&&xo.diagnostic){xnote(t('reports.blocked_by_diagnostics_only_mode'));return}
- if((restore||a==='dismiss')&&arguments[2]!==true){
- xnote(restore?t('reports.create_separate_copy_may_be_incomplete'):t('reports.dismiss_entry_without_deleting_files'));
- $('xfoot').innerHTML=xbtn(t('reports.confirm')+' '+a+' #'+id,"xrecover("+id+",'"+a+"',true)")+xbtn(t('modalCancel'),'xrender(3)');return}
+ if((restore||a==='dismiss'||a==='dismiss_unverified')&&arguments[2]!==true){
+ xnote(a==='dismiss_unverified'?cs15('Chybí původní SHA-256. Zkontroluj soubor proti záloze. Uzavřít záznam bez ověření a beze změny souboru?','Original SHA-256 unavailable. Compare with your backup. Close this entry without verifying or changing the file?'):restore?t('reports.create_separate_copy_may_be_incomplete'):t('reports.dismiss_entry_without_deleting_files'));
+ $('xfoot').innerHTML=xbtn(t('reports.confirm')+' '+(a==='dismiss_unverified'?t('reports.dismiss'):a)+' #'+id,"xrecover("+id+",'"+a+"',true)")+xbtn(t('modalCancel'),'xrender(3)');return}
  $('xfoot').innerHTML='';
+ if(a==='dismiss_unverified')a='dismiss';
  try{const r=await window.pywebview.api.lab_recover(id,restore?'restore':a,a);
  if(r.fragment&&restore){
    const desc=t('reports.unverified_backup_export_separately_as_unverified_fragment')+' '+r.size+' / '+(r.expected??'?')+' B';
@@ -63,6 +67,6 @@ async function xrecover(id,a){
    return
  }
  if(r.target){$('lab20').close();setMode(false);restoreGames();$('targetInput').value=r.target;highlightActiveDrive();return}
- if(a==='dismiss'||(a==='verify_v2'&&r.ok))await xrender(3);
+ if((a==='dismiss'||a==='verify_v2')&&r.ok)await xrender(3);
  xnote(r.error||r.out||(r.copies?JSON.stringify(r.copies,null,2):'OK'))}catch(e){xnote(e)}
 }

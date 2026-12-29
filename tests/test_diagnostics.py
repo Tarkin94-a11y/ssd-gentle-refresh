@@ -12,7 +12,7 @@ M=2**20
 class Diagnostics(unittest.TestCase):
     def setUp(self):
         self.data=dict(m.diag_new(),total=8*M,block=M,sector=512,base=M,length=6*M,
-                       fs='NTFS',disk=1,guid='vol',ranges=[],indexed=0)
+                       fs='NTFS',disk=1,guid='vol',layout_id='geometry',vol_serial=3,ranges=[],indexed=0)
         self.api=SimpleNamespace(_lock=threading.Lock(),_diag_files=self.data,_diag_raw={},
                    _diag_pair={},_running=False,_job_kind='',_admin_mode=True)
     def test_histogram_edges(self):

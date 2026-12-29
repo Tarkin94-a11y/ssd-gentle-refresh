@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v15.0
+# SSD Gentle Refresh v15.0.1
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "15.0"
+VERSION = "15.0.1"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -3643,9 +3643,11 @@ def refresh_single_file_replace(
 
         h_tmp = INVALID_HANDLE_VALUE
         try:
-            check_write_location(h_src,write_policy,True)
+            links = check_move_handle(h_src,expected_identity)
+            if links != 1:
+                raise SourceModifiedError("NTFS links changed before copy")
+            check_write_location(h_src,write_policy,True,links)
             if expected_identity:
-                check_move_handle(h_src,expected_identity)
                 x_guard(win_orig,expected_identity)
             live_attrs = kernel32.GetFileAttributesW(win_orig)
             if live_attrs != INVALID_FILE_ATTRIBUTES:
@@ -3853,7 +3855,7 @@ def refresh_single_file_replace(
                 cur_st_try.st_size != orig_st.st_size
                 or cur_st_try.st_mtime_ns != orig_st.st_mtime_ns
                 or (orig_st.st_ino and cur_st_try.st_ino != orig_st.st_ino)
-                or getattr(cur_st_try, "st_nlink", 1) > 1
+                or getattr(cur_st_try, "st_nlink", 0) != 1
             ):
                 raise SourceModifiedError(
                     _tr(
@@ -3863,10 +3865,11 @@ def refresh_single_file_replace(
                     )
                 )
             if run and getattr(run,'opt',{}).get('game_root'):watch_games12(run,True)
-            if write_policy:
-                with x_locked(win_orig,expected_identity) as current:
-                    check_move_handle(current,expected_identity)
-                    check_write_location(current,write_policy,True)
+            with x_locked(win_orig,expected_identity) as current:
+                links = check_move_handle(current,expected_identity)
+                if links != 1:
+                    raise SourceModifiedError("NTFS links changed before replacement")
+                check_write_location(current,write_policy,True,links)
             ok = kernel32.ReplaceFileW(
                 win_orig, win_tmp, win_bak, 0, None, None
             )
@@ -5882,7 +5885,10 @@ def diag_index(data,path,rows,ext,cs):
     if not cs or data.get('fs')!='NTFS' or not rows:return
     i=0
     for vcn,n,lcn in ext:
-        if lcn<0 or vcn<0 or n<=0 or (lcn+n)*cs>data['length']:continue
+        if lcn == -1 and vcn >= 0 and n > 0:continue
+        if lcn<0 or vcn<0 or n<=0 or (lcn+n)*cs>data['length']:
+            data['truncated']=True
+            continue
         lo=vcn*cs
         hi=lo+n*cs
         while i<len(rows) and sum(rows[i][:2])<=lo:i+=1
@@ -7091,10 +7097,9 @@ class XRun:
             try:
                 self.diag['status']=status
                 if self.cfg['apply']:
-                    self.api._diag_files['stale15'] = True  # Preserve the historical latency map.
-                    self.api._diag_pair={k:self.diag[k] for k in ('paired','pre','post','target','block')}
-                elif not self.cfg.get('xmode'):
-                    self.api._diag_files=self.diag
+                    with self.api._lock:
+                        self.api._diag_pair={k:self.diag[k] for k in ('paired','pre','post','target','block')}
+                # Scan maps are published atomically with the queue in WorkerCompletion.
             finally:
                 _X.run=None
                 try:
@@ -7408,6 +7413,10 @@ class V2Hybrid:
         if needed > remaining:
             run.tbw_limit_reached = True
             run.stats['tbw_skipped'] += 1
+            row = file.cur_pt_id if file.cur_pt_id is not None else run.alloc_pt_id()
+            run.write_csv_row(row, file.cum_gib, file.size_mib, file.avg_mb, file.p5_mb,
+                              None, "skipped_tbw", "V2 fallback", file.clean_path)
+            file.file_csv_written = True
             run.emit(_tr(run.lang,
                 f"[TBW LIMIT - FALLBACK PŘESKOČEN] {needed / 2**30:.2f} GiB pro NTFS Move se nevejde do zbývajících {max(0, remaining) / 2**30:.2f} GiB (ponecháno ve frontě) | {file.clean_path}\n",
                 f"[TBW LIMIT - FALLBACK SKIPPED] {needed / 2**30:.2f} GiB for NTFS Move does not fit in remaining {max(0, remaining) / 2**30:.2f} GiB (kept in queue) | {file.clean_path}\n"), "warn")
@@ -8095,14 +8104,14 @@ class DiagnosticAPI:
                 return dict(ok=False,error=str(exc))
         return dict(ok=True)
 
-    def benchmark_files15(self, stamp, slot):
+    def benchmark_files15(self, stamp, slot, selection=False):
         """Intersect the actual read requests with a scan snapshot. Never change selection."""
         if type(slot) is not int or not 0 <= slot < 512 or type(stamp) is not int:
             return dict(error='slot')
         with self._lock:
             d = getattr(self, '_bench131', {})
             files = self._diag_files
-            if (self._running or d.get('status') != 'OK' or d.get('stamp') != stamp
+            if (map_busy151(self) or d.get('status') != 'OK' or type(d.get('stamp')) is not int or d.get('stamp') != stamp
                     or d['curve'][slot] is None):
                 return dict(error='stale')
         total, block = d['total'], d['block']
@@ -8118,10 +8127,7 @@ class DiagnosticAPI:
             start = (slot * total + step-1) // step * block
             stop = min(total, ((slot+1) * total + step-1) // step * block)
         result = dict(first=start // d['sector'], last=(stop-1) // d['sector'], paths=[])
-        keys = ('disk','guid','vol_serial','layout_id','total','base','length','sector')
-        if (files.get('stale15') or not d.get('guid') or not d.get('layout_id') or files.get('fs') != 'NTFS'
-                or any(d.get(k) is None or files.get(k) != d[k] for k in keys)
-                or not files.get('ranges')):
+        if not map_identity151(d,files) or not files.get('ranges'):
             return dict(result, error='scan')
         hits = {}
         for a,b,path,_ in files['ranges']:
@@ -8131,12 +8137,38 @@ class DiagnosticAPI:
         result.update(paths=sorted(hits.items(), key=lambda pair:-pair[1])[:100],
                       truncated=bool(files.get('truncated') or len(hits)>100),
                       target=files.get('target',''))
-        return result
+        with self._lock:
+            if (map_busy151(self) or self._diag_files is not files or self._bench131 is not d
+                    or d.get('stamp') != stamp):
+                return dict(error='stale')
+            meta = getattr(self, '_last_dry_meta', None) or {}
+            run_id = files.get('run_id')
+            result['map_partial'] = bool(files.get('truncated'))
+            result['can_select'] = map_queue151(d,files,meta,stamp) and not getattr(self,'_opt20',{}).get('diagnostic')
+            if selection and result['can_select']:
+                queue = [(c['path'], c['size']) for c in self._last_dry_candidates]
+                result.update(version=self._dry_queue_ver, run_id=run_id)
+            else:
+                return result
+        # The table is a preview. Use all indexed overlaps for the actual queue.
+        keys_hit = {_path_key(path) for path in hits}
+        indexed = {_path_key(row[2]) for row in files['ranges']}
+        disabled, count, size = [], 0, 0
+        for path, length in queue:
+            key = _path_key(path)
+            if key not in indexed:
+                return dict(result, can_select=False, map_partial=True)
+            if key in keys_hit:
+                count += 1
+                size += length
+            else:
+                disabled.append(path)
+        return dict(result, disabled=disabled, count=count, size=size)
 
     def diag_view(self,raw=False,slot=-1,lba=''):
         with self._lock:
             if raw=='benchmark':
-                return dict(data=getattr(self,'_bench131',{}),active=self._running and self._job_kind=='benchmark')
+                return dict(data=getattr(self,'_bench131',{}),busy=self._running,active=self._running and self._job_kind=='benchmark')
             files=self._diag_files
             d=self._diag_raw if raw else files
             active=self._running and self._job_kind=='lba'
@@ -8153,14 +8185,17 @@ class DiagnosticAPI:
             b=((slot+1)*total+MAP_N-1)//MAP_N
         else:return res
         res.update(first=a//sector,last=(b-1)//sector)
-        if d.get('partition'):return res
-        if any(d[k]!=files.get(k) for k in ('disk','guid','total','base','sector')):return res
+        if d.get('partition') or files.get('stale15') or files.get('complete') is False:return res
+        if not map_identity151(d,files):return res
         for start,end,path,offset in files['ranges']:
             if start<b and end>a:
                 res['paths'].append([max(a,start)//sector,(min(b,end)-1)//sector,path,offset+max(0,a-start)])
                 if len(res['paths'])>=100:
                     res['more']=True
                     break
+        with self._lock:
+            if self._diag_files is not files or self._running and self._job_kind in ('apply','apply_queue'):
+                res.update(paths=[], more=False)
         return res
 
 
@@ -8740,6 +8775,28 @@ import os
 import time
 from typing import Any, Dict, List
 
+def map_identity151(d, files):
+    keys = ('disk','guid','vol_serial','layout_id','total','base','length','sector')
+    return (not files.get('stale15') and files.get('complete') is not False
+            and d.get('fs') == files.get('fs') == 'NTFS' and d.get('guid') and d.get('layout_id')
+            and all(d.get(k) is not None and type(d[k]) is type(files.get(k)) and d[k] == files[k] for k in keys))
+
+
+def map_queue151(bench, files, meta, stamp):
+    target = files.get('target')
+    return bool(type(stamp) is int and type(bench.get('stamp')) is int and stamp == bench['stamp']
+                and bench.get('status') == 'OK' and map_identity151(bench, files)
+                and files.get('complete') is True and not files.get('truncated') and files.get('ranges')
+                and files.get('run_id') and meta.get('scan_run_id') == files['run_id']
+                and not meta.get('stopped') and isinstance(target,str) and target.strip()
+                and isinstance(meta.get('target'),str) and meta['target'].strip()
+                and _path_key(meta['target']) == _path_key(target))
+
+
+def map_busy151(api):
+    return any(getattr(api,flag,False) for flag in ('_running','_starting','_closing','_probing'))
+
+
 class QueueAPI:
     def _begin_queue_edit(self):
         meta=getattr(self,'_last_dry_meta',None)
@@ -8910,23 +8967,34 @@ class QueueAPI:
             ver = self._dry_queue_ver
         return {"ok": True, "items": items, "meta": meta, "dry_queue": q, "dry_queue_ver": ver}
 
-    def update_dry_queue_selection(self, disabled_paths: List[str], sort_mode: str = "keep", expected_version=None) -> Dict[str, Any]:
+    def update_dry_queue_selection(self, disabled_paths: List[str], sort_mode: str = "keep", expected_version=None, region=None) -> Dict[str, Any]:
         with self._lock:
-            if expected_version != self._dry_queue_ver:
+            if type(expected_version) is not int or expected_version != self._dry_queue_ver:
                 return dict(ok=False,error=_tr(self._lang,"Fronta se změnila. Zkontroluj výběr.","Queue changed. Review selection."),
                             dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             if self._running or self._starting or self._closing or getattr(self,'_probing',False):
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze frontu měnit.", "Cannot modify queue while a job is running.")}
+            if region is not None:
+                files = self._diag_files
+                meta = self._last_dry_meta or {}
+                bench = getattr(self, '_bench131', {})
+                if (not isinstance(region, dict) or region.get('run_id') != files.get('run_id')
+                        or getattr(self,'_opt20',{}).get('diagnostic')
+                        or not map_queue151(bench, files, meta, region.get('stamp'))):
+                    return dict(ok=False,error=_tr(self._lang,'Mapa se změnila. Opakuj sken.','Map changed. Scan again.'))
             if not isinstance(disabled_paths, (list, tuple, set)):
                 return dict(ok=False,error='Invalid selection')
             if any(not isinstance(p,str) or not p.strip() for p in disabled_paths):
                 return dict(ok=False,error='Invalid path')
             old=self._begin_queue_edit()
-            dis_set = {_path_key(p) for p in disabled_paths}
-            for c in self._last_dry_candidates:
-                c["enabled"] = _path_key(c["path"]) not in dis_set
-            if sort_mode and sort_mode != "keep":
-                self._last_dry_candidates = sort_dry_candidates(self._last_dry_candidates, sort_mode)
+            try:
+                dis_set = {_path_key(p) for p in disabled_paths}
+                edited = [dict(c, enabled=_path_key(c["path"]) not in dis_set) for c in self._last_dry_candidates]
+                if sort_mode and sort_mode != "keep":
+                    edited = sort_dry_candidates(edited, sort_mode)
+            except Exception as exc:
+                return dict(ok=False,error=str(exc),dry_queue_ver=self._dry_queue_ver)
+            self._last_dry_candidates = edited
             self._dry_queue_ver += 1
             if not self._commit_queue_edit(old):
                 return dict(ok=False,error=self._queue_error,dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
@@ -8936,7 +9004,7 @@ class QueueAPI:
 
     def remove_dry_queue_items(self, paths: List[str], expected_version=None) -> Dict[str, Any]:
         with self._lock:
-            if expected_version != self._dry_queue_ver:
+            if type(expected_version) is not int or expected_version != self._dry_queue_ver:
                 return dict(ok=False,error=_tr(self._lang,"Fronta se změnila. Zkontroluj výběr.","Queue changed. Review selection."),
                             dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             if self._running or self._starting or self._closing or getattr(self,'_probing',False):
@@ -8965,7 +9033,7 @@ class QueueAPI:
 
     def clear_dry_queue(self, expected_version=None) -> Dict[str, Any]:
         with self._lock:
-            if expected_version != self._dry_queue_ver:
+            if type(expected_version) is not int or expected_version != self._dry_queue_ver:
                 return dict(ok=False,error=_tr(self._lang,"Fronta se změnila. Zkontroluj výběr.","Queue changed. Review selection."),
                             dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             if self._running or self._starting or self._closing or getattr(self,'_probing',False):
@@ -9175,7 +9243,7 @@ class JobAPI:
         if apply_mode and opts['safe'] and os.path.normcase(os.path.abspath(raw_cfg.get('target') or abs_target))!=os.path.normcase(abs_target):
             return dict(ok=False,error=_tr(self._lang,'Cíl fronty se liší. Spusť nový Scan v4.','Queue target differs. Run a new v4 Scan.'))
         if opts['safe'] or opts['selective']:
-            if apply_mode and any(not c.get('identity') or (opts['selective'] and not c.get('ranges')) for _,c in enabled_pairs):
+            if apply_mode and any(not c.get('identity') or (opts['selective'] and (not c.get('ranges') or type(c.get('avg')) not in (int,float) or not math.isfinite(c['avg']) or c['avg']<=0)) for _,c in enabled_pairs):
                 return {'ok':False,'error':_tr(self._lang,'Opakuj chráněný DRY-RUN.','Repeat protected DRY-RUN.')}
         windows_plan={}
         if apply_mode and not xmode and 'windows113' in raw_cfg:
@@ -9534,6 +9602,8 @@ class WorkerJournal:
                     ),
                     "warn",
                 )
+            if record.get('sha_status') in ('final_identity_check','final_identity_unverified'):
+                raise
 
     def write_csv_row(self,
         idx_num: int,
@@ -11213,19 +11283,20 @@ class WorkerMove:
                                        (old["jid"],clean_p))
                 rec["jid"] = self.session.jid
                 self.session.capture=False
-                self.session.phase("PENDING_VERIFY",first_mismatch=first_mismatch,retry_sha=post_sha if reason=='sha_mismatch' else None,data_only4=bool(self.cfg.get("data_only4")),sha=pre_sha,identity=snapshot,reason=reason,detail=str(detail))
-            self.moved_here.add((_path_key(clean_p),fsize,orig_mtime_ns))
-            self.pending_here.add((_path_key(clean_p),fsize,orig_mtime_ns))
+                self.session.phase("UNVERIFIED_IDENTITY" if reason=="final_identity_unverified" else "PENDING_VERIFY",first_mismatch=first_mismatch,retry_sha=post_sha if reason=='sha_mismatch' else None,data_only4=bool(self.cfg.get("data_only4")),sha=pre_sha,identity=snapshot,reason=reason,detail=str(detail))
             self.write_jsonl_record(rec)
             if self.log_file: self.log_file.flush()
             self.stats["pending_verify"] += 1
             self.stats["pending_bytes"] += fsize
             self.stats["moved_unverified"] += 1
-            if self.use_dry_queue:
+            if self.use_dry_queue and reason != "final_identity_unverified":
                 self.done_dry_indices.discard(file.item_idx)
-            self.write_csv_row(pt_id or self.alloc_pt_id(),cum_gib,size_mib,before_avg,before_p5,None,reason,"NTFS Move",clean_p)
+            self.write_csv_row(pt_id if pt_id is not None else self.alloc_pt_id(),cum_gib,size_mib,before_avg,before_p5,None,reason,"NTFS Move",clean_p)
             self.emit(_tr(self.lang,"[NTFS] Čeká na ověření","[NTFS] Pending verification")+f" · {clean_p} · {detail}\n","warn")
-            self.pending[(_path_key(clean_p),fsize,orig_mtime_ns)] = rec
+            self.moved_here.add(entry_key)
+            if pre_sha:
+                self.pending_here.add(entry_key)
+                self.pending[entry_key] = rec
 
         if audit.get("map_error"):
             self.stats["map_errors"]+=1
@@ -11297,8 +11368,20 @@ class WorkerMove:
                 return False
         else:
             sha_note = _tr(self.lang, "bez SHA kontroly", "no SHA check")
-        check_move_handle(locked_handle,snapshot)
-        x_guard(win_p,snapshot)
+        try:
+            check_move_handle(locked_handle,snapshot)
+            x_guard(win_p,snapshot)
+        except (OSError, SourceModifiedError, MoveSafetyStop, StopRequested) as exc:
+            reason = "final_identity_check" if pre_sha else "final_identity_unverified"
+            try:
+                pending_record(reason, exc)
+            except Exception as report_error:
+                raise MoveSafetyStop(f"NTFS · {clean_p} · {exc} · journal: {report_error}") from report_error
+            if not pre_sha and self.use_dry_queue:
+                self.done_dry_indices.add(file.item_idx)
+            if isinstance(exc, StopRequested):
+                raise
+            raise MoveSafetyStop(f"NTFS · {clean_p} · {exc}") from exc
         # No reporting or database calls before retiring this verified queue entry.
         if self.use_dry_queue:
             self.done_dry_indices.add(file.item_idx)
@@ -11926,9 +12009,11 @@ class WorkerCompletion:
                     self.emit(_tr(self.lang,'Ochrana systému · vynecháno: ','System protection · skipped: ')+str(self.session.data['protected_paths'])+'\n','info')
         except Exception as exc:
             report_fault(exc)
+        finished_scan = False
         if self.session:
             try:
                 self.session.finish(self.stats,self.final_msg)
+                finished_scan = True
                 if self.session.strict and self.session.data.get('warning'):
                     self.safety_reason=self.final_msg=self.session.data['status']
                     self.launch_auto_trim_drive=None
@@ -11954,6 +12039,8 @@ class WorkerCompletion:
         if self.api._closing:
             self.api._cleanup_temp()
         with self.api._lock:
+            if self.apply_mode and getattr(self.api,'_diag_files',None):
+                self.api._diag_files = dict(self.api._diag_files, stale15=True)
             if self.use_dry_queue and self.dry_queue_started:
                 remaining = [
                     cand for idx, cand in enumerate(self.dry_all_snapshot)
@@ -11981,12 +12068,19 @@ class WorkerCompletion:
                         self.api._dry_queue_ver+=1
                     if not self.safety_reason:
                         self.final_msg=_tr(self.lang,"Neúplný chráněný Scan. Zopakuj měření.","Incomplete protected Scan. Scan again.")
+                scan_id = None
+                if (can_publish_dry and finished_scan and self.scan_completed_ok and not self.stopped_by_user
+                        and not self.safety_reason and not self.stats["errors"] and not self.session.data.get("warning")
+                        and getattr(self.session, "diag", None)):
+                    scan_id = self.session.id
+                    self.api._diag_files = dict(self.session.diag, run_id=scan_id, complete=True)
                 if can_publish_dry:
                     if self.session and self.scan_completed_ok and not self.stopped_by_user:
                         self.api._review=dict(mode='DRY-RUN',id=self.session.id,stats=self.stats,warning=bool(x_health(self.session.data['before']) or self.session.data.get('warning') or self.session.data.get('alarm')))
                     if self.dry_candidates:
                         self.api._last_dry_candidates = self.dry_candidates
                         self.api._last_dry_meta = {
+                            "scan_run_id": scan_id,
                             "min_age":self.cfg['x20'].get('min_age',0) if self.cfg.get('x20') else 0,
                             **(game_settings(self.session.opt) if self.session and self.session.opt.get('game_root') else {}),
                             "full4":bool(self.cfg.get('full4')),
@@ -12396,7 +12490,12 @@ class RecoveryAPI:
                     db.execute("update journal set stage='COMPLETED',closed=1 where id=?",(row['id'],))
                     db.commit()
                 return {"ok":True,"out":"SHA-256 OK · "+p}
-            if action=='dismiss' and row['stage']=='PENDING_VERIFY':
+            if action=='dismiss' and row['stage'] in ('PENDING_VERIFY','UNVERIFIED_IDENTITY'):
+                if (d.get('reason')=='final_identity_unverified' and not d.get('sha')
+                        and not d.get('first_mismatch') and not d.get('retry_sha')):
+                    db.execute("update journal set stage='DISMISSED_UNVERIFIED',closed=1 where id=?",(row['id'],))
+                    db.commit()
+                    return dict(ok=True,verified=False)
                 return dict(error='Pending verification')
             if action=='dismiss':
                 db.execute('update journal set closed=1 where id=?',(row['id'],));db.commit()
@@ -12693,7 +12792,7 @@ class ScheduleAPI:
                     and json_type(data,'$.block')='integer' and json_extract(data,'$.block') between 1 and 256
                     else 0 end and
                     ((? and coalesce(json_extract(data,'$.days'),0)<30) or (due<=? and ((boot='' and case when coalesce(json_extract(data,'$.days'),0)>=30 then ? else ? end) or (boot<>'' and ? and abs(cast(boot as integer)-?)>120))))
-                    order by due limit 1000""",(int(force),now,int(bool(options.get('long_term'))),int(options['delay']),int(options['reboot']),int(x_boot())))))
+                    order by due limit 1000""",(int(force),now,int(bool(force or options.get('long_term'))),int(options['delay']),int(options['reboot']),int(x_boot())))))
                 if rows:
                     first=rows[0];meta=_db_object1322(first['data'])
                     cfg=dict(target=meta['target'],apply=False,method='replace',auto_trim=False,full_refresh=False,
@@ -12741,7 +12840,7 @@ class ScheduleAPI:
         return dict(bytes=selected,seconds=(2*total+selected)/max(1,rate*1e6) if rate else None)
 
     def lab_find(self,path):
-        root=os.path.abspath(str(path))
+        root=to_win32_path(os.path.abspath(str(path)))
         if not path or not os.path.isdir(root):raise ValueError('Target / Cíl')
         pending=[root];hits=[];seen=0;errors=0
         while pending and len(hits)<200 and seen<50000:
@@ -12755,7 +12854,7 @@ class ScheduleAPI:
                         try:
                             if e.stat(follow_symlinks=False).st_file_attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):continue
                             if e.is_dir(follow_symlinks=False):pending.append(e.path)
-                            elif e.name.lower().endswith(('.ssdrefresh.tmp','.ssdrefresh.bak')):hits.append(e.path)
+                            elif e.name.lower().endswith(('.ssdrefresh.tmp','.ssdrefresh.bak')):hits.append(display_path(e.path))
                         except OSError:
                             errors+=1
             except OSError:errors+=1
@@ -14231,7 +14330,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v15.0</title>
+<title>SSD Gentle Refresh v15.0.1</title>
 <style>
 /* css/theme.css */
   :root {
@@ -14286,24 +14385,24 @@ HTML_UI = r"""<!DOCTYPE html>
     --border: rgba(15, 23, 42, 0.10);
     --border-strong: rgba(15, 23, 42, 0.18);
     --text: #141923;
-    --text-muted: #526074;
-    --text-dim: #7b889c;
+    --text-muted: #47576c;
+    --text-dim: #48596c;
     --console-bg: #f8fafd;
     --plot-bg: #fafcff;
     --grid: #e3e9f2;
     --shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
     --modal-bg: rgba(15, 23, 42, 0.35);
     --input-bg: #ffffff;
-    --accent: #0284c7;
+    --accent: #005282;
     --accent-strong: #0369a1;
     --accent-soft: rgba(2, 132, 199, 0.10);
-    --green: #059669;
+    --green: #006040;
     --green-soft: rgba(5, 150, 105, 0.11);
-    --amber: #d97706;
+    --amber: #813c00;
     --scope-warning: #894600;
     --amber-soft: rgba(217, 119, 6, 0.12);
-    --red: #dc2626;
-    --red-strong: #dc2626;
+    --red: #981525;
+    --red-strong: #981525;
     --red-soft: rgba(220, 38, 38, 0.10);
     --purple: #7c3aed;
   }
@@ -14974,7 +15073,7 @@ body.sky131.festive13 #garland13{flex:0 0 45%;overflow:hidden}
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v15.0</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v15.0.1</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">Auditováno GPT-6.3 Astra</div>
       </div>
     </div>
@@ -15007,6 +15106,10 @@ body.sky131.festive13 #garland13{flex:0 0 45%;overflow:hidden}
     <div id="drive15"><select class="select" id="pick15" onchange="pickDrive15(this.value)"></select>
       <div id="capacity15"></div><div id="health15"></div>
       <button class="btn btn-sm" id="job15" hidden onclick="jobView15()"></button>
+    </div>
+    <div id="actions15" hidden>
+      <button class="btn btn-sm" id="pause15" onclick="togglePause()"></button>
+      <button class="btn btn-sm btn-danger" id="stop15" onclick="stopJob()"></button>
     </div>
     <nav id="nav15"></nav>
   </section>
@@ -15526,7 +15629,7 @@ body:not(.ui-ez):not(.lab15)[data-page15="0"] #home15{display:block!important;mi
 #nav15{border-bottom:1px solid var(--border-strong);overflow:auto;gap:5px}
 #nav15 button{background:none;color:var(--text-muted);border:0;border-bottom:3px solid transparent;gap:8px;font:600 14px var(--font-ui);padding:11px clamp(8px,1.3vw,23px);cursor:pointer;white-space:nowrap}
 #nav15 button:hover,.homeCard15:hover{background:var(--surface-hover);color:var(--text);border-color:var(--accent)}
-#nav15 button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:linear-gradient(transparent,var(--accent-soft))}
+#nav15 button[aria-current=page]{color:var(--accent);border-color:var(--accent);background:linear-gradient(transparent,var(--accent-soft))}
 body:not(.ui-ez) .workspace{grid-template-columns:minmax(0,1fr) clamp(315px,26vw,375px);margin-top:5px}
 body:not(.ui-ez) .workspace>aside{grid-column:2;grid-row:1}
 body:not(.ui-ez) .right-col{grid-column:1;grid-row:1;min-width:0}
@@ -15565,6 +15668,15 @@ body:not(.ui-ez) .brand-title{font-size:16px}
 @media(max-width:1120px){#nav15 button{padding:8px 9px;font-size:13px;gap:5px}#health15{gap:9px}#capacity15{font-size:11px}#drive15{gap:10px}.homeCard15{padding:12px}.cards15{gap:9px}}
 @media(max-height:780px){#nav15 button{padding-block:6px}#drive15{padding:1px 3px}#drive15 select{padding-block:4px}body:not(.ui-ez) .app{gap:4px}#home15 .drive-card{padding:9px}.homeCard15{gap:4px;padding:12px}}
 @media(max-width:900px){.cards15{grid-template-columns:repeat(2,minmax(0,1fr))}#capacity15{display:none}#bmLayout15{grid-template-columns:1fr}}
+
+#capacity15>span{display:block;overflow:hidden;text-overflow:ellipsis}
+#health15>span:empty{display:none}
+#actions15{display:flex;gap:8px;justify-content:flex-end;margin-bottom:4px}
+:is(#nav15,#xnav) button:focus-visible,#bmChart:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+#drive15{flex-wrap:wrap;row-gap:5px}
+#drive15>*{min-width:0;max-width:100%}
+#job15{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:min(100%,290px)}
+@media(max-width:1120px){#job15{max-width:210px}}
 </style>
 <dialog id="review6" style="max-height:85vh;overflow:auto;color:var(--text);background:var(--surface);margin:auto;width:min(640px,92vw);border:1px solid var(--border);padding:24px;border-radius:16px;line-height:1.75"></dialog><dialog id="lab20" aria-label="SSD Lab"><div class="xline"><strong style="font-size:20px">SSD Lab</strong><span id="xstate" style="flex:1"></span><button class="btn" onclick="$('lab20').close()" aria-label="Close">✕</button></div><nav id="xnav"></nav><div id="xbody"></div><div id="xnote" role="status"></div><div id="xfoot" class="xline"></div></dialog>
 <!-- Confirm Modal -->
@@ -16504,7 +16616,7 @@ const I18N = {
     "reports.confirm": "Potvrdit",
     "reports.unverified_backup_export_separately_as_unverified_fragment": "Neověřená záloha. Uložit zvlášť jako neověřený fragment?",
     "reports.unverified_fragment": "Neověřený fragment · ",
-    "help.wizard_14_0": "Průvodce 15.0",
+    "help.wizard_14_0": "Průvodce 15.0.1",
     "help.last_scan_opens_saved_summary_run_fresh": "Poslední Scan načte souhrn z historie. Pro obnovu proveď nový Scan. Při 60 °C lze počkat na ochlazení nebo pokračovat s původním prahem. Průvodce připraví všechny pomalé soubory ze Scanu. Nadlimitní výběr se nezkrátí. Změna cíle ruší plán. Výsledek porovnává pouze ověřené páry.",
     "help.reading_results": "Jak číst výsledky",
     "help.select_refresh_heatmap_before_after_show_slow": "V Heatmapě zvol běh Refresh. Před a Po zobrazují podíl pomalých bajtů ve stejné původní oblasti. Po kontrolním čtení můžeš přepnout zdroj z okamžitého výsledku na přeměření. Zelená v rozdílu znamená zlepšení. Klikni na dlaždici pro soubory nebo na PNG pro obrázek. Při prohlížení Scanu lze porovnat starší Scan shodného svazku a velikosti bloku.",
@@ -16512,7 +16624,7 @@ const I18N = {
     "help.calibration_verification": "Kalibrace a kontrola",
     "help.wizard_samples_7_12_large_files_before": "Průvodce před Scanem čte jeden blok ze 7–12 velkých souborů. Při nejistotě může využít dřívější měření stejného svazku s blokem 16 MiB až 30 dní. Benchmark čte fyzický disk, standardně vzorek s bloky 8 MiB. Pro porovnání ulož výsledek jako Před. Stromek v záhlaví zapíná světýlka i ohňostroj. Při změně připojení nebo nestabilním měření platí původní profil. V Pro klikni na doporučený práh pro jeho převzetí. Obojí lze vypnout v SSD Lab. U her zavři klienty a vyber herní režim. Po Refresh zvol Přeměřit obnovené. Původní ID se po V1 může změnit, ověřujeme obsah pomocí SHA-256. Kontrola nemůže potvrdit shodu se servery hry. V mapě je změna podílu pomalých bajtů podle původní polohy v procentních bodech. Šedá znamená bez měření. Klikni na oblast a potom na soubor pro historii.",
     "help.system_volume_pro_offers_sfc_dism_without": "Na systémovém svazku nabízí Pro kontroly SFC a DISM bez opravy. Bod obnovení je dobrovolný a nechrání osobní soubory. Před obnovou ověř zálohu. Výsledek UNKNOWN znamená neověřeno. Při hlášení ISSUE prověř Windows před obnovou. Samotné opotřebení neblokuje čtení. Pod 30 % vyžaduje zápis další potvrzení, pod 10 % je obnova zablokovaná.",
-    "help.ssd_gentle_refresh_14_0_user_guide": "SSD Gentle Refresh 15.0 – průvodce\n\nHerní režim: Hry → Přidat složku nebo zaškrtni instalace na stejném svazku → Použít výběr. Herní Scan spusť v hlavním okně. Po změně filtrů zopakuj Scan. Obnova používá pouze odpovídající frontu. × ukončí režim.\n\nEZ používá aktuální generaci a šířku PCIe i pro systémový svazek s V4. Scan i Quick Scan rozpoznají disk podle složky. Gen1–5 ×4 mají základ 400, 800, 1500, 2500 a 3500 MB/s. Užší linky mohou práh snížit. SATA, ATA a USB mají 250 MB/s. Bez generace se použije 1500 MB/s, bez šířky základ generace. Náhradní práh ověř v Pro.\n\nNejdřív vyber zařízení. Na důležitých datech měj aktuální zálohu. Pokud se objeví chyby čtení nebo varování SMART, ukonči zátěž a dej přednost záchraně dat. Quick Scan ani žádná mapa nepotvrzují bezvadnost celého SSD.\n\nAutomatický profil\nV Pro režimu klikni na kartu disku. Značka ✓ ukazuje shodu prahu a minima s předvolbou. Gen5 používá 3 500 MB/s, Gen4 2 500, Gen3 1 500, vždy s minimem 8 MiB. SATA/ATA má 250 MB/s a 4 MiB. Přednost má aktuální generace NVMe. Pokud ji systém nehlásí, použije se maximální. U neznámé generace nebo USB se předvolba nenastaví. Zkontroluj hodnoty ručně. Velikost linky ×2 či ×4 automatika nemění.\nVolba disku nemění metodu V1–V4 ani její ochrany. Ruční hodnoty platí do nového výběru zařízení. Pokud je chceš zachovat i po restartu, vypni Profil podle generace v Nastavení a ulož. Kliknutí na samotný rychlý profil stále nastavuje i metodu. EZ má samostatná pravidla včetně V4 pro systém.\n\n1. Stáří a soubory\nZapni Historii a mapu, ulož a spusť běžný Scan. V SSD Lab vyber Stáří a soubory a požadovaný běh. Klikni na věkovou skupinu nebo hledej část cesty. Barva odpovídá podílu bajtů v souborech pod prahem AVG. Šedá znamená bez měření. Souhrn používá šest věkových tříd a zvláštní skupinu pro neznámé stáří. AVG vychází z celkového objemu a doby čtení, P5 je průměr souborových P5.\nStáří počítáme od poslední změny souboru, skutečný okamžik zápisu do NAND neznáme. Poslední známá obnova vychází z historie stejné cesty, velikosti a času změny. V Nastavení můžeš zadat minimální stáří ve dnech. Nula filtr vypíná. Po změně ulož a zopakuj Scan. Aktivní filtr vyžaduje obnovu z odpovídající fronty. Pouhé stáří nevyvolá zápis.\n\n2. Quick Scan\nV EZ nebo SSD Lab otevři Quick Scan a vyber 0,25 %, 2 % nebo 10 %. Aplikace projde seznam způsobilých souborů od 4 MiB a odebere vzorek z každé skupiny stáří a velikosti. Zaokrouhluje nahoru, nejvýše 512 souborů na skupinu. V každém přečte jeden 4MiB blok. Pokud je pomalý, změří jej ještě dvakrát a použije medián. Uvidíš až 100 nejpomalejších vzorků. Procento zde označuje podíl souborů ve skupině. Zobrazený objem zahrnuje opakování. Quick Scan nevytváří ani nemění frontu. Pro obnovu spusť běžný Scan.\nPro kontrolu celého zařízení vyber kořen jednotky a otevři Latence a LBA → Celý disk. Vyžaduje správce. Zvol 0,25 %, 2 %, 10 % nebo Full. Tady jde o podíl adresního prostoru celého zařízení včetně ostatních oddílů. Vzorky jsou rovnoměrně rozložené a zaokrouhlené na sektory. Zkontroluj číslo disku a kapacitu. Kalibrační a opakovaná čtení se do pokrytí nepočítají. Test neprovádí přímý zápis do sektorů.\n\n3. Pokrytí a pokračování\nV Pokrytí vyber průchod a klikni na jednu z 512 oblastí. Procento vychází z počtu skutečně změřených bajtů. Modrá označuje částečné pokrytí, zelená celé, oranžová překročení limitu, červená opakované překročení v historii. Barva zachycuje i velikost měřicího bloku a zvolený časový limit. Porovnávej podobné podmínky. Kliknutí ukáže rozsah LBA, maximum, datum a počet návštěv. Mapa je logická, polohu v NAND neurčuje.\nUkládá se posledních 30 průchodů pro shodné zařízení a rozložení v místní databázi, i při vypnuté historii souborů. Při řádném zastavení Full vyber přerušený záznam a Pokračovat. Po pádu může být potřeba zopakovat posledních přibližně 10 sekund. Při chybě čtení, změně identity nebo nedostupném identifikátoru rozložení se pokračování nenabízí. Po přesunu souborů obnov jejich mapu novým Scanem.\n\n4. Příčiny zpomalení\nV části Stáří a soubory sleduj upozornění na chyby, teplotu od 65 °C, souběžnou zátěž a změny při opakování. Srovnání mladých a starších tříd vyžaduje aspoň tři soubory v použité třídě. Zobrazí se, pokud starší třídy dosahují méně než 65 % rychlosti mladých. Jde o indicie. Pokud vše zpomalilo, zkontroluj Připojení. Při špičkách zopakuj Scan po vychladnutí a v klidu.\n\n5. Rozpočet\nPo Scanu si ve frontě vyber kandidáty a otevři Rozpočet. Zadej GiB. Řadit lze podle sekund na GiB, největší časové úspory nebo nejmenšího zápisu. Odhad předpokládá, že se rychlost dostane na práh daného souboru. Vynechá zaneprázdněné položky, malý historický přínos a položky bez kladného odhadu. U selektivního režimu vychází cena z délek potvrzených rozsahů. Zobrazuje se prvních 200 návrhů, celkový počet a součet zahrnuje všechny.\nPonechat zaškrtnutý jen tento výběr upraví aktuální frontu. Samotné plánování obnovu nespustí. Výběr je postupný od nejlepší položky, nemusí být matematicky optimální. Samostatný limit TBW při zápisu platí dál. Odhad zápisů programu se může lišit od interních zápisů NAND.\n\n6. Dlouhodobé výsledky\nV Plánování zapni kontroly po 30, 90 a 180 dnech. Nezávisle lze zapnout 24 hodin, 7 dní a ověření po restartu. Termíny se přidají budoucím obnovám s ověřeným SHA-256. Aplikace musí běžet a disk musí být připojen. Zpožděný výsledek má skutečné datum měření. Změněný nebo nedostupný soubor se nepočítá jako úspěšně ověřený. Výsledky V1–V4 zobrazí mediány i konkrétní záznamy. Tři tečky znamenají čekání a výstraha neúspěšnou kontrolu.\n\n7. Hry\nV hlavním okně klikni na Herní režim nebo otevři SSD Lab → Hry. Zaškrtni instalace, přidej další složky nebo aktuální cíl a klikni na Použít výběr. Hledají se obvyklé cesty Steam, Epic, GOG, Ubisoft, EA a Battle.net. Seznam nemusí být úplný.\nJeden výběr musí být na stejném svazku. U více složek se v cíli zobrazuje společná cesta. Herní Scan i Quick Scan čtou jen vybrané větve. Nadřazená složka zahrnuje podsložky. Výběr se ukládá lokálně. Zavřením dialogu bez potvrzení změny zahodíš. Tlačítko × v hlavním okně ukončí herní režim.\nPro jednu složku nebo disk můžeš rovnou zapnout Jen archivy. Filtr pracuje podle přípony včetně .bin a .dat. Pro celý disk je povinný. Místo systémového disku vyber adresář hry. Známé cesty uložených pozic, nastavení a modů se ve výchozím stavu vynechávají. V4 výluky zachová vždy. Nestandardní cesty zkontroluj ručně.\nZavři hry, klienty a aktualizace. Spusť Herní Scan v hlavním okně. Kontrolu procesů lze vypnout pro měření. Před obnovou je vždy povinná a dostupné údaje nemusí být úplné. Po změně výběru zopakuj běžný Scan. Pro Refresh zkontroluj frontu a zvol Obnovit ze Scanu. Quick Scan tuto frontu nevytvoří.\n\n8. Detail souboru\nVe Stáří a soubory klikni na soubor. Pruh ukazuje maxima latence podle pozice. Tabulka obsahuje až 32 nejpomalejších bloků s offsetem, rychlostí, latencí a případně LBA začátku bloku. P99 se ukáže od 100 čtení. Při zapnutém opakování mohou být dostupné hodnoty jednotlivých pokusů. Klikni na offset pro tři nová čtení. Vyžaduje nezměněnou identitu souboru a svazku. Opakování neupravuje frontu.\n\n9. Připojení\nPorovnej současnou a maximální generaci PCIe a šířku linky. Hodnoty pocházejí z údajů Windows. Uvidíš dostupný model, revizi firmwaru, typ sběrnice, sektor, cluster, podporu TRIM a výstup BitLockeru. Most USB a ovladače mohou některé údaje skrýt. Neznámá hodnota neznamená chybu. Stav TRIM nepotvrzuje provedení posledního příkazu.\n\n10. Výsledky V1–V4 a čas\nVyber svazek a otevři Výsledky V1–V4. Porovnání využívá úspěšné skutečné obnovy od 10.2 s ověřením SHA a měřením před i po. Pro férovější srovnání použij různé podobné soubory při stejné zátěži. Experimentální tabulka bere poslední obnovu každé cesty, stejný blok, třídu velikosti a pásmo původní rychlosti po 250 MB/s. V rámci skupiny vezme shodný počet záznamů pro dostupné metody. Nepřepisuje soubory pro účely benchmarku. V4 má stále vlastní povinné kontroly.\nČas v sekundách odhadujeme jako součet velikostí v desetinných MB dělených příslušnou rychlostí MB/s. Rozdíl před a po odpovídá jednomu sekvenčnímu čtení. Záporná úspora znamená zpomalení. Výsledek mohou ovlivnit cache a rozdíly v datech. Reálný čas načítání hry závisí také na CPU a dekompresi.\n",
+    "help.ssd_gentle_refresh_14_0_user_guide": "SSD Gentle Refresh 15.0.1 – průvodce\n\nHerní režim: Hry → Přidat složku nebo zaškrtni instalace na stejném svazku → Použít výběr. Herní Scan spusť v hlavním okně. Po změně filtrů zopakuj Scan. Obnova používá pouze odpovídající frontu. × ukončí režim.\n\nEZ používá aktuální generaci a šířku PCIe i pro systémový svazek s V4. Scan i Quick Scan rozpoznají disk podle složky. Gen1–5 ×4 mají základ 400, 800, 1500, 2500 a 3500 MB/s. Užší linky mohou práh snížit. SATA, ATA a USB mají 250 MB/s. Bez generace se použije 1500 MB/s, bez šířky základ generace. Náhradní práh ověř v Pro.\n\nNejdřív vyber zařízení. Na důležitých datech měj aktuální zálohu. Pokud se objeví chyby čtení nebo varování SMART, ukonči zátěž a dej přednost záchraně dat. Quick Scan ani žádná mapa nepotvrzují bezvadnost celého SSD.\n\nAutomatický profil\nV Pro režimu klikni na kartu disku. Značka ✓ ukazuje shodu prahu a minima s předvolbou. Gen5 používá 3 500 MB/s, Gen4 2 500, Gen3 1 500, vždy s minimem 8 MiB. SATA/ATA má 250 MB/s a 4 MiB. Přednost má aktuální generace NVMe. Pokud ji systém nehlásí, použije se maximální. U neznámé generace nebo USB se předvolba nenastaví. Zkontroluj hodnoty ručně. Velikost linky ×2 či ×4 automatika nemění.\nVolba disku nemění metodu V1–V4 ani její ochrany. Ruční hodnoty platí do nového výběru zařízení. Pokud je chceš zachovat i po restartu, vypni Profil podle generace v Nastavení a ulož. Kliknutí na samotný rychlý profil stále nastavuje i metodu. EZ má samostatná pravidla včetně V4 pro systém.\n\n1. Stáří a soubory\nZapni Historii a mapu, ulož a spusť běžný Scan. V SSD Lab vyber Stáří a soubory a požadovaný běh. Klikni na věkovou skupinu nebo hledej část cesty. Barva odpovídá podílu bajtů v souborech pod prahem AVG. Šedá znamená bez měření. Souhrn používá šest věkových tříd a zvláštní skupinu pro neznámé stáří. AVG vychází z celkového objemu a doby čtení, P5 je průměr souborových P5.\nStáří počítáme od poslední změny souboru, skutečný okamžik zápisu do NAND neznáme. Poslední známá obnova vychází z historie stejné cesty, velikosti a času změny. V Nastavení můžeš zadat minimální stáří ve dnech. Nula filtr vypíná. Po změně ulož a zopakuj Scan. Aktivní filtr vyžaduje obnovu z odpovídající fronty. Pouhé stáří nevyvolá zápis.\n\n2. Quick Scan\nV EZ nebo SSD Lab otevři Quick Scan a vyber 0,25 %, 2 % nebo 10 %. Aplikace projde seznam způsobilých souborů od 4 MiB a odebere vzorek z každé skupiny stáří a velikosti. Zaokrouhluje nahoru, nejvýše 512 souborů na skupinu. V každém přečte jeden 4MiB blok. Pokud je pomalý, změří jej ještě dvakrát a použije medián. Uvidíš až 100 nejpomalejších vzorků. Procento zde označuje podíl souborů ve skupině. Zobrazený objem zahrnuje opakování. Quick Scan nevytváří ani nemění frontu. Pro obnovu spusť běžný Scan.\nPro kontrolu celého zařízení vyber kořen jednotky a otevři Latence a LBA → Celý disk. Vyžaduje správce. Zvol 0,25 %, 2 %, 10 % nebo Full. Tady jde o podíl adresního prostoru celého zařízení včetně ostatních oddílů. Vzorky jsou rovnoměrně rozložené a zaokrouhlené na sektory. Zkontroluj číslo disku a kapacitu. Kalibrační a opakovaná čtení se do pokrytí nepočítají. Test neprovádí přímý zápis do sektorů.\n\n3. Pokrytí a pokračování\nV Pokrytí vyber průchod a klikni na jednu z 512 oblastí. Procento vychází z počtu skutečně změřených bajtů. Modrá označuje částečné pokrytí, zelená celé, oranžová překročení limitu, červená opakované překročení v historii. Barva zachycuje i velikost měřicího bloku a zvolený časový limit. Porovnávej podobné podmínky. Kliknutí ukáže rozsah LBA, maximum, datum a počet návštěv. Mapa je logická, polohu v NAND neurčuje.\nUkládá se posledních 30 průchodů pro shodné zařízení a rozložení v místní databázi, i při vypnuté historii souborů. Při řádném zastavení Full vyber přerušený záznam a Pokračovat. Po pádu může být potřeba zopakovat posledních přibližně 10 sekund. Při chybě čtení, změně identity nebo nedostupném identifikátoru rozložení se pokračování nenabízí. Po přesunu souborů obnov jejich mapu novým Scanem.\n\n4. Příčiny zpomalení\nV části Stáří a soubory sleduj upozornění na chyby, teplotu od 65 °C, souběžnou zátěž a změny při opakování. Srovnání mladých a starších tříd vyžaduje aspoň tři soubory v použité třídě. Zobrazí se, pokud starší třídy dosahují méně než 65 % rychlosti mladých. Jde o indicie. Pokud vše zpomalilo, zkontroluj Připojení. Při špičkách zopakuj Scan po vychladnutí a v klidu.\n\n5. Rozpočet\nPo Scanu si ve frontě vyber kandidáty a otevři Rozpočet. Zadej GiB. Řadit lze podle sekund na GiB, největší časové úspory nebo nejmenšího zápisu. Odhad předpokládá, že se rychlost dostane na práh daného souboru. Vynechá zaneprázdněné položky, malý historický přínos a položky bez kladného odhadu. U selektivního režimu vychází cena z délek potvrzených rozsahů. Zobrazuje se prvních 200 návrhů, celkový počet a součet zahrnuje všechny.\nPonechat zaškrtnutý jen tento výběr upraví aktuální frontu. Samotné plánování obnovu nespustí. Výběr je postupný od nejlepší položky, nemusí být matematicky optimální. Samostatný limit TBW při zápisu platí dál. Odhad zápisů programu se může lišit od interních zápisů NAND.\n\n6. Dlouhodobé výsledky\nV Plánování zapni kontroly po 30, 90 a 180 dnech. Nezávisle lze zapnout 24 hodin, 7 dní a ověření po restartu. Termíny se přidají budoucím obnovám s ověřeným SHA-256. Aplikace musí běžet a disk musí být připojen. Zpožděný výsledek má skutečné datum měření. Změněný nebo nedostupný soubor se nepočítá jako úspěšně ověřený. Výsledky V1–V4 zobrazí mediány i konkrétní záznamy. Tři tečky znamenají čekání a výstraha neúspěšnou kontrolu.\n\n7. Hry\nV hlavním okně klikni na Herní režim nebo otevři SSD Lab → Hry. Zaškrtni instalace, přidej další složky nebo aktuální cíl a klikni na Použít výběr. Hledají se obvyklé cesty Steam, Epic, GOG, Ubisoft, EA a Battle.net. Seznam nemusí být úplný.\nJeden výběr musí být na stejném svazku. U více složek se v cíli zobrazuje společná cesta. Herní Scan i Quick Scan čtou jen vybrané větve. Nadřazená složka zahrnuje podsložky. Výběr se ukládá lokálně. Zavřením dialogu bez potvrzení změny zahodíš. Tlačítko × v hlavním okně ukončí herní režim.\nPro jednu složku nebo disk můžeš rovnou zapnout Jen archivy. Filtr pracuje podle přípony včetně .bin a .dat. Pro celý disk je povinný. Místo systémového disku vyber adresář hry. Známé cesty uložených pozic, nastavení a modů se ve výchozím stavu vynechávají. V4 výluky zachová vždy. Nestandardní cesty zkontroluj ručně.\nZavři hry, klienty a aktualizace. Spusť Herní Scan v hlavním okně. Kontrolu procesů lze vypnout pro měření. Před obnovou je vždy povinná a dostupné údaje nemusí být úplné. Po změně výběru zopakuj běžný Scan. Pro Refresh zkontroluj frontu a zvol Obnovit ze Scanu. Quick Scan tuto frontu nevytvoří.\n\n8. Detail souboru\nVe Stáří a soubory klikni na soubor. Pruh ukazuje maxima latence podle pozice. Tabulka obsahuje až 32 nejpomalejších bloků s offsetem, rychlostí, latencí a případně LBA začátku bloku. P99 se ukáže od 100 čtení. Při zapnutém opakování mohou být dostupné hodnoty jednotlivých pokusů. Klikni na offset pro tři nová čtení. Vyžaduje nezměněnou identitu souboru a svazku. Opakování neupravuje frontu.\n\n9. Připojení\nPorovnej současnou a maximální generaci PCIe a šířku linky. Hodnoty pocházejí z údajů Windows. Uvidíš dostupný model, revizi firmwaru, typ sběrnice, sektor, cluster, podporu TRIM a výstup BitLockeru. Most USB a ovladače mohou některé údaje skrýt. Neznámá hodnota neznamená chybu. Stav TRIM nepotvrzuje provedení posledního příkazu.\n\n10. Výsledky V1–V4 a čas\nVyber svazek a otevři Výsledky V1–V4. Porovnání využívá úspěšné skutečné obnovy od 10.2 s ověřením SHA a měřením před i po. Pro férovější srovnání použij různé podobné soubory při stejné zátěži. Experimentální tabulka bere poslední obnovu každé cesty, stejný blok, třídu velikosti a pásmo původní rychlosti po 250 MB/s. V rámci skupiny vezme shodný počet záznamů pro dostupné metody. Nepřepisuje soubory pro účely benchmarku. V4 má stále vlastní povinné kontroly.\nČas v sekundách odhadujeme jako součet velikostí v desetinných MB dělených příslušnou rychlostí MB/s. Rozdíl před a po odpovídá jednomu sekvenčnímu čtení. Záporná úspora znamená zpomalení. Výsledek mohou ovlivnit cache a rozdíly v datech. Reálný čas načítání hry závisí také na CPU a dekompresi.\n",
     "help.now_directly_main_refresh_method_dropdown_as": "Nyní přímo v hlavním seznamu Metoda obnovy jako v4 System Safe. Pro systémový disk: jen Move, povinné SHA-256, SMART, teplota, Anti-jitter a systémové výluky.",
     "help.back_up_first_save_settings_turn_off": "Zálohuj. Ulož volby, vypni Full Refresh a spusť Scan. Pro System Safe a Selective použij jeho dokončenou frontu na témže místním NTFS se stejnou velikostí bloku. Přepínače mají přednost před hlavním panelem. Při chybějícím SMART se chráněný zápis zablokuje.",
     "help.higher_scores_mean_more_slowdown_uses_avg": "Vyšší skóre značí větší zpomalení. Zohledňuje AVG, P5, nejhorší blok, podíl pomalých bloků, historii, teplotu, zátěž a opakování. O zápisu rozhodují prahy. Velikostní hranice jsou 16, 64, 256 a 1024 MiB.",
@@ -16612,7 +16724,7 @@ const I18N = {
     "initial.start": "▶ Spustit",
     "initial.queue": "🗂 Fronta (0)",
     "initial.confirmation": "Potvrzení",
-    "helpHtml": "\n      \u003cdiv class=\"help-note\">\n        \u003cstrong>Poznámka k rychlosti po obnově (SLC / DRAM cache):\u003c/strong>\n        Číslo zobrazené bezprostředně po přepisu/přesunu často těží z toho, že čerstvá data ještě leží v rychlé SLC nebo DRAM cache řadiče SSD. Fyzické umístění dat řídí firmware SSD. Skutečný ustálený stav ověříš opakovaným Scanem s odstupem (po TRIMu a restartu PC) a porovnáním přes \u003cstrong>Porovnat CSV\u003c/strong>.\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Doporučený postup\u003c/h3>\n        \u003cul>\n          \u003cli>Pro systémový disk \u003ccode>C:\\\u003c/code> a \u003ccode>TRIM\u003c/code> spusť program jako Správce (vpravo nahoře zelený štítek \u003cstrong>Správce\u003c/strong>).\u003c/li>\n          \u003cli>Nejprve vždy spusť \u003cstrong>Scan\u003c/strong> a podívej se na \u003cstrong>Graf měření\u003c/strong>. Studené soubory se uloží trvale do \u003ccode>ssd_gentle_refresh_queue.json\u003c/code> a zobrazí v záložce \u003cstrong>Fronta\u003c/strong>.\u003c/li>\n          \u003cli>V záložce \u003cstrong>Fronta\u003c/strong> můžeš položky filtrovat, řadit (např. nejpomalejší první) a odškrtnout to, co teď nechceš obnovovat.\u003c/li>\n          \u003cli>Přepni na \u003cstrong>Refresh\u003c/strong> a nech zapnutou volbu \u003cstrong>Jen ze Scanu\u003c/strong> — program obnoví jen vybrané soubory bez opakovaného skenu disku.\u003c/li>\n          \u003cli>Před \u003cstrong>Refresh\u003c/strong> zavři herní launchery, prohlížeče a aplikace zapisující na disk. Zámek fyzického disku navíc hlídá, aby neběžely dvě instance nad stejným SSD (např. \u003ccode>C:\\\u003c/code> a \u003ccode>D:\\\u003c/code> na \u003ccode>Disk 0\u003c/code>).\u003c/li>\n\u003cli>v9.19 · Heatmapa (512 oblastí NTFS + soubory a vývoj) je v záložce \u003cstrong>Heatmapa\u003c/strong> hned vedle Grafu měření. SSD Lab v horní liště obsahuje nastavení, historii/SMART, plánovač, obnovu a nápovědu. \u003cstrong>v4 System Safe\u003c/strong> je přímo v seznamu metod; spolu s experimentálním výběrem bloků vyžaduje nový Scan. Před obnovou zálohuj data.\u003c/li>\n\u003cli>Volba v1–v3 načte upravitelné přepínače. v4 uzamkne ochrany včetně SMART a výluk, vypne Full Refresh, Auto-TRIM a ignorování historie. Výchozí vrátí nastavení do režimu Scan a vypne plánování.\u003c/li>\n          \u003cli>Pro herní/datové disky nech \u003cstrong>v1 Bezpečný přepis\u003c/strong>, pro běžný systémový \u003ccode>C:\\\u003c/code> zvol \u003cstrong>v2 Systémový hybrid\u003c/strong>, pro přímý přesun \u003cstrong>v3 Čistý NTFS Move\u003c/strong> a pro maximální ochranu OS \u003cstrong>v4 System Safe\u003c/strong>. Po dokončení použij \u003cstrong>TRIM (defrag /L)\u003c/strong> nebo přepínač \u003cstrong>Auto-TRIM\u003c/strong>.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Scan všech souborů · jen čtení\u003c/h3>\u003cp>V Pro pod režimem běhu zvol samostatné tlačítko. Čte dostupné soubory bez běžných filtrů. Pevné odkazy měří jednou. Přeskočené položky najdeš v Export CSV. Stav dokončení neznamená úplné pokrytí. Nepřepisuje frontu. Pro obnovu spusť běžný Scan.\u003c/p>\u003ch3>Scan a rozsah měření\u003c/h3>\u003cp>Scan měří soubory po filtrech. Poměr porovnává změřené bajty s obsazeným místem při startu. Nejde o procento dokončení. V SSD Lab → Latence a LBA vyber Celý oddíl pro čtení všech logických bloků zvolené jednotky včetně volného místa. Celý disk zahrne i jiné oddíly. Oba testy vyžadují správce a nevytvářejí frontu obnovy.\u003c/p>\u003ch3>Pro v15.0\u003c/h3>\u003cp>V Aktualizacích můžeš vytvořit stálou kopii a zástupce. Před instalací zavři ostatní instance a spusť bez oprávnění správce. Záloha se ukládá do sgr20.update-… vedle EXE. Vlevo vyber metodu V1–V4. Pro V4 ji zvol už před Scanem. Rozbalovací skupiny si pamatují stav, zámky označují pevné volby. Tlačítko Aktualizace vedle Výchozí otevře SSD Lab a ověří dostupnost nové verze na GitHubu. Stažení potvrzuješ zvlášť.\u003c/p>\n\u003ch3>Novinky v9.6–v14.0\u003c/h3>\n        \u003cul>\n          \u003cli>\u003cstrong>10.3\u003c/strong> EZ používá aktuální generaci a šířku PCIe i pro systémový svazek s V4. Scan i Quick Scan rozpoznají disk podle složky. Gen1–5 ×4 mají základ 400, 800, 1500, 2500 a 3500 MB/s. Užší linky mohou práh snížit. SATA, ATA a USB mají 250 MB/s. Bez generace se použije 1500 MB/s, bez šířky základ generace. Náhradní práh ověř v Pro.\u003c/li>\n          \u003cli>\u003cstrong>10.2\u003c/strong> SSD Lab → Latence a LBA. Test celého zařízení je pouze pro čtení.\u003c/li>\n          \u003cli>\u003cstrong>10.0.1\u003c/strong> V1–V4 kontrolují identitu souborů a svazku fronty. Po aktualizaci zopakuj Scan u položek bez ID.\u003c/li>\n          \u003cli>\u003cstrong>10.0\u003c/strong> Aktualizace bez přihlášení v SSD Lab. Kontrola při spuštění je volitelná a výchozí stav je vypnuto.\u003c/li>\n          \u003cli>\u003cstrong>9.19.11\u003c/strong> Rozlišení chyb SMART a chybějících údajů, samostatné vykázání zámků a hledání souvislého prostoru před přesunem.\u003c/li>\n          \u003cli>\u003cstrong>9.19.10\u003c/strong> V4 kontroluje stáří fronty, SMART a údržbu před potvrzením. Kontrolu po restartu lze zapnout samostatně.\u003c/li>\n          \u003cli>\u003cstrong>9.19.9\u003c/strong> V3 používá pouze NTFS Move. V2, V3 a V4 sdílejí kontrolu identity souboru a svazku, zámek během přesunu a kontrolu zbývajícího limitu před každým požadavkem. Při zapnutém SHA je před přesunem nutné úplné čtení. Po potvrzené neshodě SHA nebo závažné chybě čtení se další zápisy i Auto-TRIM zastaví. Ve V3 jsou standardně zapnuté volby Zopakovat zamčené soubory, Preferovat souvislé přesuny a Ověřit přesun clusterů. Druhý průchod zopakuje dočasný konflikt sdílení jen jednou. Při chybě výstupní kontroly lze v SSD Lab dokončit SHA bez dalšího přesunu. Kontrola clusterů porovnává umístění v NTFS, fyzické rozložení v NAND nezná. Přednost souvislých rozsahů nezaručuje snížení fragmentace. Pro starší frontu bez ID souborů spusť nový Scan. Při přerušeném přesunu se ukládají dokončené logické rozsahy. Při dalším spuštění V3 se pokračuje po ověření identity, SHA, rozsahů a aktuální mapy NTFS. Pokud údaje nejsou důvěryhodné, spusť nový Scan a prověř soubor. Volba Ignorovat historii u nově změřené fronty dovolí začít danou operaci znovu od začátku a může zvýšit zápisy. Čekající kontrola SHA má stále přednost.\u003c/li>\n          \u003cli>\u003cstrong>9.19.8\u003c/strong> V2 používá V1 Replace pro běžná data a NTFS Move pro systémové cesty a pevné odkazy. Bez dostupného Move pokračuje jen s běžnými daty. Položky ze stávající fronty čekají na další pokus. Pro Move spusť program jako správce na místním NTFS. Volba „Zopakovat zamčené soubory“ je ve V2 výchozí. Na konci obnovy zopakuje jednou dočasné konflikty sdílení. Po dokončeném přesunu se opakuje pouze čtení a SHA-256. Nedokončenou kontrolu lze také spustit v SSD Lab v přehledu nedokončených operací tlačítkem „Dokončit ověření“. Tato kontrola nemění obsah cílového souboru. Při změně identity souboru zopakuj Scan. V2 kontroluje identitu, čas, velikost, skutečné rozsahy a zbývající limit před každým požadavkem Move. Pokud je SHA zapnuté, bez úplného vstupního otisku Move nezačne. Při chybě CRC, závažné chybě I/O nebo potvrzené neshodě SHA se běh ukončí bez Auto-TRIM. Před novým během prověř disk a zálohu. Výsledky a HTML report rozlišují metody a soubory čekající na kontrolu. Náhradní Move a druhý průchod se s ostatními řádky překrývají. Limit sleduje logický objem operací programu.\u003c/li>\n          \u003cli>\u003cstrong>9.19.7\u003c/strong> V1 obnoví časy a atributy pod zámkem a před odstraněním zálohy zkontroluje čas změny, vytvoření a spravované atributy. Při chybě ohlásí konflikt a ponechá dostupné kopie. Historie používá ověřený čas změny. ReplaceFileW už neignoruje chyby přenosu oprávnění. Platí také pro výměnu souboru v hybridním režimu.\u003c/li>\n          \u003cli>\u003cstrong>v9.19.2\u003c/strong> Metody obnovy přečíslovány intuitivně na \u003ccode>v1–v4\u003c/code> a režim \u003cstrong>System Safe\u003c/strong> přesunut z \u003cem>SSD Lab\u003c/em> přímo do seznamu metod jako \u003cstrong>v4 System Safe\u003c/strong>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19.1\u003c/strong> Režim \u003cem>Jen diagnostika\u003c/em> nyní rovnou zamyká a zašedí tlačítka \u003ccode>Refresh\u003c/code>, \u003ccode>TRIM\u003c/code>, \u003ccode>Auto-TRIM\u003c/code> i \u003ccode>+ TMP / + BAK\u003c/code>. Popisky rozhraní přejmenovány z \u003ccode>DRY-RUN\u003c/code> / \u003ccode>APPLY\u003c/code> na \u003ccode>Scan\u003c/code> / \u003ccode>Refresh\u003c/code>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19\u003c/strong> Po výměně se ověřuje i výsledný soubor. Při konfliktu zkontrolujte cesty v logu. Záložní složky se vynechávají.\u003c/li>\n          \u003cli>\u003cstrong>Izolovaná záloha a atomický úklid (v9.18):\u003c/strong> záloha \u003ccode>ReplaceFileW\u003c/code> se ukládá do exkluzivního podadresáře vytvořeného přes \u003ccode>os.mkdir\u003c/code>, ověřuje se (\u003ccode>GetFileInformationByHandle\u003c/code> + \u003ccode>SHA-256\u003c/code>) a maže přes tentýž handle (\u003ccode>FILE_SHARE_READ\u003c/code> + \u003ccode>SetFileInformationByHandle(FileDispositionInfo)\u003c/code>) bez okna mezi zavřením a smazáním; při kolizi obnovy \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> zůstává ověřený \u003ccode>.tmp\u003c/code> zachován; zápisy z konfliktů se započítávají do \u003ccode>TBW\u003c/code> limitu na jednom místě; neúplný sken nepřepíše uloženou frontu ani s novými nálezy; chyba startu vlákna ručního/auto \u003ccode>TRIM\u003c/code> uvolní zámek i stav běhu.\u003c/li>\n      \u003cli>\u003cstrong>Kryptografická uzávěrka auditu (v9.17):\u003c/strong> před smazáním zálohy \u003ccode>.ssdrefresh.bak\u003c/code> po \u003ccode>ReplaceFileW\u003c/code> se její obsah ověří přes \u003ccode>SHA-256\u003c/code> proti originálu (při zamčeném \u003ccode>FILE_SHARE_READ\u003c/code>); stav \u003ccode>unknown\u003c/code>/\u003ccode>missing\u003c/code> či nesoulad zachová obě verze a ohlásí \u003ccode>ReplaceConflictError\u003c/code> (CSV \u003ccode>conflict_post_replace\u003c/code>); recovery pro chyby \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> používá \u003ccode>os.rename\u003c/code> (nepřepíše mezitím vzniklý soubor); publikace a start workeru i \u003ccode>TRIM\u003c/code> probíhají pod jedním zámkem s kontrolou \u003ccode>_closing\u003c/code> (a \u003ccode>_shutdown_graceful\u003c/code> čeká i na \u003ccode>_starting\u003c/code>); nečitelné podsložky se evidují a chrání uloženou frontu před vymazáním.\u003c/li>\n          \u003cli>\u003cstrong>Finální uzávěrka auditu (v9.16):\u003c/strong> přidána konstanta \u003ccode>ERROR_FILE_EXISTS = 80\u003c/code>, unikátní záloha \u003ccode>lpBackupFileName\u003c/code> v \u003ccode>ReplaceFileW\u003c/code> (zachová i úpravu z posledního okna před výměnou a při konfliktu ji ponechá na disku), zarovnání TBW rozpočtu na velikost clusteru i pro přímý \u003ccode>NTFS Move\u003c/code>, ochrana před spuštěním \u003ccode>Move\u003c/code>/\u003ccode>TRIM\u003c/code>/teploty na hostitelském disku při připojení svazku do složky, opětovná kontrola \u003ccode>_closing\u003c/code> pod zámkem před startem workeru (zavření okna se odloží při živém vlákně), oprava dvojitého započtení SLC pauzy u částečného \u003ccode>Move\u003c/code> a propagace chyby \u003ccode>os.scandir\u003c/code> kořene pro ochranu uložené fronty.\u003c/li>\n          \u003cli>\u003cstrong>Regresní audit P0–P2 (v9.15):\u003c/strong> unikátní \u003ccode>.tmp\u003c/code> s \u003ccode>CREATE_NEW\u003c/code> (nikdy nepřepíše ani nesmaže cizí \u003ccode>.tmp\u003c/code>), opětovná kontrola identity/velikosti/odkazů zdroje před každým pokusem \u003ccode>ReplaceFileW\u003c/code>, přepočet TBW před hybridním fallbackem, oddělení post-Replace \u003ccode>lstat\u003c/code> od výměny, jednotné písmeno disku z \u003ccode>real_root\u003c/code> pro Move/teplotu/Auto-TRIM, oprava \u003ccode>_shutdown_done\u003c/code> při živém workeru, průběžné SLC/tepelné pauzy uvnitř velkých souborů, zachování uložené cesty v UI, oprava \u003ccode>vol_ctx=None\u003c/code> logu, ochrana fronty při OneDrive skipu či chybě skenu, účtování přesunutých bajtů při Stop během post-Move SHA, ochrana \u003ccode>OverflowError\u003c/code> u TBW limitu a přesnější text u \u003ccode>ReplaceFileW 1177\u003c/code> i stopnutí \u003ccode>TRIM\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>Kompletní audit stability a kompatibility (v9.14):\u003c/strong> detekce souborového systému (\u003ccode>NTFS\u003c/code>/\u003ccode>ReFS\u003c/code>/\u003ccode>exFAT\u003c/code>/\u003ccode>FAT32\u003c/code>), bezpečné \u003ccode>hybrid\u003c/code> → \u003ccode>replace\u003c/code> bez Správce/na ne-NTFS, \u003ccode>SetErrorMode\u003c/code>, zpřísněné IOCTL sondy řadičů + ATA status a \u003ccode>GENERIC_READ|WRITE\u003c/code> pro SATA/USB SMART jako Správce, oprava \u003ccode>Global\u003c/code> mutex DACL a timeoutu, fallback do \u003ccode>%LOCALAPPDATA%\u003c/code> při read-only složce, izolovaná WebView2 složka pro více instancí, \u003ccode>MessageBoxW\u003c/code> při chybějícím WebView2, \u003ccode>EnumWindows\u003c/code> dle PID, odstranění \u003ccode>WRITE_THROUGH\u003c/code> bouří na USB, ochrana proti symlink TOCTOU, cloudovým souborům a \u003ccode>Infinity\u003c/code> smyčce v grafu.\u003c/li>\n          \u003cli>\u003cstrong>EZ / Pro režim + vylepšení (v9.13):\u003c/strong> přepínač \u003ccode>EZ | Pro\u003c/code> v horní liště (uložen v \u003ccode>config.json\u003c/code>), automatický návrh profilu po kliknutí na kartu disku v režimu \u003ccode>EZ\u003c/code>, instantní stylovaný S.M.A.R.T. tooltip místo pomalého Windows \u003ccode>title\u003c/code>, skutečný jádrový mutex \u003ccode>Global\\SSDGentleRefresh_Disk_&lt;N&gt;\u003c/code> (\u003ccode>CreateMutexW\u003c/code> s fallbackem \u003ccode>Local\\\u003c/code>) a varování při S.M.A.R.T. problémech před \u003ccode>APPLY\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>Oprava vypnutí tepelné pojistky (v9.12):\u003c/strong> opraven HTML5 bug v řádku \u003cem>Tepelná pojistka\u003c/em> (dva \u003ccode>&lt;input&gt;\u003c/code> elementy uvnitř jednoho \u003ccode>&lt;label&gt;\u003c/code> způsobovaly, že kliknutí na přepínač i text vždy přesměrovalo fokus do políčka teploty \u003ccode>70\u003c/code> místo přepnutí pojistky). Při vypnuté pojistce teď log a status ukazují čistě \u003ccode>SLC pauza\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>S.M.A.R.T. zdraví a statistiky (v9.11):\u003c/strong> na každé kartě disku je zobrazen barevný štítek zdraví (\u003ccode>♥ %\u003c/code>) a po najetí myši přehled celkového čtení/zápisu (\u003ccode>TB\u003c/code>), provozních hodin, zapnutí, nečekaných vypnutí, rezervy a chyb médií (NVMe Log \u003ccode>0x02\u003c/code> + vybrané SATA/USB atributy).\u003c/li>\n          \u003cli>\u003cstrong>Opravy v9.10:\u003c/strong> nativní Win32 kopírování do schránky (funguje i v WebView2), progress bar na \u003ccode>100 %\u003c/code> u \u003ccode>approx\u003c/code>/\u003ccode>indeterminate\u003c/code>/\u003ccode>TRIM\u003c/code>, ukládání světlého/tmavého motivu do \u003ccode>config.json\u003c/code>, oprava OneDrive podsložek, validace PNG/CSV/\u003ccode>.jsonl\u003c/code> a uzamčení tlačítek fronty/historie za běhu.\u003c/li>\n          \u003cli>\u003cstrong>Balíček podpory pro všechna SSD (v9.9):\u003c/strong> NVMe Gen3/4/5, SATA/AHCI (\u003ccode>SMART_RCV_DRIVE_DATA\u003c/code> + \u003ccode>ATA_PASS_THROUGH\u003c/code>), USB/externí SSD (\u003ccode>SAT-16\u003c/code>), detekce \u003ccode>SSD\u003c/code> vs \u003ccode>HDD\u003c/code>, zdraví NVMe (opotřebení %, rezerva %, TBW, chyby), profily \u003ccode>Gen3\u003c/code>/\u003ccode>SATA\u003c/code> a tlačítko \u003cstrong>Diag\u003c/strong> pro kopírovatelný report.\u003c/li>\n          \u003cli>\u003cstrong>CS / EN přepínač jazyků\u003c/strong> v horní liště — přeloží rozhraní, nápovědu, graf, dialogy i výstup operací (volba se ukládá do \u003ccode>ssd_gentle_refresh_config.json\u003c/code>).\u003c/li>\n          \u003cli>\u003cstrong>Tepelná pojistka NVMe\u003c/strong> (výchozí 70 °C, hystereze 10 °C) — běží navíc k pravidelné 10s SLC pauze po každých 32 GiB (ta zůstává aktivní vždy).\u003c/li>\n          \u003cli>\u003cstrong>Perzistentní fronta, vlastní profily, Porovnat CSV, zoom grafu (kolečko/tažení) &amp; klik na bod → Průzkumník, návrh prahu Auto, Auto-TRIM\u003c/strong>.\u003c/li>\n          \u003cli>\u003cstrong>Auditovaný engine v8.6:\u003c/strong> zachování rozšířených atributů NTFS, záchrana \u003ccode>ReplaceFileW 1175/1176/1177\u003c/code>, striktní ochrana hardlinků ve \u003ccode>V1\u003c/code>, cesty &gt; 260 znaků, okamžité přerušení \u003ccode>defrag /L\u003c/code>.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Co na živém C:\\ nepřesune ani v15.0\u003c/h3>\n        \u003cul>\n          \u003cli>\u003ccode>pagefile.sys\u003c/code>, \u003ccode>hiberfil.sys\u003c/code>, \u003ccode>swapfile.sys\u003c/code> a pevná metadata NTFS (\u003ccode>$MFT\u003c/code>, \u003ccode>$Boot\u003c/code>, \u003ccode>$LogFile\u003c/code>, VSS).\u003c/li>\n          \u003cli>Residentní mini-soubory (&lt; ~700 B uvnitř \u003ccode>$MFT\u003c/code>), NTFS komprimované, sparse a EFS šifrované soubory.\u003c/li>\n          \u003cli>Skrytý oddíl EFI (FAT32 mimo C:\\).\u003c/li>\n        \u003c/ul>\n      \u003c/div>"
+    "helpHtml": "\n      \u003cdiv class=\"help-note\">\n        \u003cstrong>Poznámka k rychlosti po obnově (SLC / DRAM cache):\u003c/strong>\n        Číslo zobrazené bezprostředně po přepisu/přesunu často těží z toho, že čerstvá data ještě leží v rychlé SLC nebo DRAM cache řadiče SSD. Fyzické umístění dat řídí firmware SSD. Skutečný ustálený stav ověříš opakovaným Scanem s odstupem (po TRIMu a restartu PC) a porovnáním přes \u003cstrong>Porovnat CSV\u003c/strong>.\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Doporučený postup\u003c/h3>\n        \u003cul>\n          \u003cli>Pro systémový disk \u003ccode>C:\\\u003c/code> a \u003ccode>TRIM\u003c/code> spusť program jako Správce (vpravo nahoře zelený štítek \u003cstrong>Správce\u003c/strong>).\u003c/li>\n          \u003cli>Nejprve vždy spusť \u003cstrong>Scan\u003c/strong> a podívej se na \u003cstrong>Graf měření\u003c/strong>. Studené soubory se uloží trvale do \u003ccode>ssd_gentle_refresh_queue.json\u003c/code> a zobrazí v záložce \u003cstrong>Fronta\u003c/strong>.\u003c/li>\n          \u003cli>V záložce \u003cstrong>Fronta\u003c/strong> můžeš položky filtrovat, řadit (např. nejpomalejší první) a odškrtnout to, co teď nechceš obnovovat.\u003c/li>\n          \u003cli>Přepni na \u003cstrong>Refresh\u003c/strong> a nech zapnutou volbu \u003cstrong>Jen ze Scanu\u003c/strong> — program obnoví jen vybrané soubory bez opakovaného skenu disku.\u003c/li>\n          \u003cli>Před \u003cstrong>Refresh\u003c/strong> zavři herní launchery, prohlížeče a aplikace zapisující na disk. Zámek fyzického disku navíc hlídá, aby neběžely dvě instance nad stejným SSD (např. \u003ccode>C:\\\u003c/code> a \u003ccode>D:\\\u003c/code> na \u003ccode>Disk 0\u003c/code>).\u003c/li>\n\u003cli>v9.19 · Heatmapa (512 oblastí NTFS + soubory a vývoj) je v záložce \u003cstrong>Heatmapa\u003c/strong> hned vedle Grafu měření. SSD Lab v horní liště obsahuje nastavení, historii/SMART, plánovač, obnovu a nápovědu. \u003cstrong>v4 System Safe\u003c/strong> je přímo v seznamu metod; spolu s experimentálním výběrem bloků vyžaduje nový Scan. Před obnovou zálohuj data.\u003c/li>\n\u003cli>Volba v1–v3 načte upravitelné přepínače. v4 uzamkne ochrany včetně SMART a výluk, vypne Full Refresh, Auto-TRIM a ignorování historie. Výchozí vrátí nastavení do režimu Scan a vypne plánování.\u003c/li>\n          \u003cli>Pro herní/datové disky nech \u003cstrong>v1 Bezpečný přepis\u003c/strong>, pro běžný systémový \u003ccode>C:\\\u003c/code> zvol \u003cstrong>v2 Systémový hybrid\u003c/strong>, pro přímý přesun \u003cstrong>v3 Čistý NTFS Move\u003c/strong> a pro maximální ochranu OS \u003cstrong>v4 System Safe\u003c/strong>. Po dokončení použij \u003cstrong>TRIM (defrag /L)\u003c/strong> nebo přepínač \u003cstrong>Auto-TRIM\u003c/strong>.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Scan všech souborů · jen čtení\u003c/h3>\u003cp>V Pro pod režimem běhu zvol samostatné tlačítko. Čte dostupné soubory bez běžných filtrů. Pevné odkazy měří jednou. Přeskočené položky najdeš v Export CSV. Stav dokončení neznamená úplné pokrytí. Nepřepisuje frontu. Pro obnovu spusť běžný Scan.\u003c/p>\u003ch3>Scan a rozsah měření\u003c/h3>\u003cp>Scan měří soubory po filtrech. Poměr porovnává změřené bajty s obsazeným místem při startu. Nejde o procento dokončení. V SSD Lab → Latence a LBA vyber Celý oddíl pro čtení všech logických bloků zvolené jednotky včetně volného místa. Celý disk zahrne i jiné oddíly. Oba testy vyžadují správce a nevytvářejí frontu obnovy.\u003c/p>\u003ch3>Pro v15.0.1\u003c/h3>\u003cp>Přehled ukazuje disky, Sken pouze čte a Obnova vyžaduje potvrzení. V Benchmarku vyber oblast myší nebo šipkami. Tabulka ukazuje nejvýše 100 souborů. Výběr používá všechny shody z úplné mapy stejného skenu. Po obnově proveď nový sken.\u003c/p>\u003cp>V Aktualizacích můžeš vytvořit stálou kopii a zástupce. Před instalací zavři ostatní instance a spusť bez oprávnění správce. Záloha se ukládá do sgr20.update-… vedle EXE. Vlevo vyber metodu V1–V4. Pro V4 ji zvol už před Scanem. Rozbalovací skupiny si pamatují stav, zámky označují pevné volby. Tlačítko Aktualizace vedle Výchozí otevře SSD Lab a ověří dostupnost nové verze na GitHubu. Stažení potvrzuješ zvlášť.\u003c/p>\n\u003ch3>Novinky v9.6–v14.0\u003c/h3>\n        \u003cul>\n          \u003cli>\u003cstrong>10.3\u003c/strong> EZ používá aktuální generaci a šířku PCIe i pro systémový svazek s V4. Scan i Quick Scan rozpoznají disk podle složky. Gen1–5 ×4 mají základ 400, 800, 1500, 2500 a 3500 MB/s. Užší linky mohou práh snížit. SATA, ATA a USB mají 250 MB/s. Bez generace se použije 1500 MB/s, bez šířky základ generace. Náhradní práh ověř v Pro.\u003c/li>\n          \u003cli>\u003cstrong>10.2\u003c/strong> SSD Lab → Latence a LBA. Test celého zařízení je pouze pro čtení.\u003c/li>\n          \u003cli>\u003cstrong>10.0.1\u003c/strong> V1–V4 kontrolují identitu souborů a svazku fronty. Po aktualizaci zopakuj Scan u položek bez ID.\u003c/li>\n          \u003cli>\u003cstrong>10.0\u003c/strong> Aktualizace bez přihlášení v SSD Lab. Kontrola při spuštění je volitelná a výchozí stav je vypnuto.\u003c/li>\n          \u003cli>\u003cstrong>9.19.11\u003c/strong> Rozlišení chyb SMART a chybějících údajů, samostatné vykázání zámků a hledání souvislého prostoru před přesunem.\u003c/li>\n          \u003cli>\u003cstrong>9.19.10\u003c/strong> V4 kontroluje stáří fronty, SMART a údržbu před potvrzením. Kontrolu po restartu lze zapnout samostatně.\u003c/li>\n          \u003cli>\u003cstrong>9.19.9\u003c/strong> V3 používá pouze NTFS Move. V2, V3 a V4 sdílejí kontrolu identity souboru a svazku, zámek během přesunu a kontrolu zbývajícího limitu před každým požadavkem. Při zapnutém SHA je před přesunem nutné úplné čtení. Po potvrzené neshodě SHA nebo závažné chybě čtení se další zápisy i Auto-TRIM zastaví. Ve V3 jsou standardně zapnuté volby Zopakovat zamčené soubory, Preferovat souvislé přesuny a Ověřit přesun clusterů. Druhý průchod zopakuje dočasný konflikt sdílení jen jednou. Při chybě výstupní kontroly lze v SSD Lab dokončit SHA bez dalšího přesunu. Kontrola clusterů porovnává umístění v NTFS, fyzické rozložení v NAND nezná. Přednost souvislých rozsahů nezaručuje snížení fragmentace. Pro starší frontu bez ID souborů spusť nový Scan. Při přerušeném přesunu se ukládají dokončené logické rozsahy. Při dalším spuštění V3 se pokračuje po ověření identity, SHA, rozsahů a aktuální mapy NTFS. Pokud údaje nejsou důvěryhodné, spusť nový Scan a prověř soubor. Volba Ignorovat historii u nově změřené fronty dovolí začít danou operaci znovu od začátku a může zvýšit zápisy. Čekající kontrola SHA má stále přednost.\u003c/li>\n          \u003cli>\u003cstrong>9.19.8\u003c/strong> V2 používá V1 Replace pro běžná data a NTFS Move pro systémové cesty a pevné odkazy. Bez dostupného Move pokračuje jen s běžnými daty. Položky ze stávající fronty čekají na další pokus. Pro Move spusť program jako správce na místním NTFS. Volba „Zopakovat zamčené soubory“ je ve V2 výchozí. Na konci obnovy zopakuje jednou dočasné konflikty sdílení. Po dokončeném přesunu se opakuje pouze čtení a SHA-256. Nedokončenou kontrolu lze také spustit v SSD Lab v přehledu nedokončených operací tlačítkem „Dokončit ověření“. Tato kontrola nemění obsah cílového souboru. Při změně identity souboru zopakuj Scan. V2 kontroluje identitu, čas, velikost, skutečné rozsahy a zbývající limit před každým požadavkem Move. Pokud je SHA zapnuté, bez úplného vstupního otisku Move nezačne. Při chybě CRC, závažné chybě I/O nebo potvrzené neshodě SHA se běh ukončí bez Auto-TRIM. Před novým během prověř disk a zálohu. Výsledky a HTML report rozlišují metody a soubory čekající na kontrolu. Náhradní Move a druhý průchod se s ostatními řádky překrývají. Limit sleduje logický objem operací programu.\u003c/li>\n          \u003cli>\u003cstrong>9.19.7\u003c/strong> V1 obnoví časy a atributy pod zámkem a před odstraněním zálohy zkontroluje čas změny, vytvoření a spravované atributy. Při chybě ohlásí konflikt a ponechá dostupné kopie. Historie používá ověřený čas změny. ReplaceFileW už neignoruje chyby přenosu oprávnění. Platí také pro výměnu souboru v hybridním režimu.\u003c/li>\n          \u003cli>\u003cstrong>v9.19.2\u003c/strong> Metody obnovy přečíslovány intuitivně na \u003ccode>v1–v4\u003c/code> a režim \u003cstrong>System Safe\u003c/strong> přesunut z \u003cem>SSD Lab\u003c/em> přímo do seznamu metod jako \u003cstrong>v4 System Safe\u003c/strong>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19.1\u003c/strong> Režim \u003cem>Jen diagnostika\u003c/em> nyní rovnou zamyká a zašedí tlačítka \u003ccode>Refresh\u003c/code>, \u003ccode>TRIM\u003c/code>, \u003ccode>Auto-TRIM\u003c/code> i \u003ccode>+ TMP / + BAK\u003c/code>. Popisky rozhraní přejmenovány z \u003ccode>DRY-RUN\u003c/code> / \u003ccode>APPLY\u003c/code> na \u003ccode>Scan\u003c/code> / \u003ccode>Refresh\u003c/code>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19\u003c/strong> Po výměně se ověřuje i výsledný soubor. Při konfliktu zkontrolujte cesty v logu. Záložní složky se vynechávají.\u003c/li>\n          \u003cli>\u003cstrong>Izolovaná záloha a atomický úklid (v9.18):\u003c/strong> záloha \u003ccode>ReplaceFileW\u003c/code> se ukládá do exkluzivního podadresáře vytvořeného přes \u003ccode>os.mkdir\u003c/code>, ověřuje se (\u003ccode>GetFileInformationByHandle\u003c/code> + \u003ccode>SHA-256\u003c/code>) a maže přes tentýž handle (\u003ccode>FILE_SHARE_READ\u003c/code> + \u003ccode>SetFileInformationByHandle(FileDispositionInfo)\u003c/code>) bez okna mezi zavřením a smazáním; při kolizi obnovy \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> zůstává ověřený \u003ccode>.tmp\u003c/code> zachován; zápisy z konfliktů se započítávají do \u003ccode>TBW\u003c/code> limitu na jednom místě; neúplný sken nepřepíše uloženou frontu ani s novými nálezy; chyba startu vlákna ručního/auto \u003ccode>TRIM\u003c/code> uvolní zámek i stav běhu.\u003c/li>\n      \u003cli>\u003cstrong>Kryptografická uzávěrka auditu (v9.17):\u003c/strong> před smazáním zálohy \u003ccode>.ssdrefresh.bak\u003c/code> po \u003ccode>ReplaceFileW\u003c/code> se její obsah ověří přes \u003ccode>SHA-256\u003c/code> proti originálu (při zamčeném \u003ccode>FILE_SHARE_READ\u003c/code>); stav \u003ccode>unknown\u003c/code>/\u003ccode>missing\u003c/code> či nesoulad zachová obě verze a ohlásí \u003ccode>ReplaceConflictError\u003c/code> (CSV \u003ccode>conflict_post_replace\u003c/code>); recovery pro chyby \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> používá \u003ccode>os.rename\u003c/code> (nepřepíše mezitím vzniklý soubor); publikace a start workeru i \u003ccode>TRIM\u003c/code> probíhají pod jedním zámkem s kontrolou \u003ccode>_closing\u003c/code> (a \u003ccode>_shutdown_graceful\u003c/code> čeká i na \u003ccode>_starting\u003c/code>); nečitelné podsložky se evidují a chrání uloženou frontu před vymazáním.\u003c/li>\n          \u003cli>\u003cstrong>Finální uzávěrka auditu (v9.16):\u003c/strong> přidána konstanta \u003ccode>ERROR_FILE_EXISTS = 80\u003c/code>, unikátní záloha \u003ccode>lpBackupFileName\u003c/code> v \u003ccode>ReplaceFileW\u003c/code> (zachová i úpravu z posledního okna před výměnou a při konfliktu ji ponechá na disku), zarovnání TBW rozpočtu na velikost clusteru i pro přímý \u003ccode>NTFS Move\u003c/code>, ochrana před spuštěním \u003ccode>Move\u003c/code>/\u003ccode>TRIM\u003c/code>/teploty na hostitelském disku při připojení svazku do složky, opětovná kontrola \u003ccode>_closing\u003c/code> pod zámkem před startem workeru (zavření okna se odloží při živém vlákně), oprava dvojitého započtení SLC pauzy u částečného \u003ccode>Move\u003c/code> a propagace chyby \u003ccode>os.scandir\u003c/code> kořene pro ochranu uložené fronty.\u003c/li>\n          \u003cli>\u003cstrong>Regresní audit P0–P2 (v9.15):\u003c/strong> unikátní \u003ccode>.tmp\u003c/code> s \u003ccode>CREATE_NEW\u003c/code> (nikdy nepřepíše ani nesmaže cizí \u003ccode>.tmp\u003c/code>), opětovná kontrola identity/velikosti/odkazů zdroje před každým pokusem \u003ccode>ReplaceFileW\u003c/code>, přepočet TBW před hybridním fallbackem, oddělení post-Replace \u003ccode>lstat\u003c/code> od výměny, jednotné písmeno disku z \u003ccode>real_root\u003c/code> pro Move/teplotu/Auto-TRIM, oprava \u003ccode>_shutdown_done\u003c/code> při živém workeru, průběžné SLC/tepelné pauzy uvnitř velkých souborů, zachování uložené cesty v UI, oprava \u003ccode>vol_ctx=None\u003c/code> logu, ochrana fronty při OneDrive skipu či chybě skenu, účtování přesunutých bajtů při Stop během post-Move SHA, ochrana \u003ccode>OverflowError\u003c/code> u TBW limitu a přesnější text u \u003ccode>ReplaceFileW 1177\u003c/code> i stopnutí \u003ccode>TRIM\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>Kompletní audit stability a kompatibility (v9.14):\u003c/strong> detekce souborového systému (\u003ccode>NTFS\u003c/code>/\u003ccode>ReFS\u003c/code>/\u003ccode>exFAT\u003c/code>/\u003ccode>FAT32\u003c/code>), bezpečné \u003ccode>hybrid\u003c/code> → \u003ccode>replace\u003c/code> bez Správce/na ne-NTFS, \u003ccode>SetErrorMode\u003c/code>, zpřísněné IOCTL sondy řadičů + ATA status a \u003ccode>GENERIC_READ|WRITE\u003c/code> pro SATA/USB SMART jako Správce, oprava \u003ccode>Global\u003c/code> mutex DACL a timeoutu, fallback do \u003ccode>%LOCALAPPDATA%\u003c/code> při read-only složce, izolovaná WebView2 složka pro více instancí, \u003ccode>MessageBoxW\u003c/code> při chybějícím WebView2, \u003ccode>EnumWindows\u003c/code> dle PID, odstranění \u003ccode>WRITE_THROUGH\u003c/code> bouří na USB, ochrana proti symlink TOCTOU, cloudovým souborům a \u003ccode>Infinity\u003c/code> smyčce v grafu.\u003c/li>\n          \u003cli>\u003cstrong>EZ / Pro režim + vylepšení (v9.13):\u003c/strong> přepínač \u003ccode>EZ | Pro\u003c/code> v horní liště (uložen v \u003ccode>config.json\u003c/code>), automatický návrh profilu po kliknutí na kartu disku v režimu \u003ccode>EZ\u003c/code>, instantní stylovaný S.M.A.R.T. tooltip místo pomalého Windows \u003ccode>title\u003c/code>, skutečný jádrový mutex \u003ccode>Global\\SSDGentleRefresh_Disk_&lt;N&gt;\u003c/code> (\u003ccode>CreateMutexW\u003c/code> s fallbackem \u003ccode>Local\\\u003c/code>) a varování při S.M.A.R.T. problémech před \u003ccode>APPLY\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>Oprava vypnutí tepelné pojistky (v9.12):\u003c/strong> opraven HTML5 bug v řádku \u003cem>Tepelná pojistka\u003c/em> (dva \u003ccode>&lt;input&gt;\u003c/code> elementy uvnitř jednoho \u003ccode>&lt;label&gt;\u003c/code> způsobovaly, že kliknutí na přepínač i text vždy přesměrovalo fokus do políčka teploty \u003ccode>70\u003c/code> místo přepnutí pojistky). Při vypnuté pojistce teď log a status ukazují čistě \u003ccode>SLC pauza\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>S.M.A.R.T. zdraví a statistiky (v9.11):\u003c/strong> na každé kartě disku je zobrazen barevný štítek zdraví (\u003ccode>♥ %\u003c/code>) a po najetí myši přehled celkového čtení/zápisu (\u003ccode>TB\u003c/code>), provozních hodin, zapnutí, nečekaných vypnutí, rezervy a chyb médií (NVMe Log \u003ccode>0x02\u003c/code> + vybrané SATA/USB atributy).\u003c/li>\n          \u003cli>\u003cstrong>Opravy v9.10:\u003c/strong> nativní Win32 kopírování do schránky (funguje i v WebView2), progress bar na \u003ccode>100 %\u003c/code> u \u003ccode>approx\u003c/code>/\u003ccode>indeterminate\u003c/code>/\u003ccode>TRIM\u003c/code>, ukládání světlého/tmavého motivu do \u003ccode>config.json\u003c/code>, oprava OneDrive podsložek, validace PNG/CSV/\u003ccode>.jsonl\u003c/code> a uzamčení tlačítek fronty/historie za běhu.\u003c/li>\n          \u003cli>\u003cstrong>Balíček podpory pro všechna SSD (v9.9):\u003c/strong> NVMe Gen3/4/5, SATA/AHCI (\u003ccode>SMART_RCV_DRIVE_DATA\u003c/code> + \u003ccode>ATA_PASS_THROUGH\u003c/code>), USB/externí SSD (\u003ccode>SAT-16\u003c/code>), detekce \u003ccode>SSD\u003c/code> vs \u003ccode>HDD\u003c/code>, zdraví NVMe (opotřebení %, rezerva %, TBW, chyby), profily \u003ccode>Gen3\u003c/code>/\u003ccode>SATA\u003c/code> a tlačítko \u003cstrong>Diag\u003c/strong> pro kopírovatelný report.\u003c/li>\n          \u003cli>\u003cstrong>CS / EN přepínač jazyků\u003c/strong> v horní liště — přeloží rozhraní, nápovědu, graf, dialogy i výstup operací (volba se ukládá do \u003ccode>ssd_gentle_refresh_config.json\u003c/code>).\u003c/li>\n          \u003cli>\u003cstrong>Tepelná pojistka NVMe\u003c/strong> (výchozí 70 °C, hystereze 10 °C) — běží navíc k pravidelné 10s SLC pauze po každých 32 GiB (ta zůstává aktivní vždy).\u003c/li>\n          \u003cli>\u003cstrong>Perzistentní fronta, vlastní profily, Porovnat CSV, zoom grafu (kolečko/tažení) &amp; klik na bod → Průzkumník, návrh prahu Auto, Auto-TRIM\u003c/strong>.\u003c/li>\n          \u003cli>\u003cstrong>Auditovaný engine v8.6:\u003c/strong> zachování rozšířených atributů NTFS, záchrana \u003ccode>ReplaceFileW 1175/1176/1177\u003c/code>, striktní ochrana hardlinků ve \u003ccode>V1\u003c/code>, cesty &gt; 260 znaků, okamžité přerušení \u003ccode>defrag /L\u003c/code>.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Co na živém C:\\ nepřesune ani v15.0.1\u003c/h3>\n        \u003cul>\n          \u003cli>\u003ccode>pagefile.sys\u003c/code>, \u003ccode>hiberfil.sys\u003c/code>, \u003ccode>swapfile.sys\u003c/code> a pevná metadata NTFS (\u003ccode>$MFT\u003c/code>, \u003ccode>$Boot\u003c/code>, \u003ccode>$LogFile\u003c/code>, VSS).\u003c/li>\n          \u003cli>Residentní mini-soubory (&lt; ~700 B uvnitř \u003ccode>$MFT\u003c/code>), NTFS komprimované, sparse a EFS šifrované soubory.\u003c/li>\n          \u003cli>Skrytý oddíl EFI (FAT32 mimo C:\\).\u003c/li>\n        \u003c/ul>\n      \u003c/div>"
   },
   "en": {
     "brandSub": "Audited by GPT-6.3 Astra",
@@ -17533,7 +17645,7 @@ const I18N = {
     "reports.confirm": "Confirm",
     "reports.unverified_backup_export_separately_as_unverified_fragment": "Unverified backup. Export separately as an unverified fragment?",
     "reports.unverified_fragment": "Unverified fragment · ",
-    "help.wizard_14_0": "Wizard 15.0",
+    "help.wizard_14_0": "Wizard 15.0.1",
     "help.last_scan_opens_saved_summary_run_fresh": "Last scan opens the saved summary. Run a fresh scan to refresh. At 60 °C you can wait for cooling or use the previous threshold. The wizard includes all slow files from the scan. The cap never silently trims the selection. Changing targets clears the plan. Results compare verified pairs only.",
     "help.reading_results": "Reading results",
     "help.select_refresh_heatmap_before_after_show_slow": "Select a Refresh in Heatmap. Before and After show slow byte shares at the same original locations. After verification, switch between the immediate reading and the recheck. Green in Change means improvement. Click a tile for files or PNG for an image. While viewing a Scan you can compare earlier scans on the same volume with the same block size.",
@@ -17541,7 +17653,7 @@ const I18N = {
     "help.calibration_verification": "Calibration and verification",
     "help.wizard_samples_7_12_large_files_before": "The wizard samples 7–12 large files before Scan. If uncertain it can reuse a stable 16 MiB Scan of the same volume for 30 days. Benchmark reads the physical disk. The default sample uses 8 MiB blocks. Save as Before for comparison. Use the tree button for both lights and fireworks. Link changes or unstable readings retain the drive profile. Pro offers a recommendation. Turn calibration off in SSD Lab. Close clients and use Game mode. After Refresh choose Verify refreshed files. V1 can change file IDs. SHA-256 confirms content against the original, not the game server. Maps show changes in slow bytes by original position in percentage points. Grey is unmeasured. Select a region and click a file for history.",
     "help.system_volume_pro_offers_sfc_dism_without": "On the system volume Pro offers SFC and DISM without repair. A restore point is optional and does not protect personal files. Verify your backup first. UNKNOWN means unverified. Investigate ISSUE before refresh. Wear alone does not block reading. Refresh requires confirmation below 30% and is blocked below 10%.",
-    "help.ssd_gentle_refresh_14_0_user_guide": "SSD Gentle Refresh 15.0 – user guide\n\nGame mode: Games → Add folder or check installations on one volume → Apply selection. Start Game Scan from the main window. Rescan after filter changes. Refresh requires the matching queue. × exits game mode.\n\nThe wizard uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1–5 ×4 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.\n\nBack up important data first. Stop testing a drive with read errors or critical SMART warnings and prioritize data recovery. Neither a sample nor a completed scan proves that an SSD is healthy.\n\nAutomatic profile\nSelect a drive card in Pro. The check mark shows a matching speed threshold and minimum file size. Gen5 uses 3500 MB/s, Gen4 2500, Gen3 1500, each with 8 MiB minimum. SATA/ATA uses 250 MB/s and 4 MiB. Current NVMe generation takes precedence over the maximum. Unknown generations and USB leave settings unchanged. Check the threshold manually for a narrower link or USB bridge.\nDrive selection preserves the method and safeguards. Manual edits stay until another drive selection. Disable Profile by generation in Settings and save to keep manual settings across restarts. Clicking an actual preset still changes the method. The wizard uses its own defaults, including V4 for Windows.\n\n1. Age and files\nEnable History and map, save and run a regular Scan. Open Age and files in SSD Lab, choose a run and click a bucket or search by path. Colour represents the share of bytes in files below their AVG threshold. Grey means unmeasured. AVG divides total bytes by estimated read time. P5 is the average file P5.\nAge uses modification time. It cannot date physical NAND writes. Last known refresh matches path, size and timestamp. Set a minimum age in days under Settings, save and rescan. Zero disables the filter. With filtering enabled, Refresh requires a matching queue. Age alone never triggers writes.\n\n2. Quick Scan\nOpen Quick Scan in EZ or SSD Lab. Choose 0.25%, 2% or 10%. The sampler enumerates eligible files of 4 MiB or more. It samples each age and size class, rounding up to at most 512 files per class. It reads a 4 MiB block per sampled file and repeats slow reads twice, using the median. Up to 100 slowest samples are displayed. Percentages refer to file counts. Byte totals include rereads. A regular Scan is required to build a refresh queue.\nFor device sampling, choose a drive root and open Latency and LBA → Whole disk as administrator. Select 0.25%, 2%, 10% or Full. Confirm the disk number and size. The percentage now applies to the whole device, including other partitions. Samples are evenly distributed and sector aligned. Calibration and retries do not increase coverage. This test never writes raw sectors.\n\n3. Coverage and resume\nChoose a pass under Coverage. Each of the 512 cells tracks measured bytes. Blue indicates partial coverage, green complete, orange a latency over the limit and red repeated exceedances in the retained history. Click a cell for LBAs, peak latency, last time and visit count. Compare like block sizes and time limits. LBAs do not show physical NAND placement.\nThe local database retains 30 passes per device and layout, independently of file history. After stopping a Full read, select that pass and Resume. A crash may require rereading about ten seconds of work. Resume requires matching device and layout information and is unavailable for read errors. Rescan files after moves to rebuild file mappings.\n\n4. Interpreting slowdowns\nAge and files flags I/O or health problems, temperatures of at least 65 °C, concurrent load, transient and persistent slow reads. For age comparisons we require three files per included bucket. The age hint appears when older buckets achieve less than 65% of the speed of younger ones. These are clues. Recheck under low load after cooling. If everything is slower, check Connection.\n\n5. Budget\nSelect files in the queue, open Budget and set GiB. Rank by seconds saved per GiB, largest time saving or smallest write. Savings assume reaching each file's AVG threshold. Busy files, repeated low gains and non-positive estimates are omitted. Selective mode uses confirmed ranges to estimate cost. Only the first 200 suggestions are displayed. Totals and selection include all proposals.\nKeep only these files selected changes the queue without starting Refresh. The greedy plan is approximate. The separate write cap still applies. Logical write volume differs from physical NAND activity.\n\n6. Long-term results\nEnable checks after 30, 90 and 180 days in Schedule. Checks after 24 hours, seven days and reboot remain separate. Only future SHA-verified refreshes are scheduled. The app must be running with the drive connected. Results use actual measurement dates. Changed or unavailable files do not count as successful checks. Results V1–V4 lists medians and individual records. Dots indicate pending work and a warning indicates a failed check.\n\n7. Games\nOpen Game mode or SSD Lab → Games. Check detected installations, add folders or the current target, then Apply selection. Detection looks for Steam, Epic, GOG, Ubisoft, EA and Battle.net. Some locations may require manual selection.\nChoose folders on one volume. The target shows their common path. Game Scan and Quick Scan only visit selected trees. Parents include nested folders. Your selection is saved locally. Close the dialog without applying to discard changes. × exits game mode.\nFor one folder or drive enable Archives only on the main screen. This extension filter includes .bin and .dat and is mandatory for whole drives. Choose a game folder instead of an entire system volume. Known saves, settings and mods are excluded by default and always in V4. Review custom locations manually.\nClose games, launchers and updates. Start Game Scan from the main window. Process checks are optional for scans and mandatory for refresh. Detection is best effort. Rescan after changes and review the queue before refreshing. Quick Scan does not create a queue.\n\n8. File explorer\nClick a file under Age and files. The strip shows peak latency by position. Up to 32 slowest blocks include offset, throughput, latency, starting LBA when available and captured retry speeds. P99 requires 100 reads. Click an offset for three new reads. File and volume identity must still match. This does not change the queue.\n\n9. Connection\nCompare active and maximum PCIe generation and width. Windows may expose model, firmware revision, bus, sector and cluster sizes, device TRIM support and BitLocker status. Drivers and USB bridges can hide information. Missing values are inconclusive. Device support does not prove a specific TRIM ran.\n\n10. Comparing methods and estimating time\nSelect a volume and open Results V1–V4. The comparison uses successful SHA-verified refreshes from 10.2 onward with measured before and after speeds. Compare different similar files under similar load. Experimental groups take the latest refresh per path, using the same read block size, file size class and 250 MB/s starting speed band. Equal sample counts are used across represented methods in a group. No benchmark writes are performed. V4 still requires its protected workflow.\nThe estimated time is the sum of each file's decimal MB divided by its measured MB/s. Savings compare one sequential read before and after. Negative values mean slower reads. Caching, CPU and decompression can affect actual game loading times.\n",
+    "help.ssd_gentle_refresh_14_0_user_guide": "SSD Gentle Refresh 15.0.1 – user guide\n\nGame mode: Games → Add folder or check installations on one volume → Apply selection. Start Game Scan from the main window. Rescan after filter changes. Refresh requires the matching queue. × exits game mode.\n\nThe wizard uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1–5 ×4 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.\n\nBack up important data first. Stop testing a drive with read errors or critical SMART warnings and prioritize data recovery. Neither a sample nor a completed scan proves that an SSD is healthy.\n\nAutomatic profile\nSelect a drive card in Pro. The check mark shows a matching speed threshold and minimum file size. Gen5 uses 3500 MB/s, Gen4 2500, Gen3 1500, each with 8 MiB minimum. SATA/ATA uses 250 MB/s and 4 MiB. Current NVMe generation takes precedence over the maximum. Unknown generations and USB leave settings unchanged. Check the threshold manually for a narrower link or USB bridge.\nDrive selection preserves the method and safeguards. Manual edits stay until another drive selection. Disable Profile by generation in Settings and save to keep manual settings across restarts. Clicking an actual preset still changes the method. The wizard uses its own defaults, including V4 for Windows.\n\n1. Age and files\nEnable History and map, save and run a regular Scan. Open Age and files in SSD Lab, choose a run and click a bucket or search by path. Colour represents the share of bytes in files below their AVG threshold. Grey means unmeasured. AVG divides total bytes by estimated read time. P5 is the average file P5.\nAge uses modification time. It cannot date physical NAND writes. Last known refresh matches path, size and timestamp. Set a minimum age in days under Settings, save and rescan. Zero disables the filter. With filtering enabled, Refresh requires a matching queue. Age alone never triggers writes.\n\n2. Quick Scan\nOpen Quick Scan in EZ or SSD Lab. Choose 0.25%, 2% or 10%. The sampler enumerates eligible files of 4 MiB or more. It samples each age and size class, rounding up to at most 512 files per class. It reads a 4 MiB block per sampled file and repeats slow reads twice, using the median. Up to 100 slowest samples are displayed. Percentages refer to file counts. Byte totals include rereads. A regular Scan is required to build a refresh queue.\nFor device sampling, choose a drive root and open Latency and LBA → Whole disk as administrator. Select 0.25%, 2%, 10% or Full. Confirm the disk number and size. The percentage now applies to the whole device, including other partitions. Samples are evenly distributed and sector aligned. Calibration and retries do not increase coverage. This test never writes raw sectors.\n\n3. Coverage and resume\nChoose a pass under Coverage. Each of the 512 cells tracks measured bytes. Blue indicates partial coverage, green complete, orange a latency over the limit and red repeated exceedances in the retained history. Click a cell for LBAs, peak latency, last time and visit count. Compare like block sizes and time limits. LBAs do not show physical NAND placement.\nThe local database retains 30 passes per device and layout, independently of file history. After stopping a Full read, select that pass and Resume. A crash may require rereading about ten seconds of work. Resume requires matching device and layout information and is unavailable for read errors. Rescan files after moves to rebuild file mappings.\n\n4. Interpreting slowdowns\nAge and files flags I/O or health problems, temperatures of at least 65 °C, concurrent load, transient and persistent slow reads. For age comparisons we require three files per included bucket. The age hint appears when older buckets achieve less than 65% of the speed of younger ones. These are clues. Recheck under low load after cooling. If everything is slower, check Connection.\n\n5. Budget\nSelect files in the queue, open Budget and set GiB. Rank by seconds saved per GiB, largest time saving or smallest write. Savings assume reaching each file's AVG threshold. Busy files, repeated low gains and non-positive estimates are omitted. Selective mode uses confirmed ranges to estimate cost. Only the first 200 suggestions are displayed. Totals and selection include all proposals.\nKeep only these files selected changes the queue without starting Refresh. The greedy plan is approximate. The separate write cap still applies. Logical write volume differs from physical NAND activity.\n\n6. Long-term results\nEnable checks after 30, 90 and 180 days in Schedule. Checks after 24 hours, seven days and reboot remain separate. Only future SHA-verified refreshes are scheduled. The app must be running with the drive connected. Results use actual measurement dates. Changed or unavailable files do not count as successful checks. Results V1–V4 lists medians and individual records. Dots indicate pending work and a warning indicates a failed check.\n\n7. Games\nOpen Game mode or SSD Lab → Games. Check detected installations, add folders or the current target, then Apply selection. Detection looks for Steam, Epic, GOG, Ubisoft, EA and Battle.net. Some locations may require manual selection.\nChoose folders on one volume. The target shows their common path. Game Scan and Quick Scan only visit selected trees. Parents include nested folders. Your selection is saved locally. Close the dialog without applying to discard changes. × exits game mode.\nFor one folder or drive enable Archives only on the main screen. This extension filter includes .bin and .dat and is mandatory for whole drives. Choose a game folder instead of an entire system volume. Known saves, settings and mods are excluded by default and always in V4. Review custom locations manually.\nClose games, launchers and updates. Start Game Scan from the main window. Process checks are optional for scans and mandatory for refresh. Detection is best effort. Rescan after changes and review the queue before refreshing. Quick Scan does not create a queue.\n\n8. File explorer\nClick a file under Age and files. The strip shows peak latency by position. Up to 32 slowest blocks include offset, throughput, latency, starting LBA when available and captured retry speeds. P99 requires 100 reads. Click an offset for three new reads. File and volume identity must still match. This does not change the queue.\n\n9. Connection\nCompare active and maximum PCIe generation and width. Windows may expose model, firmware revision, bus, sector and cluster sizes, device TRIM support and BitLocker status. Drivers and USB bridges can hide information. Missing values are inconclusive. Device support does not prove a specific TRIM ran.\n\n10. Comparing methods and estimating time\nSelect a volume and open Results V1–V4. The comparison uses successful SHA-verified refreshes from 10.2 onward with measured before and after speeds. Compare different similar files under similar load. Experimental groups take the latest refresh per path, using the same read block size, file size class and 250 MB/s starting speed band. Equal sample counts are used across represented methods in a group. No benchmark writes are performed. V4 still requires its protected workflow.\nThe estimated time is the sum of each file's decimal MB divided by its measured MB/s. Savings compare one sequential read before and after. Negative values mean slower reads. Caching, CPU and decompression can affect actual game loading times.\n",
     "help.now_directly_main_refresh_method_dropdown_as": "Now directly in the main Refresh method dropdown as v4 System Safe. For OS drives: Move only, mandatory SHA-256, SMART, temperature, Anti-jitter and system exclusions.",
     "help.back_up_first_save_settings_turn_off": "Back up first. Save settings, turn off Full Refresh and run Scan. Protected modes require its complete queue on the same local NTFS with identical block size. Switches override main settings. Missing SMART blocks protected writes.",
     "help.higher_scores_mean_more_slowdown_uses_avg": "Higher scores mean more slowdown. Uses AVG, P5, worst block, slow fraction, history, temperature, load and retest. Thresholds control writes. Size boundaries are 16, 64, 256 and 1024 MiB.",
@@ -17641,7 +17753,7 @@ const I18N = {
     "initial.start": "▶ Start",
     "initial.queue": "🗂 Queue (0)",
     "initial.confirmation": "Confirmation",
-    "helpHtml": "\n      \u003cdiv class=\"help-note\">\n        \u003cstrong>Note on post-refresh speeds (SLC / DRAM cache):\u003c/strong>\n        Numbers shown immediately after rewriting/moving often benefit from freshly written data still sitting in the SSD's fast SLC or DRAM cache. SSD firmware controls the physical placement of data. Verify steady-state speed with a later Scan (after TRIM and a reboot) using \u003cstrong>Compare CSV\u003c/strong>.\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Recommended workflow\u003c/h3>\n        \u003cul>\n          \u003cli>For system drive \u003ccode>C:\\\u003c/code> and \u003ccode>TRIM\u003c/code>, run the app as Administrator (green \u003cstrong>Administrator\u003c/strong> badge in the top bar).\u003c/li>\n          \u003cli>Always run \u003cstrong>Scan\u003c/strong> first and review the \u003cstrong>Measurement Graph\u003c/strong>. Cold files are saved persistently to \u003ccode>ssd_gentle_refresh_queue.json\u003c/code> and shown in the \u003cstrong>Queue\u003c/strong> tab.\u003c/li>\n          \u003cli>In the \u003cstrong>Queue\u003c/strong> tab, filter, sort (e.g. slowest first), and uncheck any files you do not want to refresh right now.\u003c/li>\n          \u003cli>Switch to \u003cstrong>Refresh\u003c/strong> and keep \u003cstrong>From Scan\u003c/strong> enabled — only selected cold files will be refreshed without re-scanning the drive.\u003c/li>\n          \u003cli>Close game launchers, browsers, and disk-heavy apps before \u003cstrong>Refresh\u003c/strong>. The physical-disk lock also blocks running two instances on the same SSD (e.g. \u003ccode>C:\\\u003c/code> and \u003ccode>D:\\\u003c/code> on \u003ccode>Disk 0\u003c/code>).\u003c/li>\n\u003cli>v9.19 · The 512-region NTFS heatmap (plus files &amp; trends) lives in the \u003cstrong>Heatmap\u003c/strong> tab right next to Measurement Graph. Open SSD Lab in the header for settings, history/SMART, schedules, recovery and help. \u003cstrong>v4 System Safe\u003c/strong> is now directly in the Method dropdown; together with experimental block selection it requires a new Scan. Back up your files before Refresh.\u003c/li>\n\u003cli>v1–v3 load editable switches. v4 locks safeguards including SMART and exclusions and disables Full Refresh, Auto-TRIM and bypassing history. Defaults resets settings to Scan and disables scheduling.\u003c/li>\n          \u003cli>Use \u003cstrong>v1 Safe Replace\u003c/strong> for game/data drives, \u003cstrong>v2 System Hybrid\u003c/strong> for general \u003ccode>C:\\\u003c/code>, \u003cstrong>v3 Pure NTFS Move\u003c/strong> for direct cluster move, or \u003cstrong>v4 System Safe\u003c/strong> for strict OS protection. Run \u003cstrong>TRIM (defrag /L)\u003c/strong> (or enable \u003cstrong>Auto-TRIM\u003c/strong>) afterwards.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Scan all files · read only\u003c/h3>\u003cp>Use the separate button under Run mode in Pro. It reads accessible files without regular filters. Hard links are counted once. Export CSV lists skipped entries. Finishing does not guarantee full coverage. The queue stays unchanged. Run a regular Scan before Refresh.\u003c/p>\u003ch3>Scan scope\u003c/h3>\u003cp>Scan measures eligible files. The ratio compares measured bytes with space used at startup, not job progress. SSD Lab → Latency and LBA → Whole partition reads all logical blocks in the selected partition including free space. Whole disk also includes other partitions. Both require administrator rights and leave the refresh queue untouched.\u003c/p>\u003ch3>Pro v15.0\u003c/h3>\u003cp>Updates can create a stable copy and shortcuts. Close other instances and run without elevation before installing. Backups are stored under sgr20.update-… next to the EXE. Select V1–V4 on the left. Choose V4 before scanning. Sections remember their state and locks mark fixed settings. Updates next to Defaults opens SSD Lab and checks GitHub. Downloading requires a separate click.\u003c/p>\n\u003ch3>New in v9.6–v14.0\u003c/h3>\n        \u003cul>\n          \u003cli>\u003cstrong>10.3\u003c/strong> The wizard uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1–5 ×4 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.\u003c/li>\n          \u003cli>\u003cstrong>10.2\u003c/strong> SSD Lab → Latency and LBA. Whole-device testing is read only.\u003c/li>\n          \u003cli>\u003cstrong>10.0.1\u003c/strong> V1–V4 check queued file and volume identity. Scan again for entries without an ID.\u003c/li>\n          \u003cli>\u003cstrong>10.0\u003c/strong> Account-free updates in SSD Lab. Startup checks are optional and off by default.\u003c/li>\n          \u003cli>\u003cstrong>9.19.11\u003c/strong> Separate SMART faults from missing readings, count locked files separately and look ahead for contiguous space.\u003c/li>\n          \u003cli>\u003cstrong>9.19.10\u003c/strong> V4 checks queue age, SMART and maintenance before confirmation. Reboot checks work independently.\u003c/li>\n          \u003cli>\u003cstrong>9.19.9\u003c/strong> V3 uses NTFS Move only. V2, V3 and V4 share file and volume identity checks, file locking and per-request write budget enforcement. Enabling SHA requires a complete read before relocation. Confirmed hash mismatches and serious read errors stop further writes and Auto-TRIM. Retry locked files, Prefer contiguous moves and Verify cluster relocation default to on in V3. Temporary sharing violations are retried once. Pending SHA checks can be completed in SSD Lab without rewriting data. Verification checks NTFS locations only. It cannot determine NAND placement. Preferring contiguous runs does not guarantee fewer fragments. Rescan legacy queues without file identities. Interrupted moves record completed logical ranges. On a subsequent V3 run the application checks identity, SHA, ranges and the current NTFS mapping before resuming. If the checkpoint is unverifiable, rescan and inspect the file. Ignore history with a newly scanned queue allows restarting the operation from scratch, potentially increasing writes. Pending SHA verification still takes priority.\u003c/li>\n          \u003cli>\u003cstrong>9.19.8\u003c/strong> V2 keeps V1 Replace for regular data and NTFS Move for system paths and hard links. If Move is unavailable only ordinary data is processed. Existing queue entries requiring Move are retained. Run as administrator on local NTFS for Move. “Retry locked files” defaults to on in V2. Temporary sharing conflicts get one more attempt at the end of Refresh. After a successful move only reading and SHA-256 are retried. Use “Finish verification” in the SSD Lab recovery list to check pending files without rewriting them. Run Scan again if file identity changes. V2 checks file identity, timestamp, size, actual extents and remaining write budget before issuing moves. With SHA enabled a complete input hash is required. CRC errors, serious I/O errors or confirmed hash mismatches stop the run and prevent Auto-TRIM. Check disk health and backups before another run. Results and HTML reports distinguish methods and pending checks. Fallback and second-pass counts overlap other rows. The budget tracks logical operations requested by the program.\u003c/li>\n          \u003cli>\u003cstrong>9.19.7\u003c/strong> V1 restores timestamps and attributes under the verification lock and checks creation time, modification time and managed attributes before deleting the backup. On failure it reports a conflict and keeps available copies. History uses the verified modification time. ReplaceFileW no longer ignores permission merge errors. This also applies to the replace step in hybrid mode.\u003c/li>\n          \u003cli>\u003cstrong>v9.19.2\u003c/strong> Refresh methods renumbered intuitively to \u003ccode>v1–v4\u003c/code> and \u003cstrong>System Safe\u003c/strong> moved from \u003cem>SSD Lab\u003c/em> into the Method dropdown as \u003cstrong>v4 System Safe\u003c/strong>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19.1\u003c/strong> \u003cem>Diagnostics only\u003c/em> mode now visibly disables \u003ccode>Refresh\u003c/code>, \u003ccode>TRIM\u003c/code>, \u003ccode>Auto-TRIM\u003c/code>, and \u003ccode>+ TMP / + BAK\u003c/code>. UI labels renamed from \u003ccode>DRY-RUN\u003c/code> / \u003ccode>APPLY\u003c/code> to \u003ccode>Scan\u003c/code> / \u003ccode>Refresh\u003c/code>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19\u003c/strong> The destination is verified after replacement. Check the logged paths if a conflict occurs. Backup directories are excluded.\u003c/li>\n          \u003cli>\u003cstrong>Isolated backup &amp; handle-bound cleanup (v9.18):\u003c/strong> \u003ccode>ReplaceFileW\u003c/code> backup lives in an exclusive per-operation directory created with \u003ccode>os.mkdir\u003c/code>, is verified (\u003ccode>GetFileInformationByHandle\u003c/code> + \u003ccode>SHA-256\u003c/code>) and deleted on the very same handle (\u003ccode>FILE_SHARE_READ\u003c/code> + \u003ccode>SetFileInformationByHandle(FileDispositionInfo)\u003c/code>) with no close-then-delete window; \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> recovery collisions keep the verified \u003ccode>.tmp\u003c/code> intact; bytes written before any conflict/error count toward the \u003ccode>TBW\u003c/code> budget in one place; incomplete scans preserve the saved queue even when partial hits exist; manual/auto \u003ccode>TRIM\u003c/code> thread-start failures cleanly reset running state and release locks.\u003c/li>\n      \u003cli>\u003cstrong>Cryptographic audit closure (v9.17):\u003c/strong> before deleting the \u003ccode>.ssdrefresh.bak\u003c/code> backup after \u003ccode>ReplaceFileW\u003c/code>, its contents are verified via \u003ccode>SHA-256\u003c/code> under a \u003ccode>FILE_SHARE_READ\u003c/code> handle; \u003ccode>unknown\u003c/code>/\u003ccode>missing\u003c/code> backup state or mismatch keeps both versions and raises \u003ccode>ReplaceConflictError\u003c/code> (CSV \u003ccode>conflict_post_replace\u003c/code>); \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> recovery uses \u003ccode>os.rename\u003c/code> (never overwrites a newly created target); worker &amp; \u003ccode>TRIM\u003c/code> publication/start execute under a single lock checking \u003ccode>_closing\u003c/code> (while \u003ccode>_shutdown_graceful\u003c/code> also waits on \u003ccode>_starting\u003c/code>); unreadable child folders are tracked to prevent wiping saved queues.\u003c/li>\n          \u003cli>\u003cstrong>Audit closure (v9.16):\u003c/strong> defined \u003ccode>ERROR_FILE_EXISTS = 80\u003c/code>, unique \u003ccode>lpBackupFileName\u003c/code> passed to \u003ccode>ReplaceFileW\u003c/code> (preserves even last-window concurrent edits on disk and reports conflict), cluster-aligned TBW budget check on direct \u003ccode>NTFS Move\u003c/code>, folder-mount volume guard preventing host-drive \u003ccode>Move\u003c/code>/\u003ccode>TRIM\u003c/code>/telemetry, \u003ccode>_closing\u003c/code> re-check under lock before spawning worker (and deferred close while worker alive), fixed double-counted cooldown on partial \u003ccode>Move\u003c/code>, and propagated root \u003ccode>os.scandir\u003c/code> errors so saved queues are never wiped.\u003c/li>\n          \u003cli>\u003cstrong>Regression audit P0–P2 (v9.15):\u003c/strong> unique \u003ccode>.tmp\u003c/code> with \u003ccode>CREATE_NEW\u003c/code> (never overwrites or deletes foreign \u003ccode>.tmp\u003c/code>), re-check source identity/size/links before every \u003ccode>ReplaceFileW\u003c/code> attempt, recompute TBW before hybrid fallback, separate post-Replace \u003ccode>lstat\u003c/code> from replacement, unified drive letter from \u003ccode>real_root\u003c/code> for Move/thermal/Auto-TRIM, keep \u003ccode>_shutdown_done\u003c/code> false while worker is alive, mid-file SLC/thermal pauses on huge files, preserve saved target path on startup, fix \u003ccode>vol_ctx=None\u003c/code> log crash, guard queue against OneDrive skip / scan errors, count moved bytes on Stop during post-Move SHA, guard \u003ccode>OverflowError\u003c/code> on TBW limits, and refine \u003ccode>ReplaceFileW 1177\u003c/code> / \u003ccode>TRIM\u003c/code> stop messages.\u003c/li>\n          \u003cli>\u003cstrong>Full stability &amp; compatibility audit (v9.14):\u003c/strong> filesystem detection (\u003ccode>NTFS\u003c/code>/\u003ccode>ReFS\u003c/code>/\u003ccode>exFAT\u003c/code>/\u003ccode>FAT32\u003c/code>), safe \u003ccode>hybrid\u003c/code> → \u003ccode>replace\u003c/code> fallback without Admin/on non-NTFS, \u003ccode>SetErrorMode\u003c/code>, stricter controller IOCTL probes + ATA status checks + Admin \u003ccode>GENERIC_READ|WRITE\u003c/code> for SATA/USB SMART, \u003ccode>Global\u003c/code> mutex DACL &amp; timeout fix, read-only install fallback to \u003ccode>%LOCALAPPDATA%\u003c/code>, per-instance WebView2 folder, \u003ccode>MessageBoxW\u003c/code> if WebView2 Runtime is missing, PID-scoped \u003ccode>EnumWindows\u003c/code>, dropped per-chunk \u003ccode>WRITE_THROUGH\u003c/code> FUA storms, symlink TOCTOU/cloud/ReFS guards, and graph \u003ccode>Infinity\u003c/code> loop protection.\u003c/li>\n          \u003cli>\u003cstrong>EZ / Pro mode &amp; upgrades (v9.13):\u003c/strong> top-bar \u003ccode>EZ | Pro\u003c/code> switcher (persisted in \u003ccode>config.json\u003c/code>), auto-profile on drive-card click in \u003ccode>EZ\u003c/code> mode, instant styled S.M.A.R.T. hover popover replacing slow native Windows \u003ccode>title\u003c/code>, true kernel \u003ccode>Global\\SSDGentleRefresh_Disk_&lt;N&gt;\u003c/code> mutex (\u003ccode>CreateMutexW\u003c/code> with \u003ccode>Local\\\u003c/code> fallback), and S.M.A.R.T. health warnings before \u003ccode>APPLY\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>Thermal guard toggle fix (v9.12):\u003c/strong> fixed an HTML5 bug on the \u003cem>Thermal guard\u003c/em> row (two \u003ccode>&lt;input&gt;\u003c/code> elements inside one implicit \u003ccode>&lt;label&gt;\u003c/code> routed clicks on the switch and text to the \u003ccode>70\u003c/code> °C box instead of toggling the switch). When turned off, status now reads purely \u003ccode>SLC pause\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>S.M.A.R.T. health &amp; stats (v9.11):\u003c/strong> each drive card shows a color-coded health pill (\u003ccode>♥ %\u003c/code>) and hovering displays total read/written (\u003ccode>TB\u003c/code>), power-on hours, power cycles, unsafe shutdowns, spare %, and media errors (NVMe Log \u003ccode>0x02\u003c/code> + selected SATA/USB attributes).\u003c/li>\n          \u003cli>\u003cstrong>v9.10 fixes:\u003c/strong> native Win32 clipboard copy (works in WebView2), \u003ccode>100%\u003c/code> progress bar completion for \u003ccode>approx\u003c/code>/\u003ccode>indeterminate\u003c/code>/\u003ccode>TRIM\u003c/code>, theme persistence in \u003ccode>config.json\u003c/code>, OneDrive subfolder check, PNG/CSV/\u003ccode>.jsonl\u003c/code> validation, and disabling queue/history actions while running.\u003c/li>\n          \u003cli>\u003cstrong>Universal SSD Support Pack (v9.9):\u003c/strong> NVMe Gen3/4/5, SATA/AHCI (\u003ccode>SMART_RCV_DRIVE_DATA\u003c/code> + \u003ccode>ATA_PASS_THROUGH\u003c/code>), USB/external SSDs (\u003ccode>SAT-16\u003c/code>), \u003ccode>SSD\u003c/code> vs \u003ccode>HDD\u003c/code> detection, NVMe health (wear %, spare %, TBW, media errors), \u003ccode>Gen3\u003c/code>/\u003ccode>SATA\u003c/code> presets, and the \u003cstrong>Diag\u003c/strong> copyable report button.\u003c/li>\n          \u003cli>\u003cstrong>CS / EN language switcher\u003c/strong> in the top bar — translates the UI, help, graph, dialogs, and operation log (persisted in \u003ccode>ssd_gentle_refresh_config.json\u003c/code>).\u003c/li>\n          \u003cli>\u003cstrong>NVMe Thermal guard\u003c/strong> (default 70 °C, 10 °C hysteresis) — runs in addition to the regular 10s SLC pause every 32 GiB (which always remains active).\u003c/li>\n          \u003cli>\u003cstrong>Persistent queue, custom profiles, Compare CSV, graph X-zoom (wheel/drag) &amp; click point → Explorer, Auto threshold probe, Auto-TRIM\u003c/strong>.\u003c/li>\n          \u003cli>\u003cstrong>Audited v8.6 engine:\u003c/strong> preserves extended NTFS attributes, safe \u003ccode>ReplaceFileW 1175/1176/1177\u003c/code> recovery, strict hardlink blocking in pure \u003ccode>V1\u003c/code>, long paths &gt; 260 chars, and cancellable \u003ccode>defrag /L\u003c/code>.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>What even v15.0 cannot move on live C:\\\u003c/h3>\n        \u003cul>\n          \u003cli>\u003ccode>pagefile.sys\u003c/code>, \u003ccode>hiberfil.sys\u003c/code>, \u003ccode>swapfile.sys\u003c/code> and fixed NTFS metadata (\u003ccode>$MFT\u003c/code>, \u003ccode>$Boot\u003c/code>, \u003ccode>$LogFile\u003c/code>, VSS).\u003c/li>\n          \u003cli>Resident mini-files (&lt; ~700 B inside \u003ccode>$MFT\u003c/code>), NTFS-compressed, sparse, and EFS-encrypted files.\u003c/li>\n          \u003cli>The hidden EFI boot partition (FAT32 outside C:\\).\u003c/li>\n        \u003c/ul>\n      \u003c/div>"
+    "helpHtml": "\n      \u003cdiv class=\"help-note\">\n        \u003cstrong>Note on post-refresh speeds (SLC / DRAM cache):\u003c/strong>\n        Numbers shown immediately after rewriting/moving often benefit from freshly written data still sitting in the SSD's fast SLC or DRAM cache. SSD firmware controls the physical placement of data. Verify steady-state speed with a later Scan (after TRIM and a reboot) using \u003cstrong>Compare CSV\u003c/strong>.\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Recommended workflow\u003c/h3>\n        \u003cul>\n          \u003cli>For system drive \u003ccode>C:\\\u003c/code> and \u003ccode>TRIM\u003c/code>, run the app as Administrator (green \u003cstrong>Administrator\u003c/strong> badge in the top bar).\u003c/li>\n          \u003cli>Always run \u003cstrong>Scan\u003c/strong> first and review the \u003cstrong>Measurement Graph\u003c/strong>. Cold files are saved persistently to \u003ccode>ssd_gentle_refresh_queue.json\u003c/code> and shown in the \u003cstrong>Queue\u003c/strong> tab.\u003c/li>\n          \u003cli>In the \u003cstrong>Queue\u003c/strong> tab, filter, sort (e.g. slowest first), and uncheck any files you do not want to refresh right now.\u003c/li>\n          \u003cli>Switch to \u003cstrong>Refresh\u003c/strong> and keep \u003cstrong>From Scan\u003c/strong> enabled — only selected cold files will be refreshed without re-scanning the drive.\u003c/li>\n          \u003cli>Close game launchers, browsers, and disk-heavy apps before \u003cstrong>Refresh\u003c/strong>. The physical-disk lock also blocks running two instances on the same SSD (e.g. \u003ccode>C:\\\u003c/code> and \u003ccode>D:\\\u003c/code> on \u003ccode>Disk 0\u003c/code>).\u003c/li>\n\u003cli>v9.19 · The 512-region NTFS heatmap (plus files &amp; trends) lives in the \u003cstrong>Heatmap\u003c/strong> tab right next to Measurement Graph. Open SSD Lab in the header for settings, history/SMART, schedules, recovery and help. \u003cstrong>v4 System Safe\u003c/strong> is now directly in the Method dropdown; together with experimental block selection it requires a new Scan. Back up your files before Refresh.\u003c/li>\n\u003cli>v1–v3 load editable switches. v4 locks safeguards including SMART and exclusions and disables Full Refresh, Auto-TRIM and bypassing history. Defaults resets settings to Scan and disables scheduling.\u003c/li>\n          \u003cli>Use \u003cstrong>v1 Safe Replace\u003c/strong> for game/data drives, \u003cstrong>v2 System Hybrid\u003c/strong> for general \u003ccode>C:\\\u003c/code>, \u003cstrong>v3 Pure NTFS Move\u003c/strong> for direct cluster move, or \u003cstrong>v4 System Safe\u003c/strong> for strict OS protection. Run \u003cstrong>TRIM (defrag /L)\u003c/strong> (or enable \u003cstrong>Auto-TRIM\u003c/strong>) afterwards.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Scan all files · read only\u003c/h3>\u003cp>Use the separate button under Run mode in Pro. It reads accessible files without regular filters. Hard links are counted once. Export CSV lists skipped entries. Finishing does not guarantee full coverage. The queue stays unchanged. Run a regular Scan before Refresh.\u003c/p>\u003ch3>Scan scope\u003c/h3>\u003cp>Scan measures eligible files. The ratio compares measured bytes with space used at startup, not job progress. SSD Lab → Latency and LBA → Whole partition reads all logical blocks in the selected partition including free space. Whole disk also includes other partitions. Both require administrator rights and leave the refresh queue untouched.\u003c/p>\u003ch3>Pro v15.0.1\u003c/h3>\u003cp>Overview lists drives. Scan only reads files. Refresh requires confirmation. Select a benchmark region with the mouse or arrow keys. The table shows up to 100 files. Selection uses all matches from the same complete scan map. Scan again after refresh.\u003c/p>\u003cp>Updates can create a stable copy and shortcuts. Close other instances and run without elevation before installing. Backups are stored under sgr20.update-… next to the EXE. Select V1–V4 on the left. Choose V4 before scanning. Sections remember their state and locks mark fixed settings. Updates next to Defaults opens SSD Lab and checks GitHub. Downloading requires a separate click.\u003c/p>\n\u003ch3>New in v9.6–v14.0\u003c/h3>\n        \u003cul>\n          \u003cli>\u003cstrong>10.3\u003c/strong> The wizard uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1–5 ×4 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.\u003c/li>\n          \u003cli>\u003cstrong>10.2\u003c/strong> SSD Lab → Latency and LBA. Whole-device testing is read only.\u003c/li>\n          \u003cli>\u003cstrong>10.0.1\u003c/strong> V1–V4 check queued file and volume identity. Scan again for entries without an ID.\u003c/li>\n          \u003cli>\u003cstrong>10.0\u003c/strong> Account-free updates in SSD Lab. Startup checks are optional and off by default.\u003c/li>\n          \u003cli>\u003cstrong>9.19.11\u003c/strong> Separate SMART faults from missing readings, count locked files separately and look ahead for contiguous space.\u003c/li>\n          \u003cli>\u003cstrong>9.19.10\u003c/strong> V4 checks queue age, SMART and maintenance before confirmation. Reboot checks work independently.\u003c/li>\n          \u003cli>\u003cstrong>9.19.9\u003c/strong> V3 uses NTFS Move only. V2, V3 and V4 share file and volume identity checks, file locking and per-request write budget enforcement. Enabling SHA requires a complete read before relocation. Confirmed hash mismatches and serious read errors stop further writes and Auto-TRIM. Retry locked files, Prefer contiguous moves and Verify cluster relocation default to on in V3. Temporary sharing violations are retried once. Pending SHA checks can be completed in SSD Lab without rewriting data. Verification checks NTFS locations only. It cannot determine NAND placement. Preferring contiguous runs does not guarantee fewer fragments. Rescan legacy queues without file identities. Interrupted moves record completed logical ranges. On a subsequent V3 run the application checks identity, SHA, ranges and the current NTFS mapping before resuming. If the checkpoint is unverifiable, rescan and inspect the file. Ignore history with a newly scanned queue allows restarting the operation from scratch, potentially increasing writes. Pending SHA verification still takes priority.\u003c/li>\n          \u003cli>\u003cstrong>9.19.8\u003c/strong> V2 keeps V1 Replace for regular data and NTFS Move for system paths and hard links. If Move is unavailable only ordinary data is processed. Existing queue entries requiring Move are retained. Run as administrator on local NTFS for Move. “Retry locked files” defaults to on in V2. Temporary sharing conflicts get one more attempt at the end of Refresh. After a successful move only reading and SHA-256 are retried. Use “Finish verification” in the SSD Lab recovery list to check pending files without rewriting them. Run Scan again if file identity changes. V2 checks file identity, timestamp, size, actual extents and remaining write budget before issuing moves. With SHA enabled a complete input hash is required. CRC errors, serious I/O errors or confirmed hash mismatches stop the run and prevent Auto-TRIM. Check disk health and backups before another run. Results and HTML reports distinguish methods and pending checks. Fallback and second-pass counts overlap other rows. The budget tracks logical operations requested by the program.\u003c/li>\n          \u003cli>\u003cstrong>9.19.7\u003c/strong> V1 restores timestamps and attributes under the verification lock and checks creation time, modification time and managed attributes before deleting the backup. On failure it reports a conflict and keeps available copies. History uses the verified modification time. ReplaceFileW no longer ignores permission merge errors. This also applies to the replace step in hybrid mode.\u003c/li>\n          \u003cli>\u003cstrong>v9.19.2\u003c/strong> Refresh methods renumbered intuitively to \u003ccode>v1–v4\u003c/code> and \u003cstrong>System Safe\u003c/strong> moved from \u003cem>SSD Lab\u003c/em> into the Method dropdown as \u003cstrong>v4 System Safe\u003c/strong>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19.1\u003c/strong> \u003cem>Diagnostics only\u003c/em> mode now visibly disables \u003ccode>Refresh\u003c/code>, \u003ccode>TRIM\u003c/code>, \u003ccode>Auto-TRIM\u003c/code>, and \u003ccode>+ TMP / + BAK\u003c/code>. UI labels renamed from \u003ccode>DRY-RUN\u003c/code> / \u003ccode>APPLY\u003c/code> to \u003ccode>Scan\u003c/code> / \u003ccode>Refresh\u003c/code>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19\u003c/strong> The destination is verified after replacement. Check the logged paths if a conflict occurs. Backup directories are excluded.\u003c/li>\n          \u003cli>\u003cstrong>Isolated backup &amp; handle-bound cleanup (v9.18):\u003c/strong> \u003ccode>ReplaceFileW\u003c/code> backup lives in an exclusive per-operation directory created with \u003ccode>os.mkdir\u003c/code>, is verified (\u003ccode>GetFileInformationByHandle\u003c/code> + \u003ccode>SHA-256\u003c/code>) and deleted on the very same handle (\u003ccode>FILE_SHARE_READ\u003c/code> + \u003ccode>SetFileInformationByHandle(FileDispositionInfo)\u003c/code>) with no close-then-delete window; \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> recovery collisions keep the verified \u003ccode>.tmp\u003c/code> intact; bytes written before any conflict/error count toward the \u003ccode>TBW\u003c/code> budget in one place; incomplete scans preserve the saved queue even when partial hits exist; manual/auto \u003ccode>TRIM\u003c/code> thread-start failures cleanly reset running state and release locks.\u003c/li>\n      \u003cli>\u003cstrong>Cryptographic audit closure (v9.17):\u003c/strong> before deleting the \u003ccode>.ssdrefresh.bak\u003c/code> backup after \u003ccode>ReplaceFileW\u003c/code>, its contents are verified via \u003ccode>SHA-256\u003c/code> under a \u003ccode>FILE_SHARE_READ\u003c/code> handle; \u003ccode>unknown\u003c/code>/\u003ccode>missing\u003c/code> backup state or mismatch keeps both versions and raises \u003ccode>ReplaceConflictError\u003c/code> (CSV \u003ccode>conflict_post_replace\u003c/code>); \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> recovery uses \u003ccode>os.rename\u003c/code> (never overwrites a newly created target); worker &amp; \u003ccode>TRIM\u003c/code> publication/start execute under a single lock checking \u003ccode>_closing\u003c/code> (while \u003ccode>_shutdown_graceful\u003c/code> also waits on \u003ccode>_starting\u003c/code>); unreadable child folders are tracked to prevent wiping saved queues.\u003c/li>\n          \u003cli>\u003cstrong>Audit closure (v9.16):\u003c/strong> defined \u003ccode>ERROR_FILE_EXISTS = 80\u003c/code>, unique \u003ccode>lpBackupFileName\u003c/code> passed to \u003ccode>ReplaceFileW\u003c/code> (preserves even last-window concurrent edits on disk and reports conflict), cluster-aligned TBW budget check on direct \u003ccode>NTFS Move\u003c/code>, folder-mount volume guard preventing host-drive \u003ccode>Move\u003c/code>/\u003ccode>TRIM\u003c/code>/telemetry, \u003ccode>_closing\u003c/code> re-check under lock before spawning worker (and deferred close while worker alive), fixed double-counted cooldown on partial \u003ccode>Move\u003c/code>, and propagated root \u003ccode>os.scandir\u003c/code> errors so saved queues are never wiped.\u003c/li>\n          \u003cli>\u003cstrong>Regression audit P0–P2 (v9.15):\u003c/strong> unique \u003ccode>.tmp\u003c/code> with \u003ccode>CREATE_NEW\u003c/code> (never overwrites or deletes foreign \u003ccode>.tmp\u003c/code>), re-check source identity/size/links before every \u003ccode>ReplaceFileW\u003c/code> attempt, recompute TBW before hybrid fallback, separate post-Replace \u003ccode>lstat\u003c/code> from replacement, unified drive letter from \u003ccode>real_root\u003c/code> for Move/thermal/Auto-TRIM, keep \u003ccode>_shutdown_done\u003c/code> false while worker is alive, mid-file SLC/thermal pauses on huge files, preserve saved target path on startup, fix \u003ccode>vol_ctx=None\u003c/code> log crash, guard queue against OneDrive skip / scan errors, count moved bytes on Stop during post-Move SHA, guard \u003ccode>OverflowError\u003c/code> on TBW limits, and refine \u003ccode>ReplaceFileW 1177\u003c/code> / \u003ccode>TRIM\u003c/code> stop messages.\u003c/li>\n          \u003cli>\u003cstrong>Full stability &amp; compatibility audit (v9.14):\u003c/strong> filesystem detection (\u003ccode>NTFS\u003c/code>/\u003ccode>ReFS\u003c/code>/\u003ccode>exFAT\u003c/code>/\u003ccode>FAT32\u003c/code>), safe \u003ccode>hybrid\u003c/code> → \u003ccode>replace\u003c/code> fallback without Admin/on non-NTFS, \u003ccode>SetErrorMode\u003c/code>, stricter controller IOCTL probes + ATA status checks + Admin \u003ccode>GENERIC_READ|WRITE\u003c/code> for SATA/USB SMART, \u003ccode>Global\u003c/code> mutex DACL &amp; timeout fix, read-only install fallback to \u003ccode>%LOCALAPPDATA%\u003c/code>, per-instance WebView2 folder, \u003ccode>MessageBoxW\u003c/code> if WebView2 Runtime is missing, PID-scoped \u003ccode>EnumWindows\u003c/code>, dropped per-chunk \u003ccode>WRITE_THROUGH\u003c/code> FUA storms, symlink TOCTOU/cloud/ReFS guards, and graph \u003ccode>Infinity\u003c/code> loop protection.\u003c/li>\n          \u003cli>\u003cstrong>EZ / Pro mode &amp; upgrades (v9.13):\u003c/strong> top-bar \u003ccode>EZ | Pro\u003c/code> switcher (persisted in \u003ccode>config.json\u003c/code>), auto-profile on drive-card click in \u003ccode>EZ\u003c/code> mode, instant styled S.M.A.R.T. hover popover replacing slow native Windows \u003ccode>title\u003c/code>, true kernel \u003ccode>Global\\SSDGentleRefresh_Disk_&lt;N&gt;\u003c/code> mutex (\u003ccode>CreateMutexW\u003c/code> with \u003ccode>Local\\\u003c/code> fallback), and S.M.A.R.T. health warnings before \u003ccode>APPLY\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>Thermal guard toggle fix (v9.12):\u003c/strong> fixed an HTML5 bug on the \u003cem>Thermal guard\u003c/em> row (two \u003ccode>&lt;input&gt;\u003c/code> elements inside one implicit \u003ccode>&lt;label&gt;\u003c/code> routed clicks on the switch and text to the \u003ccode>70\u003c/code> °C box instead of toggling the switch). When turned off, status now reads purely \u003ccode>SLC pause\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>S.M.A.R.T. health &amp; stats (v9.11):\u003c/strong> each drive card shows a color-coded health pill (\u003ccode>♥ %\u003c/code>) and hovering displays total read/written (\u003ccode>TB\u003c/code>), power-on hours, power cycles, unsafe shutdowns, spare %, and media errors (NVMe Log \u003ccode>0x02\u003c/code> + selected SATA/USB attributes).\u003c/li>\n          \u003cli>\u003cstrong>v9.10 fixes:\u003c/strong> native Win32 clipboard copy (works in WebView2), \u003ccode>100%\u003c/code> progress bar completion for \u003ccode>approx\u003c/code>/\u003ccode>indeterminate\u003c/code>/\u003ccode>TRIM\u003c/code>, theme persistence in \u003ccode>config.json\u003c/code>, OneDrive subfolder check, PNG/CSV/\u003ccode>.jsonl\u003c/code> validation, and disabling queue/history actions while running.\u003c/li>\n          \u003cli>\u003cstrong>Universal SSD Support Pack (v9.9):\u003c/strong> NVMe Gen3/4/5, SATA/AHCI (\u003ccode>SMART_RCV_DRIVE_DATA\u003c/code> + \u003ccode>ATA_PASS_THROUGH\u003c/code>), USB/external SSDs (\u003ccode>SAT-16\u003c/code>), \u003ccode>SSD\u003c/code> vs \u003ccode>HDD\u003c/code> detection, NVMe health (wear %, spare %, TBW, media errors), \u003ccode>Gen3\u003c/code>/\u003ccode>SATA\u003c/code> presets, and the \u003cstrong>Diag\u003c/strong> copyable report button.\u003c/li>\n          \u003cli>\u003cstrong>CS / EN language switcher\u003c/strong> in the top bar — translates the UI, help, graph, dialogs, and operation log (persisted in \u003ccode>ssd_gentle_refresh_config.json\u003c/code>).\u003c/li>\n          \u003cli>\u003cstrong>NVMe Thermal guard\u003c/strong> (default 70 °C, 10 °C hysteresis) — runs in addition to the regular 10s SLC pause every 32 GiB (which always remains active).\u003c/li>\n          \u003cli>\u003cstrong>Persistent queue, custom profiles, Compare CSV, graph X-zoom (wheel/drag) &amp; click point → Explorer, Auto threshold probe, Auto-TRIM\u003c/strong>.\u003c/li>\n          \u003cli>\u003cstrong>Audited v8.6 engine:\u003c/strong> preserves extended NTFS attributes, safe \u003ccode>ReplaceFileW 1175/1176/1177\u003c/code> recovery, strict hardlink blocking in pure \u003ccode>V1\u003c/code>, long paths &gt; 260 chars, and cancellable \u003ccode>defrag /L\u003c/code>.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>What even v15.0.1 cannot move on live C:\\\u003c/h3>\n        \u003cul>\n          \u003cli>\u003ccode>pagefile.sys\u003c/code>, \u003ccode>hiberfil.sys\u003c/code>, \u003ccode>swapfile.sys\u003c/code> and fixed NTFS metadata (\u003ccode>$MFT\u003c/code>, \u003ccode>$Boot\u003c/code>, \u003ccode>$LogFile\u003c/code>, VSS).\u003c/li>\n          \u003cli>Resident mini-files (&lt; ~700 B inside \u003ccode>$MFT\u003c/code>), NTFS-compressed, sparse, and EFS-encrypted files.\u003c/li>\n          \u003cli>The hidden EFI boot partition (FAT32 outside C:\\).\u003c/li>\n        \u003c/ul>\n      \u003c/div>"
   }
 };
 /* js/state.js */
@@ -18151,7 +18263,10 @@ function applyUiMode(mode, notifyBackend = false) {
   const m = mode === "ez" ? "ez" : "advanced";
   if (state.proTab && m==='ez' && state.uiMode==='ez') return;
   if(m!==state.uiMode){wiz.approved=false;wiz.stamp=''}
-  if(m==='ez')leave15();
+  if(m==='ez'){
+    state.proPage15={page:current15,inline:$('lab20').classList.contains('inline15')?xt:null};
+    leave15();
+  }
   state.uiMode = m;
   if(m==='advanced'&&state.ready&&xo.auto_profile&&!manualProfile)autoProfile();
   document.body.classList.toggle("ui-ez", m === "ez");
@@ -18167,7 +18282,12 @@ function applyUiMode(mode, notifyBackend = false) {
     scheduleEzVolume();
   } else if (state.proTab) {
     $('chkAutoScroll').checked=state.proScroll;
-    switchTab(state.proTab);
+    const saved=state.proPage15;
+    state.proPage15=null;
+    if($('lab20').open)$('lab20').close();
+    if(saved?.inline!=null)inline15(saved.inline);
+    else if(saved?.page===0)page15(0);
+    else switchTab(state.proTab);
     setLogFilter(state.proFilter || 'all');
     state.proTab=null;
   }
@@ -18296,7 +18416,7 @@ async function auto131(){
  }catch(e){showToast(String(e),'err')}finally{btn.disabled=state.running||full4Active();btn.textContent='Auto'}
 }
 function plot131(c,d,prev,slot=-1){
- const g=c.getContext('2d'), w=c.width,h=c.height,X=i=>72+i*(w-100)/511;
+ const g=c.getContext('2d'), w=1000,h=340,X=i=>72+i*(w-100)/511;
  g.textAlign='left';g.fillStyle='#0c1625';g.fillRect(0,0,w,h);
  const peak=Math.max(1,...d.curve,...(prev?.curve||[])),top=Math.ceil(peak/100)*100;
  const Y=v=>h-46-v/top*(h-110);
@@ -18326,9 +18446,23 @@ function plot131(c,d,prev,slot=-1){
 }
 let previous131=null;
 function benchKey131(d){return JSON.stringify([d.guid,d.layout_id,d.vol_serial,d.total,d.sector,d.block,d.benchmark])}
+let stopBenchmark151=null;
+function cancelBenchmark151(){
+ if(stopBenchmark151)stopBenchmark151();
+ stopBenchmark151=null;
+}
+function benchmarkOffset15(d,i){
+ const block=BigInt(d.block),total=BigInt(d.total),n=total/block;
+ const count=n<512n?n:512n,step=512n*block;
+ const request=(BigInt(i)*count+511n)/512n;
+ return Number((d.benchmark==='sample'?(n-1n)*request/(count>1n?count-1n:1n):
+  (BigInt(i)*total+step-1n)/step)*block);
+}
 async function benchmark131(b,gen){
  const api=api12(),root=$('targetInput').value.trim().replace(/^([a-z]:)$/i,'$1\\');
- const valid=()=>gen===xgen&&$('lab20').open;
+ let disposed=false;
+ const valid=()=>!disposed&&gen===xgen&&$('lab20').open;
+ const sameTarget=()=>normDriveVal($('targetInput').value)===normDriveVal(root);
  b.innerHTML='<h3>Benchmark · '+xe(root)+' · '+t('benchmark.read_only')+'</h3><p>'+
  t('benchmark.choose_drive_root_run_as_administrator_reads')+
  '</p><div class="xline"><select class="input" style="width:auto" id="bmSize">'+[64,128,256,512,1024,2048,4096,8192,16384].map(v=>'<option value="'+v+'" '+(v===8192?'selected':'')+'>'+(v<1024?v+' KiB':v/1024+' MiB')+'</option>').join('')+
@@ -18344,14 +18478,28 @@ async function benchmark131(b,gen){
  const hint=cs15('Po dokončení měření vyberte bod v grafu.','Select a point on the completed chart.');
  const heading=cs15('Nejpomalejší oblasti','Slowest regions');
  regions.innerHTML='<b>'+heading+'</b><small>'+hint+'</small>';
+ const scale=Math.max(1,Math.min(4,window.devicePixelRatio||1));
+ canvas.width=Math.round(1000*scale);canvas.height=Math.round(340*scale);
  const ctx=canvas.getContext('2d');
+ ctx.setTransform(canvas.width/1000,0,0,canvas.height/340,0,0);
+ canvas.tabIndex=0;canvas.setAttribute('role','slider');
+ canvas.setAttribute('aria-label',cs15('Oblast grafu, výběr šipkami','Chart region, select with arrow keys'));
+ canvas.setAttribute('aria-valuemin','0');canvas.setAttribute('aria-valuemax','511');
+ canvas.setAttribute('aria-valuenow','0');canvas.setAttribute('aria-disabled','true');
  ctx.fillStyle='#a5b8d0';ctx.font='18px Segoe UI';ctx.textAlign='center';
  ctx.fillText(cs15('Po spuštění se zde zobrazí průběh čtení','Start a test to display read speeds'),500,170);
- let current=null,pending=false,selected=-1,request=0;
+ let current=null,pending=false,selected=-1,request=0,timer,cycle=0,lastKey='',busy=false;
+ stopBenchmark151=()=>{disposed=true;clearTimeout(timer);cycle++;request++;canvas.onjob15=null};
+ const stale=cs15('Probíhá jiná úloha nebo se změnilo měření. Po dokončení vyber oblast znovu.','Another task is running or the measurement changed. Select the region again when idle.');
+ const empty=cs15('Tato oblast nebyla změřena.','This region was not measured.');
  const base=d=>previous131&&benchKey131(previous131)===benchKey131(d)?previous131:null;
  async function inspect(slot){
   const d=current,seq=++request;
-  if(!valid()||!d||d.status!=='OK'||!Number.isFinite(d.curve[slot]))return;
+  if(!valid()||!d||d.status!=='OK')return;
+  if(state.running||busy){paths.textContent=stale;return}
+  if(!Number.isFinite(d.curve[slot])){paths.textContent=empty;return}
+  canvas.setAttribute('aria-valuenow',String(slot));
+  canvas.setAttribute('aria-valuetext',d.curve[slot]+' MB/s · '+(benchmarkOffset15(d,slot)/2**30).toFixed(2)+' GiB');
   selected=slot;
   plot131(canvas,d,base(d),slot);
   regions.querySelectorAll('button').forEach(el=>el.classList.toggle('chosen',+el.dataset.slot===slot));
@@ -18362,11 +18510,10 @@ async function benchmark131(b,gen){
    const note=cs15('Průnik s posledním skenem NTFS. Výběr ve frontě se nemění.','Overlap with the last NTFS scan. Queue selection is unchanged.');
    const missing=cs15('Chybí odpovídající mapa. Spusťte sken souborů se zapnutou historií na stejném svazku.','No matching map. Run a file scan with history enabled on this volume.');
    paths.innerHTML='<div class="xline"><b>'+xe(d.curve[slot])+' MB/s '+(r.first!=null?' · LBA '+xe(r.first)+' – '+xe(r.last):'')+'</b><div class="xline">'+
-    xbtn(cs15('Sken souborů','File scan'),'page15(2)')+xbtn(t('tabQueueFmt',{n:state.dryQueue.count||0}),'switchTab(&quot;queue&quot;)')+'</div></div><small>'+
-    (r.error?missing:note+' '+xe(r.target)+(r.truncated?cs15(' · Částečný seznam',' · Partial list'):''))+'</small>';
+    xbtn(cs15('Sken souborů','File scan'),'page15(2)')+xbtn(t('tabQueueFmt',{n:state.dryQueue.count||0}),'reviewQueue15()')+'</div></div><small>'+
+    (r.error?(r.error==='stale'?stale:r.error==='slot'?empty:missing):note+' '+xe(r.target)+(r.truncated?(r.map_partial?cs15(' · Neúplná mapa, výběr zakázán',' · Incomplete map, selection disabled'):cs15(' · Prvních 100 souborů, výběr zahrne všechny shody',' · First 100 files, selection includes all matches')):''))+'</small>';
    if(!r.error)paths.innerHTML+=r.paths.length?xtable([t('heatmap.file'),cs15('Překryv (KiB)','Overlap (KiB)')],r.paths.map(([p,n])=>[xe(p),xn(n/1024)])):cs15('V oblasti nejsou žádné soubory z mapy.','No indexed files in this region.');
-   if(!r.error&&r.paths.length&&ezQueueMatches(root)&&!state.running){
-    const pathsInRegion=new Set(r.paths.map(([p])=>normDriveVal(p)));
+   if(state.uiMode!=='ez'&&!xo.diagnostic&&!r.error&&r.can_select&&!r.map_partial&&r.paths.length&&ezQueueMatches(r.target)&&!state.running&&sameTarget()){
     const btn=document.createElement('button');
     btn.className='btn btn-primary';
     btn.textContent=cs15('Vybrat ve frontě jen soubory z oblasti','Select only matching queued files');
@@ -18374,26 +18521,49 @@ async function benchmark131(b,gen){
      btn.disabled=true;
      try{
       const version=state.dryQueueVer;
-      await loadQueueTab();
-      const ready=()=>seq===request&&valid()&&!state.running&&!queueWrites&&version===state.dryQueueVer&&itemVersion===version&&ezQueueMatches(root);
-      if(!ready())return xnote(t('queue.review_updated_queue'));
-      const hits=state.queueItems.filter(it=>pathsInRegion.has(normDriveVal(it.path)));
-      if(!hits.length)return xnote(cs15('V této oblasti není žádný soubor z fronty.','No queued file in this region.'));
-      if(!await confirm131(cs15('Nahradit výběr ve frontě? Počet souborů: ','Replace the current queue selection? Files: ')+hits.length+' / '+state.queueItems.length+' · '+gib12(hits.reduce((n,f)=>n+f.size,0))+' GiB'))return;
-      if(!ready())return xnote(t('queue.review_updated_queue'));
-      state.queueItems.forEach(it=>it.enabled=pathsInRegion.has(normDriveVal(it.path)));
-      renderQueueTable();
-      await persistQueueSelection();
-      if(valid()&&seq===request){$('queueSearch').value='';switchTab('queue')}
-     }catch(e){xnote(String(e))}finally{btn.disabled=false}
+      const versionOK=()=>!xo.diagnostic&&seq===request&&valid()&&sameTarget()&&!state.running&&!state.starting&&!queueWrites&&version===state.dryQueueVer&&itemVersion===version&&ezQueueMatches(r.target);
+      if(!await loadQueueTabInner()){
+       if(valid())xnote(t('queue.review_updated_queue'));
+       return
+      }
+      if(!valid())return;
+      if(!versionOK())return xnote(t('queue.review_updated_queue'));
+      const plan=await api.benchmark_files15(d.stamp,slot,true);
+      if(!valid())return;
+      if(!versionOK()||plan.version!==version||!plan.can_select||!Array.isArray(plan.disabled))
+       return xnote(plan.map_partial?cs15('Neúplná mapa. Výběr se nezměnil.','Incomplete map. Selection unchanged.'):t('queue.review_updated_queue'));
+      if(!plan.count)return xnote(cs15('V této oblasti není žádný soubor z fronty.','No queued file in this region.'));
+      if(!await confirm131(cs15('Nahradit výběr ve frontě? ','Replace the current queue selection? ')+plan.target+' · '+plan.count+' / '+state.queueItems.length+' · '+gib12(plan.size)+' GiB'))return;
+      if(!valid())return;
+      if(!versionOK())return xnote(t('queue.review_updated_queue'));
+      const disabled=new Set(plan.disabled);
+      state.queueItems.forEach(it=>it.enabled=!disabled.has(it.path));
+      if(!await persistQueueSelection('keep',{stamp:d.stamp,run_id:plan.run_id}))return;
+      if(valid()&&seq===request&&sameTarget()){
+       $('queueSearch').value='';
+       restoreGames(state.dryQueue);
+       $('targetInput').value=state.dryQueue.target;
+       highlightActiveDrive();
+       reviewQueue15()
+      }
+     }catch(e){if(valid())xnote(String(e))}finally{btn.disabled=false}
     };
     paths.append(btn)
    }
   }catch(e){if(valid()&&seq===request)paths.textContent=String(e)}
  }
  canvas.onclick=e=>{
-  const x=e.offsetX*canvas.width/canvas.clientWidth;
+  const x=e.offsetX*1000/canvas.clientWidth;
   if(x>=72&&x<=972)inspect(Math.round((x-72)*511/900))
+ };
+ canvas.onkeydown=e=>{
+  if(!current||current.status!=='OK')return;
+  const dir={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1,Home:1,End:-1}[e.key];
+  if(!dir)return;
+  e.preventDefault();
+  let i=e.key==='Home'?0:e.key==='End'?511:selected+dir;
+  while(i>=0&&i<512&&!Number.isFinite(current.curve[i]))i+=dir;
+  if(i>=0&&i<512)inspect(i)
  };
  function listRegions(d){
   regions.innerHTML='<b>'+heading+'</b><small>'+hint+'</small>';
@@ -18403,11 +18573,11 @@ async function benchmark131(b,gen){
    used.push(i);
    const button=document.createElement('button');
    button.dataset.slot=i;button.onclick=()=>inspect(i);
-   button.innerHTML='<span>≈ '+(i*d.total/512/2**30).toFixed(1)+' GiB</span><strong>'+Math.round(v)+' MB/s</strong>';
+   button.innerHTML='<span>≈ '+(benchmarkOffset15(d,i)/2**30).toFixed(1)+' GiB</span><strong>'+Math.round(v)+' MB/s</strong>';
    regions.append(button);
    if(used.length===3)break;
   }
-  if(used.length)inspect(selected>=0?selected:used[0]);
+  if(used.length&&!busy&&!state.running)inspect(Number.isFinite(d.curve[selected])?selected:used[0]);
  }
  if(!/^[a-z]:\\$/i.test(root)){
   $('bmGo').hidden=true;
@@ -18424,27 +18594,43 @@ async function benchmark131(b,gen){
   current=d;
   const prev=previous131&&benchKey131(previous131)===benchKey131(d)?previous131:null;
   plot131(canvas,d,prev,selected);
-  if(d.status==='OK')listRegions(d);
+  const key=d.stamp+'|'+d.status;
+  canvas.setAttribute('aria-disabled',String(d.status!=='OK'||busy));
+  if(key!==lastKey){
+   lastKey=key;
+   if(d.status==='OK')listRegions(d)
+  }
   $('bmPin').disabled=d.status!=='OK';$('bmPng').disabled=false;
   $('bmStats').textContent='Min '+d.minimum.toFixed(1)+'   ·   AVG '+d.avg.toFixed(1)+'   ·   Max '+d.maximum.toFixed(1)+'   ·   P5 '+(d.p5??'–')+' MB/s   |   '+t('benchmark.latency')+' Ø '+d.latency.toFixed(3)+' / max '+d.max_ms.toFixed(2)+' ms';
   $('bmDelta').textContent=prev&&prev.stamp===d.stamp?t('benchmark.baseline_saved'):prev&&d.status==='OK'&&prev.avg>0&&Number.isFinite(d.avg/prev.avg)?'Δ AVG '+((d.avg/prev.avg-1)*100).toFixed(1)+' %':previous131&&!prev?t('benchmark.device_settings_differ'):''
  }
  async function refresh(){
   if(!valid())return;
-  const {data:d,active}=await api.diag_view('benchmark');
-  if(!valid())return;
+  clearTimeout(timer);
+  const tick=++cycle;
+  const {data:d,active,busy:working}=await api.diag_view('benchmark');
+  if(!valid()||tick!==cycle)return;
+  const wasBusy=busy;
+  busy=!!(working||active||state.running);
+  canvas.setAttribute('aria-disabled',String(busy||d.status!=='OK'));
+  if(busy&&!wasBusy&&!active){request++;paths.textContent=stale}
+  if(wasBusy&&!busy&&d.status==='OK'&&current?.stamp===d.stamp&&lastKey===d.stamp+'|OK'){
+   const first=regions.querySelector('button');
+   if(first)inspect(selected>=0?selected:+first.dataset.slot)
+  }
   const running=active&&!!d.benchmark;
   $('bmPause').disabled=$('bmStop').disabled=!running;
-  $('bmGo').disabled=active||pending||state.running;
-  $('bmSize').disabled=$('bmMode').disabled=active||pending;
-  if(d.benchmark&&normDriveVal(d.target)===normDriveVal(root)){
+  $('bmGo').disabled=busy||pending;
+  $('bmSize').disabled=$('bmMode').disabled=busy||pending;
+  if(d.benchmark&&normDriveVal(d.target)===normDriveVal(root).slice(0,3)){
    if(!current&&d.block){$('bmSize').value=String(d.block/1024);$('bmMode').value=d.benchmark}
    $('bmStatus').textContent=d.target+' · Disk '+d.disk+' · '+d.status+' · '+percent131(d.done,d.goal||d.total,1)+' % · '+(d.done/2**30).toFixed(3)+' GiB'+(d.temp?' · '+d.temp+' °C':'');
-   if(d.requests)paint(d)
+   if(d.requests&&(d.status!=='OK'||lastKey!==d.stamp+'|'+d.status))paint(d)
    else if(!current){$('bmChart').getContext('2d').clearRect(0,0,1000,340)}
   }
-  if(active||state.running)setTimeout(()=>refresh().catch(e=>xnote(String(e))),550)
+  if(busy)timer=setTimeout(()=>refresh().catch(e=>{if(valid())xnote(String(e))}),550)
  }
+ canvas.onjob15=()=>refresh().catch(e=>{if(valid())xnote(String(e))});
  $('bmGo').onclick=async()=>{
   if(pending)return;
   pending=true;$('bmGo').disabled=true;xnote('');
@@ -18458,10 +18644,10 @@ async function benchmark131(b,gen){
    const r=await api.diag_start(root,v.info,0,20,false,10000,0,false,m,k);
    if(!valid())return;
    if(!r.ok)return xnote(r.error);
-   current=null;selected=-1;request++;regions.textContent=hint;paths.textContent='';$('bmPin').disabled=$('bmPng').disabled=true;
+   current=null;selected=-1;request++;regions.innerHTML='<b>'+heading+'</b><small>'+hint+'</small>';paths.textContent='';$('bmPin').disabled=$('bmPng').disabled=true;
    $('bmStatus').textContent='…';$('bmStats').textContent=$('bmDelta').textContent='';
-   $('bmChart').width=1000;
-  }catch(e){xnote(String(e))}finally{pending=false;if(valid())await refresh()}
+   lastKey='';ctx.clearRect(0,0,1000,340);
+  }catch(e){if(valid())xnote(String(e))}finally{pending=false;if(valid())await refresh()}
  };
  await refresh()
 }
@@ -18481,7 +18667,6 @@ function holiday13Init(){
 }
 /* js/language.js */
 function applyStaticI18n() {
-  $('btnTray').setAttribute('aria-label',t('trayTitle'));
   for(const [selector,caption] of [['.ui-mode-switch',t('language.mode')],['.lang-switch:not(.ui-mode-switch)',t('language.language')],['#ezDrive',t('language.drive')],['#lab20 button[aria-label]',t('wizard.close')]]){
     document.querySelector(selector)?.setAttribute('aria-label',caption)
   }
@@ -18510,6 +18695,7 @@ function applyStaticI18n() {
   document.querySelectorAll("[data-i18n-title]").forEach(el => {
     const k = el.getAttribute("data-i18n-title");
     if (k) el.title = t(k);
+    if(el.id==='btnTray')el.setAttribute('aria-label',el.title);
   });
   document.querySelectorAll("[data-i18n-hint]").forEach(el => {
     const k = el.getAttribute("data-i18n-hint");
@@ -18733,18 +18919,19 @@ function syncDryQueue(q, ver) {
   if (changed && $("tab-queue")?.classList.contains("active")) loadQueueTab();
 }
 
-async function loadQueueTab(){try{return await loadQueueTabInner()}catch(e){failure131(e)}}
+async function loadQueueTab(){try{return await loadQueueTabInner()}catch(e){failure131(e);return false}}
 async function loadQueueTabInner() {
   if (!state.ready || !window.pywebview?.api?.get_dry_queue_items) return;
   if(queueWrites)return;
   const read=++queueRead;
   const res = await window.pywebview.api.get_dry_queue_items();
-  if(queueWrites||read!==queueRead||!res?.ok||res.dry_queue_ver<state.dryQueueVer)return;
+  if(!res?.ok)throw new Error(res?.error||t('queue.review_updated_queue'));
+  if(queueWrites||read!==queueRead||res.dry_queue_ver<state.dryQueueVer)return false;
   if(res.dry_queue_ver>state.dryQueueVer)syncDryQueue(res.dry_queue,res.dry_queue_ver);
   itemVersion=res.dry_queue_ver;
   if (!res || !res.ok) return;
   state.queueItems = res.items || [];
-  renderQueueTable();
+  renderQueueTable();return true;
 }
 
 function renderQueueTable() {
@@ -18799,25 +18986,25 @@ function queueBusy(){
   showToast(t('queue.saving_selection_please_retry_shortly'),"warn");
   return true;
 }
-function persistQueueSelection(sortMode = "keep") {
+function persistQueueSelection(sortMode = "keep",region=null) {
   if(itemVersion!==state.dryQueueVer){
     showToast(t('queue.review_updated_queue'),"warn");
-    return loadQueueTab();
+    return loadQueueTab().then(()=>false);
   }
   const disabled=state.queueItems.filter(it=>!it.enabled).map(it=>it.path);
   const epoch=queueEpoch;
   queueWrites++;queueRead++;
   queueTail=queueTail.then(async()=>{
     if(epoch!==queueEpoch)return;
-    const res=await window.pywebview.api.update_dry_queue_selection(disabled,sortMode,itemVersion);
+    const res=await window.pywebview.api.update_dry_queue_selection(disabled,sortMode,itemVersion,region);
     if(!res?.ok)throw new Error(res?.error||"Queue");
     itemVersion=state.dryQueueVer=res.dry_queue_ver;
     state.dryQueue=res.dry_queue;
     renderDryQueue(res.dry_queue);
-    updateStartButton();
+    updateStartButton();return true;
   }).catch(e=>{
     queueEpoch++;itemVersion=-1;
-    showToast(String(e),"err");
+    showToast(String(e),"err");return false;
   }).finally(async()=>{
     queueWrites--;
     if(!queueWrites && itemVersion===-1){
@@ -19780,7 +19967,7 @@ async function togglePause() {
 async function stopJob() {
   await window.pywebview.api.stop_job();
   $("btnStop").disabled = true;
-  $("btnPause").disabled = true;
+  $("btnPause").disabled = true;jobActions15();
 }
 
 async function runTrim(){
@@ -20239,7 +20426,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "15.0"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "15.0.1"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -20577,6 +20764,7 @@ async function pollLoop() {
       if(state.running && !data.running)showReview();
       if (state.running !== data.running) {
         state.running = data.running;
+        $('bmChart')?.onjob15?.();
         state.paused = data.paused;
         setControlsDisabled(state.running);
         if (state.running && (!data.progress || ['indeterminate','inventory','file_scan','all_files'].includes(data.progress.mode))) {
@@ -20629,7 +20817,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((t('app.init_error')) + e, "err");
-    info = { version: "15.0", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "15.0.1", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   restore11(info.layout11);
@@ -20854,11 +21042,13 @@ async function resetDefaults() {
     manualProfile=false;autoKey='';applied12='';wiz.cap=120;wReset();
     state.wp113=null;$('slow4').checked=true;
     xo=result.options;
+    const redrawLab=state.uiMode==="advanced"&&$('lab20').classList.contains("inline15");
     restoreGames();applyUiMode("advanced");
     setMode(false);
     $('customProfSelect').value='';
     applySavedConfig(result.config);
     labLabel();syncMethodLocks();calibratedHint12();
+    if(redrawLab)await xrender(xt);
     showToast(title,'ok');
   } catch(error) { showToast(String(error),'err'); }
 }
@@ -21029,7 +21219,7 @@ function exportPanels12(){
  if(!list.length)return;
  const out=document.createElement('canvas'),g=out.getContext('2d');
  out.width=1980;out.height=460;g.fillStyle='#101926';g.fillRect(0,0,out.width,out.height);
- g.fillStyle='#ecf4ff';g.font='bold 22px Segoe UI';g.fillText('SSD Gentle Refresh 15.0   /   '+t('heatmap.slow_data_by_original_position'),24,34);
+ g.fillStyle='#ecf4ff';g.font='bold 22px Segoe UI';g.fillText('SSD Gentle Refresh 15.0.1   /   '+t('heatmap.slow_data_by_original_position'),24,34);
  list.forEach((c,i)=>{g.fillText(c.previousElementSibling.textContent,24+655*i,76);g.drawImage(c,24+655*i,90,630,315)});
  g.font='18px Segoe UI';g.fillText(t('heatmap.percentage_points_green_improved_red_regressed_dark'),24,440);
  api12().save_png_data(out.toDataURL('image/png')).then(r=>hmNote(r.error||r.path||'PNG'))
@@ -21235,7 +21425,7 @@ function firstSetup111(){
 }
 function renderUpdates(b){
  const info=state.lastInitInfo,stable=!!(info?.stable&&info?.can_install&&info?.publisher_ready!==false);
- b.innerHTML='<h3>GitHub Releases · v'+xe(info?.version||'15.0')+'</h3><p>'+
+ b.innerHTML='<h3>GitHub Releases · v'+xe(info?.version||'15.0.1')+'</h3><p>'+
  t('updates.no_account_needed_checks_read_github_metadata')+'</p>'+
  updateOption('checkStartup',t('updates.check_at_startup'),xo.check_updates)+
  updateOption('autoDownload111',t('updates.automatically_download_after_startup_check'),xo.auto_download)+
@@ -21307,7 +21497,9 @@ async function startupUpdate(){
    else showToast(r.tag+t('updates.downloaded_verified'),'ok')
   }
   if(!state.running&&!document.querySelector('dialog[open],#modalBg.open')){
-   $('lab20').showModal();await xrender(5);displayRelease($('releaseResult'),r)
+   if(state.uiMode==='ez'){$('lab20').showModal();await xrender(5)}
+   else await inline15(5);
+   if(xt===5&&$('lab20').open)displayRelease($('releaseResult'),r)
   }
  }catch(e){/* Offline startup stays quiet. */}
 }
@@ -21789,10 +21981,13 @@ function diagPanel(b,gen){
 }
 /* js/reports.js */
 async function xrender(tab){
+ cancelBenchmark151();
+ const navFocus=$('xnav').contains(document.activeElement);
  const gen=++xgen;xt=tab;xnote('');
  const tabs=[t('reports.settings'),t('reports.history_smart'),t('reports.schedule'),t('reports.recovery'),t('reports.help'),t('language.updates'),t('wizard.latency_lba'),t('wizard.age_files'),t('wizard.coverage'),t('reports.budget'),t('wizard.results_v1_v4'),t('queue.games'),t('wizard.connection'),'Quick Scan','Benchmark'];
  $('xnav').innerHTML=tabs.map((v,i)=>xbtn(v,'xrender('+i+')','btn btn-sm '+(tab===i?'chosen':''))).join('');
  if($('lab20').classList.contains('inline15'))subnav15(tab);
+ if(navFocus)$('xnav').querySelector('.chosen')?.focus({preventScroll:true});
  $('xstate').textContent=t('reports.save_changes_before_switching_tabs');
  $('xfoot').innerHTML=[0,2].includes(tab)?xbtn(t('reports.save_settings'),'xsave()','btn btn-primary'):'';
  const b=$('xbody');b.scrollTop=0;b.textContent='…';
@@ -21807,7 +22002,7 @@ async function xrender(tab){
  const v=await window.pywebview.api.lab_view(xr,xq,xc);if(gen!==xgen)return;if(v.error){b.textContent=v.error;return}
  if(v.invalid)xnote(t('reports.skipped_damaged_records')+' · '+v.invalid);
  if(tab===2){b.innerHTML=xform(xplans())+'<p>'+xnum('hours',t('reports.scan_interval_hours'))+'</p>'+t('reports.only_while_app_open_no_automatic_refresh')+'<p>'+xe(xo.target)+' · '+xd(v.plan)+'</p>'+xbtn(t('reports.run_pending_checks_now'),'xnow()')+xtable([t('reports.when'),t('heatmap.file'),'Status'],v.due.map(d=>[d.boot?'Restart':xd(d.due),xe(d.path),d.done===1?'SHA ✓':d.done===-2?'⚠ SHA-256':d.done?'⚠':'…']));return}
- if(tab===3){const dMsg=xo.diagnostic?t('lab.blocked_by_diagnostics_only_mode_ssd_lab'):'';b.innerHTML=(v.incidents||[]).map(h=>'<div class="xline" style="border:1px solid currentColor;padding:10px;overflow-wrap:anywhere"><strong>'+t('reports.integrity_hold')+'</strong> '+xe(h.disk)+' · '+xe(h.stamp)+' · '+xe(h.reason)+' · '+xe(h.path)+'<br>'+t('reports.compare_file_trusted_backup_check_ntfs_after')+'</div>').join('')+xbtn(t('reports.find_tmp_bak_current_target'),'xfind()')+'<p>'+t('reports.unfinished_operations_recovery_creates_new_copy_beside')+'</p>'+(xo.diagnostic?'<p style="color:var(--amber);font-weight:600;">'+xe(dMsg)+'</p>':'')+xtable(['Status',t('hColPath'),''],v.journal.map(j=>[xe(j.stage)+'<br>'+xd(j.ts),xe(j.path)+'<br>'+xe(j.data.tmp)+'<br>'+xe(j.data.bak),(j.stage==='PENDING_VERIFY'?['compare','verify_v2']:['compare','resume','tmp','bak','dismiss']).map((a,i)=>{const dis=xo.diagnostic&&['tmp','bak'].includes(a);return xbtn(a==='verify_v2'?t('reports.finish_verification'):a==='dismiss'?t('reports.dismiss'):[t('reports.compare'),'Scan','+ TMP','+ BAK',t('reports.dismiss')][i],"xrecover("+j.id+",'"+a+"')",'btn btn-sm',dis,dis?dMsg:'')}).join(' ')]));return}
+ if(tab===3){const dMsg=xo.diagnostic?t('lab.blocked_by_diagnostics_only_mode_ssd_lab'):'';b.innerHTML=(v.incidents||[]).map(h=>'<div class="xline" style="border:1px solid currentColor;padding:10px;overflow-wrap:anywhere"><strong>'+t('reports.integrity_hold')+'</strong> '+xe(h.disk)+' · '+xe(h.stamp)+' · '+xe(h.reason)+' · '+xe(h.path)+'<br>'+t('reports.compare_file_trusted_backup_check_ntfs_after')+'</div>').join('')+xbtn(t('reports.find_tmp_bak_current_target'),'xfind()')+'<p>'+t('reports.unfinished_operations_recovery_creates_new_copy_beside')+'</p>'+(xo.diagnostic?'<p style="color:var(--amber);font-weight:600;">'+xe(dMsg)+'</p>':'')+xtable(['Status',t('hColPath'),''],v.journal.map(j=>[xe(j.stage)+'<br>'+xd(j.ts),xe(j.path)+'<br>'+xe(j.data.tmp)+'<br>'+xe(j.data.bak),(['PENDING_VERIFY','UNVERIFIED_IDENTITY'].includes(j.stage)&&j.data.reason==='final_identity_unverified'&&!j.data.sha?['dismiss_unverified']:j.stage==='PENDING_VERIFY'?['compare','verify_v2']:['compare','resume','tmp','bak','dismiss']).map((a,i)=>{const dis=xo.diagnostic&&['tmp','bak'].includes(a);return xbtn(a==='dismiss_unverified'?cs15('Uzavřít bez ověření','Dismiss unverified'):a==='verify_v2'?t('reports.finish_verification'):a==='dismiss'?t('reports.dismiss'):[t('reports.compare'),'Scan','+ TMP','+ BAK',t('reports.dismiss')][i],"xrecover("+j.id+",'"+a+"')",'btn btn-sm',dis,dis?dMsg:'')}).join(' ')]));return}
  if(!v.run){b.textContent=t('reports.run_scan_history_enabled_first');return}
  xr=v.run.id;const d=v.run.data;
  let s=xrunToolbar(v,d,'xrender(xt)','xnote');
@@ -21834,15 +22029,16 @@ async function xexport(noteTarget='xnote'){
  const out=(noteTarget==='hmNote'?hmNote:xnote);
  try{const result=await api12().lab_export(xr);out(result?.error||result)}catch(e){out(e)}
 }
-async function xnow(){try{const r=await window.pywebview.api.lab_tick(true);if(r.ok)$('lab20').close();else xnote(r.error||'Busy')}catch(e){failure131(e)}}
+async function xnow(){try{const r=await window.pywebview.api.lab_tick(true);if(r.ok)$('lab20').close();else xnote(r.error||cs15('Probíhá jiná úloha','Busy'))}catch(e){failure131(e)}}
 async function xfind(){try{xnote('…');const r=await window.pywebview.api.lab_find($('targetInput').value.trim());xnote(JSON.stringify(r,null,2))}catch(e){xnote(e)}}
 async function xrecover(id,a){
  const restore=['tmp','bak'].includes(a);
  if(restore&&xo.diagnostic){xnote(t('reports.blocked_by_diagnostics_only_mode'));return}
- if((restore||a==='dismiss')&&arguments[2]!==true){
- xnote(restore?t('reports.create_separate_copy_may_be_incomplete'):t('reports.dismiss_entry_without_deleting_files'));
- $('xfoot').innerHTML=xbtn(t('reports.confirm')+' '+a+' #'+id,"xrecover("+id+",'"+a+"',true)")+xbtn(t('modalCancel'),'xrender(3)');return}
+ if((restore||a==='dismiss'||a==='dismiss_unverified')&&arguments[2]!==true){
+ xnote(a==='dismiss_unverified'?cs15('Chybí původní SHA-256. Zkontroluj soubor proti záloze. Uzavřít záznam bez ověření a beze změny souboru?','Original SHA-256 unavailable. Compare with your backup. Close this entry without verifying or changing the file?'):restore?t('reports.create_separate_copy_may_be_incomplete'):t('reports.dismiss_entry_without_deleting_files'));
+ $('xfoot').innerHTML=xbtn(t('reports.confirm')+' '+(a==='dismiss_unverified'?t('reports.dismiss'):a)+' #'+id,"xrecover("+id+",'"+a+"',true)")+xbtn(t('modalCancel'),'xrender(3)');return}
  $('xfoot').innerHTML='';
+ if(a==='dismiss_unverified')a='dismiss';
  try{const r=await window.pywebview.api.lab_recover(id,restore?'restore':a,a);
  if(r.fragment&&restore){
    const desc=t('reports.unverified_backup_export_separately_as_unverified_fragment')+' '+r.size+' / '+(r.expected??'?')+' B';
@@ -21853,11 +22049,11 @@ async function xrecover(id,a){
    return
  }
  if(r.target){$('lab20').close();setMode(false);restoreGames();$('targetInput').value=r.target;highlightActiveDrive();return}
- if(a==='dismiss'||(a==='verify_v2'&&r.ok))await xrender(3);
+ if((a==='dismiss'||a==='verify_v2')&&r.ok)await xrender(3);
  xnote(r.error||r.out||(r.copies?JSON.stringify(r.copies,null,2):'OK'))}catch(e){xnote(e)}
 }
 /* js/help.js */
-function help12(){return '<h3>'+t('help.wizard_14_0')+'</h3><p>'+t('help.last_scan_opens_saved_summary_run_fresh')+'</p><h3>'+t('help.reading_results')+'</h3><p>'+t('help.select_refresh_heatmap_before_after_show_slow')+'</p><p>'+t('help.recovered_meets_avg_where_required_p5_improved')+'</p>'+'<h3>15.0 · '+t('help.calibration_verification')+'</h3><p>'+t('help.wizard_samples_7_12_large_files_before')+'</p>'+'<h3>Windows · 15.0</h3><p>'+t('help.system_volume_pro_offers_sfc_dism_without')+'</p>'+'<div style="white-space:pre-wrap">'+xe(t('help.ssd_gentle_refresh_14_0_user_guide'))+'</div>'}
+function help12(){return '<h3>'+t('help.wizard_14_0')+'</h3><p>'+t('help.last_scan_opens_saved_summary_run_fresh')+'</p><h3>'+t('help.reading_results')+'</h3><p>'+t('help.select_refresh_heatmap_before_after_show_slow')+'</p><p>'+t('help.recovered_meets_avg_where_required_p5_improved')+'</p>'+'<h3>15.0.1 · '+t('help.calibration_verification')+'</h3><p>'+t('help.wizard_samples_7_12_large_files_before')+'</p>'+'<h3>Windows · 15.0.1</h3><p>'+t('help.system_volume_pro_offers_sfc_dism_without')+'</p>'+'<div style="white-space:pre-wrap">'+xe(t('help.ssd_gentle_refresh_14_0_user_guide'))+'</div>'}
 function xhelp(){
  return [['safe','v4 System Safe',t('help.now_directly_main_refresh_method_dropdown_as')],...xfields(),...xplans(),['','Scan → Refresh',t('help.back_up_first_save_settings_turn_off')],
  ['','Score · 0–100',t('help.higher_scores_mean_more_slowdown_uses_avg')],
@@ -21887,6 +22083,7 @@ function folds11(){return [
 ];}
 let layoutTimer11,ready11=false;
 async function updateNow11(){
+ if(state.uiMode!=='ez'&&!$('lab20').open){await inline15(5);if(xt===5&&$('lab20').open)await checkRelease();return}
  if($('lab20').classList.contains('inline15')){await xrender(5);if(xt===5)await checkRelease();return}
  if($('lab20').open)return;
  $('lab20').showModal();
@@ -22190,6 +22387,19 @@ function icon15(i){
 function init15(){
  const lab=$('lab20');
  document.querySelector('.app').append(lab);
+ for(const nav of [$('nav15'),$('xnav')]){
+  nav.addEventListener('keydown',e=>{
+   const keys=['ArrowLeft','ArrowRight','Home','End'];
+   if(!keys.includes(e.key)||e.altKey||e.ctrlKey||e.metaKey)return;
+   const buttons=[...nav.querySelectorAll('button')].filter(b=>!b.disabled&&!b.hidden);
+   const i=buttons.indexOf(e.target);
+   if(i<0)return;
+   e.preventDefault();
+   const dest=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;
+   buttons[dest].focus()
+  })
+ }
+ $('xnav').setAttribute('role','navigation');
  for(const tab of [7,9]){
   const btn=document.createElement('button');
   btn.className='tab-btn';btn.dataset.extra15=tab;
@@ -22197,6 +22407,7 @@ function init15(){
   document.querySelector('.tabs').append(btn);
  }
  lab.addEventListener('close',()=>{
+  if(!lab.open)cancelBenchmark151();
   if(!lab.open&&lab.classList.contains('inline15')){
    leave15();
    switchTab(state.applyMode?'queue':'graph');
@@ -22207,7 +22418,13 @@ function init15(){
 function labels15(){
  const names=cs15(['Přehled','Benchmark','Sken','Obnova','Heatmapa','Hry','Historie','Nastavení'],
                   ['Overview','Benchmark','Scan','Refresh','Heatmap','Games','History','Settings']);
- $('nav15').innerHTML=names.map((n,i)=>'<button onclick="page15('+i+')">'+icon15(i)+n+'</button>').join('');
+ $('nav15').setAttribute('aria-label',cs15('Hlavní panely','Main panels'));
+ $('xnav').setAttribute('aria-label',cs15('Nástroje panelu','Panel tools'));
+ names.forEach((name,i)=>{
+  let b=$('nav15').children[i];
+  if(!b){b=document.createElement('button');b.onclick=()=>page15(i);$('nav15').append(b)}
+  b.innerHTML=icon15(i)+name;
+ });
  $('pick15').setAttribute('aria-label',t('secTarget'));
  mark15(current15);
  drive15();
@@ -22215,7 +22432,7 @@ function labels15(){
 function mark15(i){
  current15=i;
  document.body.dataset.page15=i;
- [...$('nav15').children].forEach((el,k)=>el.setAttribute('aria-pressed',String(i===k)));
+ [...$('nav15').children].forEach((el,k)=>el.setAttribute('aria-current',i===k?'page':'false'));
  if(i===0)home15();
  for(const button of document.querySelectorAll('.tabs [data-extra15]')){
   button.hidden=!(i===2||i===3);
@@ -22223,12 +22440,30 @@ function mark15(i){
   button.textContent=tab===7?t('wizard.age_files'):t('reports.budget');
   button.hidden=button.hidden||((i===2)!==(tab===7));
  }
- if(i===2||i===3) $('mode15').textContent=cs15(i===2?'Sken · pouze čtení':'Obnova · zápis',i===2?'Scan · read only':'Refresh · write');
+ $('mode15').textContent=state.applyMode?cs15('Obnova · zápis','Refresh · write'):cs15('Sken · pouze čtení','Scan · read only');
+ jobActions15();
+}
+function jobActions15(){
+ $('actions15').hidden=!state.running||(!document.body.classList.contains('lab15')&&[2,3].includes(current15));
+ $('pause15').textContent=t(state.paused?'btnResume':'btnPause');
+ $('pause15').disabled=$('btnPause').disabled||state.prevJobKind==='trim';
+ $('stop15').textContent=t('btnStop');
+ $('stop15').disabled=$('btnStop').disabled;
+}
+function reviewQueue15(){
+ if(!state.running&&!state.starting&&!xo.diagnostic&&state.dryQueue?.count){
+  if(!ezQueueMatches($('targetInput').value))return showToast(t('operations.queue_target_differs_run_scan'),'warn');
+  state.useDryQueue=true;setMode(true);
+ }
+ switchTab('queue');
 }
 function status15(){
+ jobActions15();
+ const kind=state.prevJobKind;
+ const jobs={dry:cs15('Sken','Scan'),apply:cs15('Obnova','Refresh'),apply_queue:cs15('Obnova fronty','Queue refresh'),benchmark:'Benchmark',trim:'TRIM',lba:t('wizard.latency_lba'),sample:'Quick Scan',all_files:cs15('Sken všech souborů','All files scan')};
  const b=$('job15');
  b.hidden=!state.running;
- b.textContent=(state.paused?cs15('Pozastaveno','Paused'):cs15('Probíhá','Running'))+' · '+(state.prevJobKind||'…')+' '+($('progLeft').textContent.match(/[\d.,]+\s*%/)?.[0]||'')+' →';
+ b.title=b.textContent=(state.paused?cs15('Pozastaveno','Paused'):cs15('Probíhá','Running'))+' · '+(jobs[kind]||cs15('Úloha','Task'))+' '+($('progLeft').textContent.match(/[\d.,]+\s*%/)?.[0]||'')+' →';
  $('pick15').disabled=!!state.running||!!state.starting;
  if(current15===0&&$('queue15'))queue15();
 }
@@ -22247,15 +22482,17 @@ function drive15(){
  const list=state.lastDrives||[],pick=$('pick15'),target=$('targetInput').value.trim();
  const match=list.find(d=>normDriveVal(target).startsWith(normDriveVal(d.drive)));
  const opts=list.map(d=>[d.drive,d.drive+'　'+(d.model||t('drvLocal'))]);
- if(!opts.some(([v])=>v===target))opts.unshift([target,target||t('secTarget')]);
+ const exact=opts.find(([v])=>normDriveVal(v)===normDriveVal(target));
+ if(!exact)opts.unshift([target,target||t('secTarget')]);
  const key=JSON.stringify(opts);
  if(pick.dataset.key!==key){pick.replaceChildren(...opts.map(([v,n])=>new Option(n,v)));pick.dataset.key=key}
- pick.value=target;pick.title=target;
+ pick.value=exact?.[0]??target;pick.title=target;
  const d=match||{},pc=Math.max(0,Math.min(100,d.used_pct||0));
  $('capacity15').innerHTML=d.drive?'<span>'+xe(t('drvUsed',{u:d.used_gb,p:d.used_pct}))+'　'+xe(t('drvFree',{f:d.free_gb}))+'</span><div><i style="width:'+pc+'%"></i></div>':'';
  const health=d.health_pct??(d.pct_used!=null?100-d.pct_used:null);
  const warn=d.crit_warning||d.media_errors>0||health!=null&&health<70;
- $('health15').innerHTML='<span>'+xe([d.bus_type,d.pcie_cur_gen?'Gen'+d.pcie_cur_gen:'',d.pcie_cur_width?'×'+d.pcie_cur_width:''].filter(Boolean).join(' '))+'</span><b style="color:var(--'+(warn?'amber':health==null?'text-muted':'green')+')">'+(warn?'⚠ ':'')+'SMART '+(health==null?'—':xe(health)+'%')+'</b><b style="color:var(--'+(d.temp_c>=65?'red':'text')+')">'+xe(d.temp_c)+' °C</b>';
+ const bus=[d.bus_type,d.pcie_cur_gen?'Gen'+d.pcie_cur_gen:'',d.pcie_cur_width?'×'+d.pcie_cur_width:''].filter(Boolean).join(' ');
+ $('health15').innerHTML=(bus?'<span>'+xe(bus)+'</span>':'')+'<b style="color:var(--'+(warn?'amber':health==null?'text-muted':'green')+')">'+(warn?'⚠ ':'')+'SMART '+(health==null?'—':xe(health)+'%')+'</b><b style="color:var(--'+(d.temp_c>=65?'red':'text')+')">'+xe(d.temp_c)+' °C</b>';
  status15();
 }
 function queue15(){
@@ -22263,23 +22500,26 @@ function queue15(){
  $('queue15').textContent=t('tabQueueFmt',{n:q.selected_count??q.count??0})+' · '+((q.selected_bytes??q.total_bytes??0)/2**30).toFixed(2)+' GiB'+(q.target?' · '+q.target:'');
 }
 function home15(){
+ const focused=[...$('home15').querySelectorAll('button')].indexOf(document.activeElement);
  const card=(i,title,note,action)=>'<button class="homeCard15" onclick="'+action+'">'+icon15(i)+'<b>'+title+'　→</b><span>'+note+'</span></button>';
  $('home15').innerHTML='<h2>'+cs15('Přehled disků','Drive overview')+'</h2><div id="homeDrives15"></div><div class="cards15">'+
  card(1,'Benchmark',cs15('Čtení fyzického disku a porovnání rychlostí','Read the physical disk and compare speeds'),'page15(1)')+
  card(2,cs15('Sken souborů','File scan'),cs15('Změřit rychlost souborů a sestavit frontu','Measure file speeds and prepare a queue'),'page15(2)')+
- card(3,cs15('Zkontrolovat frontu','Review queue'),'<span id="queue15"></span>','switchTab(&quot;queue&quot;)')+
+ card(3,cs15('Zkontrolovat frontu','Review queue'),'<span id="queue15"></span>','reviewQueue15()')+
  card(0,t('wizard.connection'),cs15('PCIe, firmware, TRIM a BitLocker','PCIe, firmware, TRIM and BitLocker'),'inline15(12)')+
  card(4,t('wizard.coverage'),cs15('Rozsah měření a vynechaná data','Measured and skipped data'),'inline15(8)')+
  card(6,t('reports.history_smart'),cs15('Výsledky, teploty a stav SSD','Results, temperatures and SSD health'),'page15(6)')+
  '</div><div class="xline">'+xbtn('Quick Scan','inline15(13)')+xbtn(t('wizard.age_files'),'inline15(7)')+xbtn(t('reports.budget'),'inline15(9)')+xbtn(t('reports.recovery'),'inline15(3)')+xbtn(t('reports.schedule'),'inline15(2)')+'</div>';
  $('homeDrives15').append(strip15);
+ if(focused>=0)$('home15').querySelectorAll('button')[focused]?.focus({preventScroll:true});
  queue15();
 }
 const strip15=$('drivesStrip');
 function leave15(){
+ cancelBenchmark151();
  const lab=$('lab20');
  if(lab.classList.contains('inline15')){
-  ++xgen;lab.classList.remove('inline15');
+  ++xgen;lab.classList.remove('inline15');lab.removeAttribute('role');
   if(lab.open)lab.close();
   $('xnav').replaceChildren();
  }
@@ -22289,8 +22529,8 @@ function leave15(){
 function subnav15(tab){
  const owner=groups15.findIndex(g=>g.includes(tab));
  if(owner<0)return;
- mark15(owner);
- [...$('xnav').children].forEach((b,i)=>b.hidden=!groups15[owner].includes(i));
+ mark15([2,3].includes(owner)?(state.applyMode&&!xo.diagnostic?3:2):owner);
+ [...$('xnav').children].forEach((b,i)=>{b.hidden=!groups15[owner].includes(i);b.setAttribute('aria-current',i===tab?'page':'false')});
  if(owner===2||owner===3||owner===6||owner===0){
   $('xnav').insertAdjacentHTML('afterbegin',xbtn([cs15('Přehled','Overview'),'',cs15('Sken','Scan'),cs15('Obnova','Refresh'),'','',t('tabHistory')][owner],owner===6?'switchTab(&quot;history&quot;)':'page15('+owner+')'));
  }
@@ -22299,8 +22539,9 @@ async function inline15(tab){
  const lab=$('lab20');
  if(state.uiMode==='ez')return wLab(tab);
  hideDriveTip();
+ if(lab.open&&!lab.classList.contains('inline15'))lab.close();
  if(!lab.open){
-  document.body.classList.add('lab15');lab.classList.add('inline15');lab.show();
+  document.body.classList.add('lab15');lab.classList.add('inline15');lab.setAttribute('role','region');lab.show();
  }
  await xrender(tab);
 }
@@ -22308,7 +22549,7 @@ function page15(i){
  if(state.starting||!$('nav15'))return;
  if(i===3&&xo.diagnostic)return showToast(t('progress.diagnostics_only_refresh_blocked'),'err');
  if(i===2||i===3){
-  if(state.running&&state.applyMode!==(i===3))return showToast($('statusMsg').textContent||'Busy','warn');
+  if(state.running&&state.applyMode!==(i===3))return showToast($('statusMsg').textContent||cs15('Probíhá jiná úloha','Another task is running'),'warn');
   if(!state.running)setMode(i===3);
   if(state.applyMode!==(i===3))return;
   switchTab(i===2?'graph':'queue');return;
@@ -22371,7 +22612,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v15.0.Preview")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v15.0.1")
     except Exception:
         pass
 
@@ -22462,7 +22703,7 @@ def main() -> None:
                 user32.MessageBoxW(
                     None,
                     f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v15.0",
+                    "SSD Gentle Refresh v15.0.1",
                     0x10,
                 )
             sys.exit(1)
@@ -22471,7 +22712,7 @@ def main() -> None:
             user32.MessageBoxW(
                 None,
                 f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v15.0",
+                "SSD Gentle Refresh v15.0.1",
                 0x10,
             )
         sys.exit(1)

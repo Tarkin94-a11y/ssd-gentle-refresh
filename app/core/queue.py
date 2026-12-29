@@ -8,6 +8,28 @@ from app.core.locks import _atomic_write_json, sort_dry_candidates
 from app.core.paths import _path_key, display_path
 from app.core.windows import _safe_finite_float, _tr
 
+def map_identity151(d, files):
+    keys = ('disk','guid','vol_serial','layout_id','total','base','length','sector')
+    return (not files.get('stale15') and files.get('complete') is not False
+            and d.get('fs') == files.get('fs') == 'NTFS' and d.get('guid') and d.get('layout_id')
+            and all(d.get(k) is not None and type(d[k]) is type(files.get(k)) and d[k] == files[k] for k in keys))
+
+
+def map_queue151(bench, files, meta, stamp):
+    target = files.get('target')
+    return bool(type(stamp) is int and type(bench.get('stamp')) is int and stamp == bench['stamp']
+                and bench.get('status') == 'OK' and map_identity151(bench, files)
+                and files.get('complete') is True and not files.get('truncated') and files.get('ranges')
+                and files.get('run_id') and meta.get('scan_run_id') == files['run_id']
+                and not meta.get('stopped') and isinstance(target,str) and target.strip()
+                and isinstance(meta.get('target'),str) and meta['target'].strip()
+                and _path_key(meta['target']) == _path_key(target))
+
+
+def map_busy151(api):
+    return any(getattr(api,flag,False) for flag in ('_running','_starting','_closing','_probing'))
+
+
 class QueueAPI:
     def _begin_queue_edit(self):
         meta=getattr(self,'_last_dry_meta',None)
@@ -178,23 +200,34 @@ class QueueAPI:
             ver = self._dry_queue_ver
         return {"ok": True, "items": items, "meta": meta, "dry_queue": q, "dry_queue_ver": ver}
 
-    def update_dry_queue_selection(self, disabled_paths: List[str], sort_mode: str = "keep", expected_version=None) -> Dict[str, Any]:
+    def update_dry_queue_selection(self, disabled_paths: List[str], sort_mode: str = "keep", expected_version=None, region=None) -> Dict[str, Any]:
         with self._lock:
-            if expected_version != self._dry_queue_ver:
+            if type(expected_version) is not int or expected_version != self._dry_queue_ver:
                 return dict(ok=False,error=_tr(self._lang,"Fronta se změnila. Zkontroluj výběr.","Queue changed. Review selection."),
                             dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             if self._running or self._starting or self._closing or getattr(self,'_probing',False):
                 return {"ok": False, "error": _tr(self._lang, "Během běžící operace nelze frontu měnit.", "Cannot modify queue while a job is running.")}
+            if region is not None:
+                files = self._diag_files
+                meta = self._last_dry_meta or {}
+                bench = getattr(self, '_bench131', {})
+                if (not isinstance(region, dict) or region.get('run_id') != files.get('run_id')
+                        or getattr(self,'_opt20',{}).get('diagnostic')
+                        or not map_queue151(bench, files, meta, region.get('stamp'))):
+                    return dict(ok=False,error=_tr(self._lang,'Mapa se změnila. Opakuj sken.','Map changed. Scan again.'))
             if not isinstance(disabled_paths, (list, tuple, set)):
                 return dict(ok=False,error='Invalid selection')
             if any(not isinstance(p,str) or not p.strip() for p in disabled_paths):
                 return dict(ok=False,error='Invalid path')
             old=self._begin_queue_edit()
-            dis_set = {_path_key(p) for p in disabled_paths}
-            for c in self._last_dry_candidates:
-                c["enabled"] = _path_key(c["path"]) not in dis_set
-            if sort_mode and sort_mode != "keep":
-                self._last_dry_candidates = sort_dry_candidates(self._last_dry_candidates, sort_mode)
+            try:
+                dis_set = {_path_key(p) for p in disabled_paths}
+                edited = [dict(c, enabled=_path_key(c["path"]) not in dis_set) for c in self._last_dry_candidates]
+                if sort_mode and sort_mode != "keep":
+                    edited = sort_dry_candidates(edited, sort_mode)
+            except Exception as exc:
+                return dict(ok=False,error=str(exc),dry_queue_ver=self._dry_queue_ver)
+            self._last_dry_candidates = edited
             self._dry_queue_ver += 1
             if not self._commit_queue_edit(old):
                 return dict(ok=False,error=self._queue_error,dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
@@ -204,7 +237,7 @@ class QueueAPI:
 
     def remove_dry_queue_items(self, paths: List[str], expected_version=None) -> Dict[str, Any]:
         with self._lock:
-            if expected_version != self._dry_queue_ver:
+            if type(expected_version) is not int or expected_version != self._dry_queue_ver:
                 return dict(ok=False,error=_tr(self._lang,"Fronta se změnila. Zkontroluj výběr.","Queue changed. Review selection."),
                             dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             if self._running or self._starting or self._closing or getattr(self,'_probing',False):
@@ -233,7 +266,7 @@ class QueueAPI:
 
     def clear_dry_queue(self, expected_version=None) -> Dict[str, Any]:
         with self._lock:
-            if expected_version != self._dry_queue_ver:
+            if type(expected_version) is not int or expected_version != self._dry_queue_ver:
                 return dict(ok=False,error=_tr(self._lang,"Fronta se změnila. Zkontroluj výběr.","Queue changed. Review selection."),
                             dry_queue=self._dry_queue_summary_locked(),dry_queue_ver=self._dry_queue_ver)
             if self._running or self._starting or self._closing or getattr(self,'_probing',False):

@@ -40,6 +40,30 @@ class V3(unittest.TestCase):
             self.assertEqual('APPLY blocked' in self.api._status,status=='sha_mismatch')
             if status=='sha_mismatch':self.assertIn(other['path'],self.api._status)
 
+    def test_unverified_failure_stops_on_journal_error(self):
+        guard=m.check_move_handle
+        def fail_final(*args):
+            if self.move.called:raise OSError('final identity')
+            return guard(*args)
+        candidates=[dict(path=p,win_path=p,size=N,mtime_ns=1,enabled=True,avg=10,p5=10,identity=m.x_fingerprint(self.st)) for p in (path,r'C:\test\b')]
+        with patch.object(m,'check_move_handle',side_effect=fail_final),patch.object(m.WorkerJournal,'write_jsonl_record',side_effect=OSError('journal full')):
+            self.job(verify_move_sha=False,use_dry_queue=True,full_refresh=False,dry_all_candidates=candidates,
+                     dry_run_order=[0,1],max_write_gb=4,dry_meta=dict(target=r'C:\test'))
+        self.assertEqual(self.move.call_count,1)
+        self.assertIn('journal full',self.api._status)
+        self.assertEqual(len(self.api._last_dry_candidates),2)
+
+    def test_final_stop_remains_stop(self):
+        guard=m.check_move_handle
+        def fail_final(*args):
+            if self.move.called:raise m.StopRequested()
+            return guard(*args)
+        with patch.object(m,'check_move_handle',side_effect=fail_final):
+            self.job(verify_move_sha=False)
+        self.assertEqual(self.move.call_count,1)
+        self.assertEqual(self.api._stats['errors'],0)
+        self.assertEqual(self.logs()[-1]['sha_status'],'final_identity_unverified')
+
     def test_normal(self):
         self.job()
         self.assertEqual(self.move.call_count,1)

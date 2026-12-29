@@ -235,7 +235,12 @@ class RecoveryAPI:
                     db.execute("update journal set stage='COMPLETED',closed=1 where id=?",(row['id'],))
                     db.commit()
                 return {"ok":True,"out":"SHA-256 OK · "+p}
-            if action=='dismiss' and row['stage']=='PENDING_VERIFY':
+            if action=='dismiss' and row['stage'] in ('PENDING_VERIFY','UNVERIFIED_IDENTITY'):
+                if (d.get('reason')=='final_identity_unverified' and not d.get('sha')
+                        and not d.get('first_mismatch') and not d.get('retry_sha')):
+                    db.execute("update journal set stage='DISMISSED_UNVERIFIED',closed=1 where id=?",(row['id'],))
+                    db.commit()
+                    return dict(ok=True,verified=False)
                 return dict(error='Pending verification')
             if action=='dismiss':
                 db.execute('update journal set closed=1 where id=?',(row['id'],));db.commit()

@@ -31,6 +31,8 @@ class WorkerJournal:
                     ),
                     "warn",
                 )
+            if record.get('sha_status') in ('final_identity_check','final_identity_unverified'):
+                raise
 
     def write_csv_row(self,
         idx_num: int,

@@ -173,11 +173,13 @@ async function resetDefaults() {
     manualProfile=false;autoKey='';applied12='';wiz.cap=120;wReset();
     state.wp113=null;$('slow4').checked=true;
     xo=result.options;
+    const redrawLab=state.uiMode==="advanced"&&$('lab20').classList.contains("inline15");
     restoreGames();applyUiMode("advanced");
     setMode(false);
     $('customProfSelect').value='';
     applySavedConfig(result.config);
     labLabel();syncMethodLocks();calibratedHint12();
+    if(redrawLab)await xrender(xt);
     showToast(title,'ok');
   } catch(error) { showToast(String(error),'err'); }
 }

@@ -132,10 +132,9 @@ class XRun:
             try:
                 self.diag['status']=status
                 if self.cfg['apply']:
-                    self.api._diag_files['stale15'] = True  # Preserve the historical latency map.
-                    self.api._diag_pair={k:self.diag[k] for k in ('paired','pre','post','target','block')}
-                elif not self.cfg.get('xmode'):
-                    self.api._diag_files=self.diag
+                    with self.api._lock:
+                        self.api._diag_pair={k:self.diag[k] for k in ('paired','pre','post','target','block')}
+                # Scan maps are published atomically with the queue in WorkerCompletion.
             finally:
                 _X.run=None
                 try:
