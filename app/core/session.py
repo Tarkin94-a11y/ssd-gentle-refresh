@@ -85,6 +85,9 @@ class XRun:
             if self.data.get('peak_c') is not None:stats['peak_c']=self.data['peak_c']
             if stats.get("move_mode"):
                 self.data["hybrid_rows"]=hybrid_report(stats,self.api._lang)
+            if self.opt.get('selective') and not self.cfg['apply'] and x_unsafe(self.data['after']):
+                self.data.update(complete12=False, warning=True)
+                status=self.data['status']=telemetry_message(self.data['after'], self.api._lang)
             if self.opt['safe']:
                 if x_unsafe(self.data['after']) and not self.data.get('alarm'):
                     v4_alarm(self,self.data['after'],'SMART / temperature')
@@ -126,15 +129,21 @@ class XRun:
             if self.cfg['apply']:self.log('SMART po obnově • ','SMART after refresh • ')
             if self.cfg['apply']:self.api._emit_log('Δ '+x_json(self.data['delta'])+'\n','info')
         finally:
-            self.diag['status']=status
-            if self.cfg['apply']:
-                self.api._diag_pair={k:self.diag[k] for k in ('paired','pre','post','target','block')}
-            elif not self.cfg.get('xmode'):
-                self.api._diag_files=self.diag
-            _X.run=None
-            if self.low:x_thread_priority(False)
-            self.load.close()
-            self.db.close()
+            try:
+                self.diag['status']=status
+                if self.cfg['apply']:
+                    self.api._diag_pair={k:self.diag[k] for k in ('paired','pre','post','target','block')}
+                elif not self.cfg.get('xmode'):
+                    self.api._diag_files=self.diag
+            finally:
+                _X.run=None
+                try:
+                    if self.low:x_thread_priority(False)
+                finally:
+                    try:
+                        self.load.close()
+                    finally:
+                        self.db.close()
     def low_gain(self,path,size,mtime):
         if not self.opt.get('skip_low'):return False
         return low_gain_history(self.db,self.disk,path,size,mtime)
@@ -233,7 +242,7 @@ class XRun:
         self.db.execute('update journal set stage=?,data=?,closed=? where id=?',
                         (stage,x_json(self.current),int(stage=='COMPLETED'),self.jid))
         self.db.commit()
-    def settle_attempt132(self,path):
+    def settle_attempt132(self,path, *, before_move=False):
         # Never close a partial move, pending hash or an ambiguous replacement.
         if not self.current:return
         events=self.current.get('events') or []
@@ -243,7 +252,7 @@ class XRun:
             tmp=self.current.get('tmp')
             if not tmp or _win32_path_state(tmp)!='missing' or _win32_path_state(to_win32_path(path))!='exists':
                 return
-        elif stage not in ('DISCOVERED','SCANNED'):
+        elif stage not in ('DISCOVERED','SCANNED') and not (before_move and stage == 'MOVING'):
             return
         self.db.execute("update journal set closed=1,stage='ABORTED' where id=? and run=? and path=? and stage=?",
                         (self.jid,self.id,path,stage))

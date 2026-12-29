@@ -29,7 +29,7 @@ class WorkerStartup:
         self.dry_snapshot: List[Dict[str, Any]] = [self.dry_all_snapshot[i] for i in self.dry_run_order] if self.use_dry_queue else []
         self.dry_meta_in: Optional[Dict[str, Any]] = dict(self.cfg["dry_meta"]) if (self.use_dry_queue and self.cfg.get("dry_meta")) else None
         self.auto_trim = bool(self.cfg.get("auto_trim", False))
-        self.thermal_guard = bool(self.cfg.get("thermal_guard", True))
+        self.thermal_guard = bool(self.cfg.get("thermal_guard", True) or (self.cfg.get("x20") or {}).get("selective"))
         self.thermal_max_c = int(self.cfg.get("thermal_max_c", THERMAL_DEFAULT_MAX_C))
         self.thermal_resume_c = max(30, self.thermal_max_c - THERMAL_HYSTERESIS_C)
         self.last_thermal_check_t = 0.0

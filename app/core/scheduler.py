@@ -18,7 +18,10 @@ class ScheduleAPI:
         now=int(time.time())
         with closing(x_db(self)) as db:
             if options['delay'] or options.get('long_term') or options['reboot'] or force:
-                rows=list(map(dict,db.execute("""select * from due where done=0 and json_valid(data) and json_type(data)='object' and
+                rows=list(map(dict,db.execute("""select * from due where done=0 and case when json_valid(data) then
+                    json_type(data,'$.target')='text' and length(trim(json_extract(data,'$.target')))>0
+                    and json_type(data,'$.block')='integer' and json_extract(data,'$.block') between 1 and 256
+                    else 0 end and
                     ((? and coalesce(json_extract(data,'$.days'),0)<30) or (due<=? and ((boot='' and case when coalesce(json_extract(data,'$.days'),0)>=30 then ? else ? end) or (boot<>'' and ? and abs(cast(boot as integer)-?)>120))))
                     order by due limit 1000""",(int(force),now,int(bool(options.get('long_term'))),int(options['delay']),int(options['reboot']),int(x_boot())))))
                 if rows:
@@ -79,8 +82,11 @@ class ScheduleAPI:
                     for e in entries:
                         seen+=1
                         if seen>50000 or len(hits)>=200:break
-                        if e.stat(follow_symlinks=False).st_file_attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):continue
-                        if e.is_dir(follow_symlinks=False):pending.append(e.path)
-                        elif e.name.lower().endswith(('.ssdrefresh.tmp','.ssdrefresh.bak')):hits.append(e.path)
+                        try:
+                            if e.stat(follow_symlinks=False).st_file_attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):continue
+                            if e.is_dir(follow_symlinks=False):pending.append(e.path)
+                            elif e.name.lower().endswith(('.ssdrefresh.tmp','.ssdrefresh.bak')):hits.append(e.path)
+                        except OSError:
+                            errors+=1
             except OSError:errors+=1
         return dict(matches=hits,entries=seen,errors=errors,limit=seen>=50000 or len(hits)>=200)

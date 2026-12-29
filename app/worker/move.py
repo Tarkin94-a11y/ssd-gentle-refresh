@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import datetime
 import os
 import time
@@ -11,11 +12,29 @@ from app.core.scanner import confirm_slow_zone, scan_file_blocks
 from app.core.windows import (
     MoveSafetyStop, SourceModifiedError, StopRequested, _tr, resolve_volume_info,
 )
-from app.core.ntfs import check_move_handle, format_trigger_tag, move_file_via_ntfs
+from app.core.ntfs import MoveBudgetExceeded, check_move_handle, format_trigger_tag, move_file_via_ntfs
 from app.methods.v4_system import v4_data, v4_hold
 
 
 class WorkerMove:
+    @contextmanager
+    def move_report(self, path, *, journal=False):
+        """A committed move must never be treated as a failed write or a sharing violation."""
+        try:
+            yield
+        except (MoveSafetyStop, StopRequested):
+            raise
+        except Exception as exc:
+            self.stats["errors"] += 1
+            self.stats["report_errors"] = self.stats.get("report_errors", 0) + 1
+            message = _tr(self.lang, "Přesun dokončen, chyba reportu", "Move complete, reporting failed")
+            try:
+                self.api._emit_log(f"[NTFS] {message} · {path} · {exc}\n", "err")
+            except Exception:
+                pass
+            if journal:
+                raise MoveSafetyStop(f"{message} · {path} · {exc}") from exc
+
     def verify_pending(self):
         file = self.current_file
         key = (_path_key(file.clean_path),file.file_size,file.mtime_ns)
@@ -72,13 +91,15 @@ class WorkerMove:
                     self.stats["retry_bytes"] += file.file_size
                 self.pending.pop(key,None)
                 if self.use_dry_queue:self.done_dry_indices.add(file.item_idx)
-                self.write_csv_row(self.alloc_pt_id(),self.prog_done_bytes/2**30,file.file_size/2**20,None,None,speed,"verified_only","NTFS SHA",file.clean_path)
-                self.emit(f"[NTFS SHA OK] {file.clean_path}\n","ok")
         except (OSError,SourceModifiedError) as err:
             self.check_media(err,file.clean_path)
             if not self.defer_locked(err):
                 self.stats["errors"] += 1
                 self.emit(f"[NTFS SHA] {file.clean_path} · {err}\n","warn")
+        else:
+            with self.move_report(file.clean_path):
+                self.write_csv_row(self.alloc_pt_id(),self.prog_done_bytes/2**30,file.file_size/2**20,None,None,speed,"verified_only","NTFS SHA",file.clean_path)
+                self.emit(f"[NTFS SHA OK] {file.clean_path}\n","ok")
         return True
 
     def move_candidate(self, progress):
@@ -102,8 +123,8 @@ class WorkerMove:
         if st.st_dev != os.stat(self.target_drive_letter + "\\").st_dev:
             raise SourceModifiedError("Volume ID")
         with x_locked(win_p,snap) as handle:
-            check_move_handle(handle,snap)
-            check_write_location(handle,self.cfg.get('write_policy'),False)
+            links = check_move_handle(handle,snap)
+            check_write_location(handle,self.cfg.get('write_policy'),False, max(st.st_nlink, links or 0))
             return self.execute_ntfs_move(win_p,clean_p,fsize,orig_mtime_ns,*args,
                                      locked_handle=handle,snapshot=snap,**kwargs)
 
@@ -204,8 +225,19 @@ class WorkerMove:
                 locked_handle=locked_handle,budget_bytes=self.max_write_bytes-self.stats['refreshed_bytes'],audit=audit,
                 **({'spans':file.move_spans} if file.move_spans is not None else {}),
             )
-        except BaseException:
+        except BaseException as exc:
             partial_bytes = moved_acc[0]
+            if not partial_bytes and audit.get("io_attempted") is False:
+                if self.session:
+                    self.session.settle_attempt132(clean_p, before_move=True)
+                if previous and isinstance(exc, MoveBudgetExceeded):
+                    self.tbw_limit_reached = True
+                    self.stats["tbw_skipped"] += 1
+                    self.write_csv_row(pt_id if pt_id is not None else self.alloc_pt_id(), cum_gib,
+                                       size_mib, before_avg, before_p5, None, "skipped_tbw", "NTFS Move", clean_p)
+                    file.file_csv_written = True
+                    self.emit(f"[TBW] {exc} · {clean_p}\n", "warn")
+                    return False
             if partial_bytes > 0:
                 self.stats["partial_moves"] += 1
                 self.stats["refreshed_bytes"] += partial_bytes
@@ -258,6 +290,8 @@ class WorkerMove:
             raise
 
         if is_resident:
+            if self.session and audit.get("io_attempted") is False:
+                self.session.settle_attempt132(clean_p, before_move=True)
             self.stats["resident_skipped"] += 1
             res_id = pt_id if pt_id is not None else self.alloc_pt_id()
             self.write_csv_row(
@@ -380,16 +414,11 @@ class WorkerMove:
             sha_note = _tr(self.lang, "bez SHA kontroly", "no SHA check")
         check_move_handle(locked_handle,snapshot)
         x_guard(win_p,snapshot)
-        new_mtime=orig_mtime_ns
-        if previous:
-            self.stats["resumed_files"]+=1
-            if self.session and old.get("jid"):
-                self.session.db.execute("update journal set closed=1 where id=? and path=? and stage='PARTIAL_MOVE'",
-                                   (old['jid'],clean_p))
-        if superseded and self.session:
-            self.session.db.execute("update journal set closed=1 where id=? and path=? and stage='PARTIAL_MOVE'",
-                               (superseded,clean_p))
+        # No reporting or database calls before retiring this verified queue entry.
+        if self.use_dry_queue:
+            self.done_dry_indices.add(file.item_idx)
         self.partial.pop(entry_key,None)
+        new_mtime=orig_mtime_ns
         self.stats["refreshed_files"] += 1
         self.stats["moved_files"] += 1
         self.stats["verified_moves" if sha_verified else "unchecked_moves"] += 1
@@ -397,6 +426,15 @@ class WorkerMove:
         if self.verify_move_sha and not sha_verified:
             self.stats["moved_unverified"] += 1
 
+        with self.move_report(clean_p, journal=True):
+            if previous:
+                self.stats["resumed_files"]+=1
+                if self.session and old.get("jid"):
+                    self.session.db.execute("update journal set closed=1 where id=? and path=? and stage='PARTIAL_MOVE'",
+                                       (old['jid'],clean_p))
+            if superseded and self.session:
+                self.session.db.execute("update journal set closed=1 where id=? and path=? and stage='PARTIAL_MOVE'",
+                                   (superseded,clean_p))
         if self.cfg.get('full4') and not self.cfg.get('measure4'):
             after_avg=None
             self.session.after_blocks=[]
@@ -428,61 +466,66 @@ class WorkerMove:
             self.stats["fragments_after"]+=mapping["after"]
             if mapping["after"]>mapping["before"]:
                 self.stats["more_fragments"]=self.stats.get("more_fragments",0)+1
-                self.emit(_tr(self.lang,"[NTFS] Více fragmentů","[NTFS] More fragments")+f" · {clean_p}\n","warn")
+                with self.move_report(clean_p):
+                    self.emit(_tr(self.lang,"[NTFS] Více fragmentů","[NTFS] More fragments")+f" · {clean_p}\n","warn")
             if self.session:self.session.measure["allocation"]=mapping
-            self.emit(f"[NTFS] {mapping['matched']}/{mapping['checked']} · {mapping['before']} → {mapping['after']} · {clean_p}\n","info")
+            with self.move_report(clean_p):
+                self.emit(f"[NTFS] {mapping['matched']}/{mapping['checked']} · {mapping['before']} → {mapping['after']} · {clean_p}\n","info")
         move_rec['identity']=snapshot
         move_rec['selective']=file.move_spans is not None
         if self.session:
             if previous:self.session.measure["resumed"]=True
-            self.session.complete(move_rec)
-        self.write_jsonl_record(move_rec)
+            with self.move_report(clean_p, journal=True):
+                self.session.complete(move_rec)
+        with self.move_report(clean_p):
+            self.write_jsonl_record(move_rec)
 
-        csv_status = "refreshed" if (sha_verified or not self.verify_move_sha) else f"refreshed_{sha_status}"
-        if pt_id is not None:
-            self.api._patch_graph_point(pt_id, {
-                "after_avg": after_avg,
-                "status": "refreshed",
-                "engine": "NTFS Move",
-            })
-            self.write_csv_row(
-                pt_id, cum_gib, size_mib,
-                before_avg, before_p5, after_avg, csv_status, "NTFS Move", clean_p,
-            )
-        elif after_avg is not None:
-            pid = self.alloc_pt_id()
-            self.api._add_graph_point({
-                "id": pid,
-                "path": clean_p,
-                "size_mib": size_mib,
-                "cum_gib": cum_gib,
-                "avg": None,
-                "p5": None,
-                "after_avg": after_avg,
-                "status": "refreshed",
-                "engine": "NTFS Move",
-            })
-            self.write_csv_row(
-                pid, cum_gib, size_mib,
-                None, None, after_avg, csv_status, "NTFS Move", clean_p,
-            )
-        else:
-            pid = self.alloc_pt_id()
-            self.write_csv_row(
-                pid, cum_gib, size_mib,
-                None, None, None, csv_status, "NTFS Move", clean_p,
-            )
-        file.file_csv_written = True
+        with self.move_report(clean_p):
+            csv_status = "refreshed" if (sha_verified or not self.verify_move_sha) else f"refreshed_{sha_status}"
+            if pt_id is not None:
+                self.api._patch_graph_point(pt_id, {
+                    "after_avg": after_avg,
+                    "status": "refreshed",
+                    "engine": "NTFS Move",
+                })
+                self.write_csv_row(
+                    pt_id, cum_gib, size_mib,
+                    before_avg, before_p5, after_avg, csv_status, "NTFS Move", clean_p,
+                )
+            elif after_avg is not None:
+                pid = self.alloc_pt_id()
+                self.api._add_graph_point({
+                    "id": pid,
+                    "path": clean_p,
+                    "size_mib": size_mib,
+                    "cum_gib": cum_gib,
+                    "avg": None,
+                    "p5": None,
+                    "after_avg": after_avg,
+                    "status": "refreshed",
+                    "engine": "NTFS Move",
+                })
+                self.write_csv_row(
+                    pid, cum_gib, size_mib,
+                    None, None, after_avg, csv_status, "NTFS Move", clean_p,
+                )
+            else:
+                pid = self.alloc_pt_id()
+                self.write_csv_row(
+                    pid, cum_gib, size_mib,
+                    None, None, None, csv_status, "NTFS Move", clean_p,
+                )
+            file.file_csv_written = True
 
-        if before_avg is not None and after_avg is not None:
-            speed_txt = f"{before_avg:5.0f} -> {after_avg:5.0f} MB/s"
-        elif after_avg is not None:
-            speed_txt = _tr(self.lang, f"po přesunu {after_avg:5.0f} MB/s", f"after move {after_avg:5.0f} MB/s")
-        else:
-            speed_txt = _tr(self.lang, f"přesunuto {moved_bytes / (1024 * 1024):6.1f} MiB", f"moved {moved_bytes / (1024 * 1024):6.1f} MiB")
+            if before_avg is not None and after_avg is not None:
+                speed_txt = f"{before_avg:5.0f} -> {after_avg:5.0f} MB/s"
+            elif after_avg is not None:
+                speed_txt = _tr(self.lang, f"po přesunu {after_avg:5.0f} MB/s", f"after move {after_avg:5.0f} MB/s")
+            else:
+                speed_txt = _tr(self.lang, f"přesunuto {moved_bytes / (1024 * 1024):6.1f} MiB", f"moved {moved_bytes / (1024 * 1024):6.1f} MiB")
 
-        self.emit(
-            f"[NTFS MOVE{trig_suffix}] {speed_txt} ({sha_note}) | {size_mib:7.1f} MiB | {clean_p}\n",
-            "move",
-        )
+            self.emit(
+                f"[NTFS MOVE{trig_suffix}] {speed_txt} ({sha_note}) | {size_mib:7.1f} MiB | {clean_p}\n",
+                "move",
+            )
         return True

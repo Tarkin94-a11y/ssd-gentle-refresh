@@ -67,8 +67,12 @@ class LifecycleAPI:
             self._cleanup_temp()
         return can_finalize
 
-    def toggle_pause(self,lba_only=False) -> Dict[str, Any]:
-        with self._lock:
+    def toggle_pause(self,lba_only=False, *, tray=False) -> Dict[str, Any]:
+        if not self._lock.acquire(blocking=not tray):
+            return dict(ok=False, busy=True)
+        try:
+            if self._closing or self._stop_event.is_set() or (tray and self._job_kind not in ('dry','apply','apply_queue')):
+                return dict(ok=False, paused=False)
             if lba_only and self._job_kind!=(lba_only if lba_only in ("sample","benchmark") else "lba"):return dict(ok=False)
             if not self._running or self._job_kind == "trim":
                 return {"ok": False, "paused": False}
@@ -84,10 +88,12 @@ class LifecycleAPI:
                 self._pause_started_at = time.perf_counter()
                 self._status = _tr(self._lang, "Pozastaveno uživatelem...", "Paused by user...")
                 paused_now = True
-        if paused_now:
-            self._emit_log(_tr(self._lang, "[PAUZA] Operace pozastavena (stiskni Pokračovat).\n", "[PAUSED] Operation paused (click Resume).\n"), "warn")
-        else:
-            self._emit_log(_tr(self._lang, "[POKRAČOVÁNÍ] Operace obnovena.\n", "[RESUMED] Operation resumed.\n"), "info")
+            if paused_now:
+                self._append_log_locked(_tr(self._lang, "[PAUZA] Operace pozastavena (stiskni Pokračovat).\n", "[PAUSED] Operation paused (click Resume).\n"), "warn")
+            else:
+                self._append_log_locked(_tr(self._lang, "[POKRAČOVÁNÍ] Operace obnovena.\n", "[RESUMED] Operation resumed.\n"), "info")
+        finally:
+            self._lock.release()
         return {"ok": True, "paused": paused_now}
 
     def stop_job(self,lba_only=False) -> Dict[str, Any]:

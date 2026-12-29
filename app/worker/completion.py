@@ -169,57 +169,65 @@ class WorkerCompletion:
                 self.emit(_tr(self.lang, "[AUTO-TRIM] Cíl není lokální oddíl — přeskočeno.\n", "[AUTO-TRIM] Target is not a local volume — skipped.\n"), "warn")
 
     def finalize(self) -> None:
-        if self.session and self.session.opt.get('game_root') and self.apply_mode and hasattr(self.session,'game_snapshot'):
-            try:watch_games12(self.session,True)
-            except Exception as exc:
-                self.launch_auto_trim_drive=None
-                self.session.data['launcher_warning12']=str(exc)
-                self.final_msg+=' · '+_tr(self.lang,'Ověř integritu hry v klientovi.','Verify the game in its launcher.')
-        if self.session:
-            self.session.data['complete12']=bool(not self.apply_mode and self.scan_completed_ok and not self.stopped_by_user and not self.safety_reason and not self.stats['errors'] and not self.root_blocked_onedrive and not self.unreadable_dirs)
-            if self.session.opt['safe']:
-                self.session.data['clean_scan4']=bool(not self.apply_mode and not self.cfg.get('xmode') and self.scan_completed_ok and not self.stopped_by_user and not self.safety_reason and not self.stats['errors'] and not self.root_blocked_onedrive and not self.unreadable_dirs)
-            if self.win_started:
-                verified=False
-                try:
-                    if not self.safety_reason and not self.api._stop_event.is_set() and not self.api._closing:
-                        verified=windows113(self.session,self.win_plan,True,self.win_step,self.lang)
-                except Exception:pass
-                if not verified:
-                    self.final_msg+=_tr(self.lang,' · Zkontroluj Windows, ověření po obnově neúplné nebo s nálezem.',' · Check Windows, post-check incomplete or flagged.')
-                    self.launch_auto_trim_drive=None
-                if self.session.data.get('windows113'):
-                    self.emit('Windows · '+x_json(self.session.data['windows113'])+'\n','info' if verified else 'warn')
+        def report_fault(exc):
+            self.stats["errors"] += 1
+            self.launch_auto_trim_drive = None
             try:
+                self.api._emit_log(f"[Report] {exc}\n", "err")
+            except Exception:
+                pass
+
+        try:
+            if self.session and self.session.opt.get('game_root') and self.apply_mode and hasattr(self.session,'game_snapshot'):
+                try:watch_games12(self.session,True)
+                except Exception as exc:
+                    self.launch_auto_trim_drive=None
+                    self.session.data['launcher_warning12']=str(exc)
+                    self.final_msg+=' · '+_tr(self.lang,'Ověř integritu hry v klientovi.','Verify the game in its launcher.')
+            if self.session:
+                self.session.data['complete12']=bool(not self.apply_mode and self.scan_completed_ok and not self.stopped_by_user and not self.safety_reason and not self.stats['errors'] and not self.root_blocked_onedrive and not self.unreadable_dirs)
+                if self.session.opt['safe']:
+                    self.session.data['clean_scan4']=bool(not self.apply_mode and not self.cfg.get('xmode') and self.scan_completed_ok and not self.stopped_by_user and not self.safety_reason and not self.stats['errors'] and not self.root_blocked_onedrive and not self.unreadable_dirs)
+                if self.win_started:
+                    verified=False
+                    try:
+                        if not self.safety_reason and not self.api._stop_event.is_set() and not self.api._closing:
+                            verified=windows113(self.session,self.win_plan,True,self.win_step,self.lang)
+                    except Exception:pass
+                    if not verified:
+                        self.final_msg+=_tr(self.lang,' · Zkontroluj Windows, ověření po obnově neúplné nebo s nálezem.',' · Check Windows, post-check incomplete or flagged.')
+                        self.launch_auto_trim_drive=None
+                    if self.session.data.get('windows113'):
+                        self.emit('Windows · '+x_json(self.session.data['windows113'])+'\n','info' if verified else 'warn')
                 if self.session.data.get('protected_paths'):
                     self.emit(_tr(self.lang,'Ochrana systému · vynecháno: ','System protection · skipped: ')+str(self.session.data['protected_paths'])+'\n','info')
+        except Exception as exc:
+            report_fault(exc)
+        if self.session:
+            try:
                 self.session.finish(self.stats,self.final_msg)
-                if self.session.opt['safe'] and self.session.data.get('warning'):
+                if self.session.strict and self.session.data.get('warning'):
                     self.safety_reason=self.final_msg=self.session.data['status']
                     self.launch_auto_trim_drive=None
                     if not self.apply_mode:
                         self.api._review=dict(mode="DRY-RUN",id=self.session.id,stats=self.stats,warning=True)
-            except Exception as xerr:
-                if self.session.opt['safe']:
-                    self.safety_reason=self.final_msg=_tr(self.lang,"Neúplný závěrečný report V4.","Incomplete V4 final report.")
-                self.emit(str(xerr)+'\n','err')
-                self.launch_auto_trim_drive=None
-        if self.log_file is not None:
-            try:
-                self.log_file.flush()
-                self.log_file.close()
-            except OSError:
-                pass
+            except Exception as exc:
+                report_fault(exc)
+                if self.session.strict:
+                    self.safety_reason=self.final_msg=_tr(self.lang,"Neúplný závěrečný report.","Incomplete final report.")
+
+        def close_resource(resource):
+            if resource is not None:
+                try:
+                    resource.close()  # File.close also flushes buffered data.
+                except Exception as exc:
+                    report_fault(exc)
+
+        close_resource(self.log_file)
         with self.api._csv_lock:
             self.api._active_csv_file = None
-            if self.csv_file is not None:
-                try:
-                    self.csv_file.flush()
-                    self.csv_file.close()
-                except OSError:
-                    pass
-        if self.vol_ctx is not None:
-            self.vol_ctx.close()
+        close_resource(self.csv_file)
+        close_resource(self.vol_ctx)
         if self.api._closing:
             self.api._cleanup_temp()
         with self.api._lock:

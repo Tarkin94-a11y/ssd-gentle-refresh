@@ -150,6 +150,11 @@ def main() -> None:
             )
         sys.exit(1)
     finally:
+        if api._tray is not None:
+            try:
+                api._tray.dispose()
+            except Exception:
+                pass
         api._shutdown_graceful(timeout_s=4.0)
         try:
             api._after_exit()

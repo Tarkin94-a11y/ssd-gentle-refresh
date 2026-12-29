@@ -10,7 +10,7 @@ VSVersionInfo(
     StringStruct('OriginalFilename','SSDGentleRefresh_v14.0.exe'),
     StringStruct('ProductName','SSD Gentle Refresh'),
     StringStruct('ProductVersion','14.0.0.0'),
-    StringStruct('Comments','Local development preview. https://github.com/Tarkin94-a11y/ssd-gentle-refresh')
+    StringStruct('Comments','Stable release v14.0. https://github.com/Tarkin94-a11y/ssd-gentle-refresh')
   ])]),
   VarFileInfo([VarStruct('Translation',[1033,1200])])
  ])

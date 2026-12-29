@@ -32,6 +32,7 @@ class DriveAPI:
         token=None
         try:
             target=str(target_path or '').strip()
+            if re.fullmatch(r'[A-Za-z]:',target):target+='\\'
             if not re.match(r'^[A-Za-z]:[\\/]',target) or _inside_refresh_backup(target) or not os.path.isdir(target):
                 return dict(ok=False,error='Local folder required')
             vol=resolve_volume_info(target)

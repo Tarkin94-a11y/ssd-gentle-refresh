@@ -382,6 +382,7 @@ def check_move_handle(handle,snapshot):
     expected[0] &= 0xffffffff
     if actual!=expected or info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT:
         raise SourceModifiedError("NTFS file identity changed")
+    return info.nNumberOfLinks
 
 
 def span_matches(mapping, spans):
@@ -449,6 +450,10 @@ def format_trigger_tag(
     return ("", "")
 
 
+class MoveBudgetExceeded(MoveSafetyStop):
+    """The exact remaining extents exceed the budget before the first move."""
+
+
 def move_file_via_ntfs(
     win_path: str,
     vol_ctx: VolumeMoveContext,
@@ -461,6 +466,8 @@ def move_file_via_ntfs(
     spans=None, *, locked_handle=None, budget_bytes=None, audit=None,
 ) -> Tuple[int, bool]:
     from app.core.safety import x_clip, x_throttle
+    if audit is not None:
+        audit["io_attempted"] = False
     h_file = locked_handle if locked_handle is not None else kernel32.CreateFileW(
         win_path,
         FILE_READ_ATTRIBUTES | SYNCHRONIZE,
@@ -498,7 +505,7 @@ def move_file_via_ntfs(
             extents=remaining_extents(extents,audit["previous"],vol_ctx.total_clusters)
         total_clusters = sum(ext_len for _, ext_len, _ in extents)
         if budget_bytes is not None and total_clusters * vol_ctx.cluster_size > budget_bytes:
-            raise MoveSafetyStop(_tr(lang,"Rozsahy přesahují zbývající limit TBW.","Extents exceed remaining write budget."))
+            raise MoveBudgetExceeded(_tr(lang,"Rozsahy přesahují zbývající limit TBW.","Extents exceed remaining write budget."))
         moved_clusters = 0
         bytes_ret = wt.DWORD(0)
         last_cb_t = 0.0
@@ -521,6 +528,7 @@ def move_file_via_ntfs(
                 check_pause_and_stop(stop_event, pause_event)
 
                 chunk_req = min(rem, vol_ctx.max_chunk_clusters)
+                initial_large = chunk_req >= 256
                 moved_this_step = False
                 last_err = 0
 
@@ -541,7 +549,7 @@ def move_file_via_ntfs(
                     # Do not start a large relocation one cluster at a time. Never
                     # interrupt an already committed or resumed move for this reason.
                     if (getattr(vol_ctx,'prefer_contiguous',False) is True and not moved_clusters
-                            and not (audit and audit.get('previous')) and chunk_req>=256
+                            and not (audit and audit.get('previous')) and initial_large
                             and got_clusters<8):
                         raise ImmovableFileError(_tr(lang,'Příliš malé volné úseky NTFS. Uvolni místo.',
                                                      'Free NTFS runs are too small. Free up space.'))
@@ -551,6 +559,8 @@ def move_file_via_ntfs(
                     mfd.StartingLcn = target_lcn
                     mfd.ClusterCount = got_clusters
 
+                    if audit is not None:
+                        audit["io_attempted"] = True
                     ok = kernel32.DeviceIoControl(
                         vol_ctx.h_vol,
                         FSCTL_MOVE_FILE,

@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-13.2.5-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-14.0-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -37,9 +37,9 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[v14.0 Preview · Oznamovací oblast Windows](docs/TRAY_14_CS.md)** · [Výsledky testů](docs/BASELINE_14.md) · [Úpravy rozhraní](docs/UI_14_CS.md)
+**[v14.0 · Modulární jádro, ochrany V1–V4 a oznamovací oblast Windows](docs/TRAY_14_CS.md)** · [Testy v14.0](docs/TESTS_14_0.md) · [Etapy a výchozí testy](docs/BASELINE_14.md) · [Úpravy rozhraní](docs/UI_14_CS.md)
 
-**[Audit v14.0 Preview a výsledky testů V1–V4](docs/AUDIT_14_CS.md)**
+**[Audit v14.0 a výsledky testů V1–V4](docs/AUDIT_14_CS.md)**
 
 V sedmé etapě jsme oddělili rozhodování metod V1–V4. V osmé jsme opravili opakování zápisu po chybě při ukládání výsledku a otestovali obě varianty aplikace na virtuálních svazcích NTFS.
 
@@ -53,11 +53,11 @@ Při vyhodnocení dlouhodobého přínosu obnovy aplikace přeskočí záznamy, 
 
 [![Nálezy na simulovaných datech](docs/v13_2_1/advice13.png)](docs/GUIDE_13_2_5_CS.md)
 
-EXE není digitálně podepsané. Aktualizátor kontroluje SHA-256 staženého souboru. Bez otisku certifikátu vydavatele je instalace aktualizací z aplikace vypnutá. Ochrany Windows ponech zapnuté. [Testy](docs/TESTS_13_2_5.md) · [Odinstalování](docs/UNINSTALL.md) · [Soukromí](PRIVACY.md) · [Zásady podepisování](CODE_SIGNING.md) · [Sestavení](docs/BUILD_12.md)
+EXE není digitálně podepsané. Aktualizátor kontroluje SHA-256 staženého souboru. Bez otisku certifikátu vydavatele je instalace aktualizací z aplikace vypnutá. Ochrany Windows ponech zapnuté. [Testy v14.0](docs/TESTS_14_0.md) · [Odinstalování](docs/UNINSTALL.md) · [Soukromí](PRIVACY.md) · [Zásady podepisování](CODE_SIGNING.md) · [Sestavení](docs/BUILD_12.md)
 
 **Ochrany Windows** · [Návod s obrázky](docs/GUIDE_11_3_CS.md) · [Podrobný changelog](docs/RELEASES_CS.md)
 
-**[Stabilní verze pro Windows x64 · v13.2.5](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v13.2.5)** · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Výsledky testů](docs/RELEASES_CS.md)
+**[Stabilní verze pro Windows x64 · v14.0](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v14.0)** · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Výsledky testů](docs/RELEASES_CS.md)
 
 Při 60 % odhadované životnosti už samotné opotřebení nezastaví scan. U systémového svazku lze ověřit Windows před obnovou i po ní. Vytvoření bodu obnovení je dobrovolné.
 

@@ -2,6 +2,15 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v14.0 · Stabilní vydání
+
+Povyšuje modulární řadu v14.0 (etapy 1–8 a ochrany systémového svazku z v13.2.6) na stabilní verzi včetně závěrečných oprav z auditu:
+
+- **Worker a hlášení výsledků:** inicializace velikostí souborů před přeměřením vybraných rozsahů, vyřazení hotových položek z fronty ještě před zápisem do DB/JSONL/grafu/CSV/logu, korektní uzavření záznamu `MOVING` při zrušení před zahájením I/O, zachování ochrany TBW limitu u alokací i navázaných přesunů a nezávislé uvolnění zdrojů při ukončení úlohy.
+- **Ochrana cest a NTFS:** kontrola všech pevných odkazů přes `FindFirstFileNameW`/`FindNextFileNameW` proti chráněným cestám, odmítnutí chybějícího GUID svazku, oříznutí `real_root` u připojených systémových svazků a zachování limitu 8 souvislých clusterů při opakovaném zmenšení požadavku z 256+ clusterů.
+- **Oznamovací oblast, plánovač a diagnostika:** neblokující pauza/pokračování z ikony u hodin při obsazeném zámku, kontrola `_closing`/`_stop_event`, bezpečný návrat při selhání skrytí okna, úklid ikony při ukončení aplikace, SQL filtrování vadných řádků `due.data`, ošetření `OSError` v `lab_find`, normalizace holých písmen jednotek (`C:`) v `probe_drive_threshold` a vynucená tepelná pojistka pro selektivní režim.
+- **Nepodepsané sestavení:** Authenticode certifikát zatím není nastaven (`SIGNERS12 = frozenset()`), instalace aktualizací z aplikace zůstává vypnutá. [Výsledky testů](TESTS_14_0.md).
+
 ## v14.0 Preview · Etapa 2 · Rozdělení rozhraní (místní sestavení)
 
 Rozložení, styly, funkce, překlady a nápověda mají samostatné zdrojové soubory. Přenosné EXE nadále obsahuje celé rozhraní. Sestavení kontroluje překlady, zástupné značky a pořadí načítání slovníků. [Návod pro vývoj](UI_14_CS.md)

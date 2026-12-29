@@ -6,7 +6,7 @@ import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
 source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v14.0_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != '7ae8369b1e7aa483afa1d2194f7b41ea886c51d1b25f09c83bf7b16fd5528a1f':
+if hashlib.sha256(raw).hexdigest() != '55232e31a7623c6f487d34619a92d2c6bd5db465ea8ed918b54b096e3fad937c':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 if '--modules' in sys.argv:
     from modular_fixture import application as m
@@ -1159,7 +1159,8 @@ class NativeLab(unittest.TestCase):
         with patch.multiple(m,get_app_dir=lambda:str(folder),atexit=Mock(),is_admin=lambda:False,x_smart=lambda _: {},x_bitlocker=lambda _:'',set_prevent_sleep=Mock(),acquire_physical_disk_mutexes=lambda _:(None,True,None)):
             a=m.RefreshBackendAPI()
             a._opt20.update(battery=False)
-            result=a.start_job(dict(target=str(target),method='replace',threshold=999999,block_mb=1,apply=False,min_size_mb=0,anti_jitter=False))
+            with patch.object(a,'_ez_volume_info',return_value={'system':False}):
+                result=a.start_job(dict(target=str(target),method='replace',threshold=999999,block_mb=1,apply=False,min_size_mb=0,anti_jitter=False))
             self.assertTrue(result['ok'],result)
             a._worker_thread.join(20)
             self.assertFalse(a._running)

@@ -2,6 +2,15 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v14.0 · Stable release
+
+Promotes the modular v14.0 architecture (Phases 1–8 below plus v13.2.6 Windows volume safeguards) to a stable release with final audit fixes:
+
+- **Worker & reporting safety:** initializes per-file size counters before selective-range retests; retires completed Move entries before DB/JSONL/graph/CSV/UI reporting; settles pre-IO `MOVING` journal entries cleanly; keeps `MoveBudgetExceeded` enforcement for non-resumed allocations while cleanly skipping resumed partial moves over budget; wraps post-run checks and resource closing independently so cleanup always completes.
+- **Policy & NTFS guards:** checks every hardlink name via `FindFirstFileNameW`/`FindNextFileNameW` against protected locations; rejects empty volume GUIDs; strips mounted `real_root` prefixes before relative protected-path checks; keeps the initial 256-cluster / 8-contiguous-cluster guard across retry halving.
+- **Tray, lifecycle & diagnostics:** makes tray pause/resume non-blocking when the API lock is busy; guards pause/resume against closing/stopping; rolls back tray state cleanly if hiding fails; disposes the tray icon on exit; filters malformed scheduled `due.data` rows in SQL; handles per-entry `OSError` in `lab_find`; normalizes bare drive letters (`C:`) in `probe_drive_threshold`; forces `thermal_guard=True` for selective runs.
+- **Unsigned build:** Authenticode enrollment remains open (`SIGNERS12 = frozenset()`); in-app installation remains disabled. [Verification results](docs/TESTS_14_0.md).
+
 ## v14.0 Preview · Phase 8 · Integration audit (local build)
 
 - Fixed an automatic retry after a successful replacement when reporting raised a sharing or lock error. The application records the error without repeating the write.

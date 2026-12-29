@@ -94,12 +94,23 @@ class WindowsTray:
             return False
         self.visible_before = self.form.WindowState
         self.refresh()
-        self.icon.Visible = True
-        if not self.icon.Visible:
+        try:
+            self.icon.Visible = True
+            if not self.icon.Visible:
+                raise RuntimeError("Tray icon unavailable")
+            self.timer.Start()
+            self.form.Hide()
+            return True
+        except Exception:
+            try:
+                self.timer.Stop()
+            finally:
+                try:
+                    self.icon.Visible = False
+                finally:
+                    if not self.form.IsDisposed and not self.form.Visible:
+                        self.form.Show()
             return False
-        self.timer.Start()
-        self.form.Hide()
-        return True
 
     def tick(self, *_):
         if self.disposed:
@@ -130,7 +141,7 @@ class WindowsTray:
     def pause(self, *_):
         snap = self.snapshot()
         if snap and snap[1] and snap[2] in ('dry','apply','apply_queue') and not (snap[5] or snap[6]):
-            self.api.toggle_pause()
+            self.api.toggle_pause(tray=True)
             self.tick()
 
     def exit(self, *_):

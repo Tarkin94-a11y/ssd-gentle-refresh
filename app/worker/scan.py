@@ -150,6 +150,8 @@ class WorkerScan:
                 self.update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
                 return False
 
+            file.cum_gib = (self.stats["scanned_bytes"] + read_bytes) / (1024 ** 3)
+            file.size_mib = read_bytes / (1024 * 1024)
             if self.session:
                 self.session.capture=False
                 limit=self.threshold if file.avg_mb<self.threshold else self.p5_threshold
@@ -177,8 +179,6 @@ class WorkerScan:
 
             self.stats["scanned_files"] += 1
             self.stats["scanned_bytes"] += read_bytes
-            file.cum_gib = self.stats["scanned_bytes"] / (1024 ** 3)
-            file.size_mib = read_bytes / (1024 * 1024)
             if self.cfg.get('full4'):
                 if self.apply_mode or not self.session or not self.session.opt['safe'] or not analysis_sha or read_bytes!=file.file_size:
                     raise MoveSafetyStop('V4 Full / SHA-256')

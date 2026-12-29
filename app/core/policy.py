@@ -10,7 +10,7 @@ from app.core.safety import (
 )
 from app.core.windows import (
     DRIVE_FIXED, METHOD_LABELS, MoveSafetyStop, SYSTEM_DRIVE_PREFIX, SYSTEM_MOVE_PATH_PREFIXES, _tr,
-    kernel32,
+    ERROR_HANDLE_EOF, ImmovableFileError, is_valid_handle, kernel32,
 )
 
 
@@ -56,8 +56,13 @@ def target_policy(target, volume, detected, raw, options, mode, lang):
         raise ValueError(_tr(lang, 'Nelze určit systémový svazek. Zápis zastaven.',
                              'Cannot identify the Windows volume. Write blocked.'))
     final = _path_key(volume.get('final_path') or target)
+    real_root = _path_key(volume.get('real_root') or '').rstrip('\\')
+    if real_root and (final == real_root or final.startswith(real_root + '\\')):
+        relative = final[len(real_root):].lstrip('\\')
+    else:
+        relative = os.path.splitdrive(final)[1].lstrip('\\')
     policy = dict(system=detected.get('system') is not False, root=_path_key(target),
-                  guid=volume.get('vol_guid') or '', relative=os.path.splitdrive(final)[1].lstrip('\\'),
+                  guid=volume.get('vol_guid') or '', relative=relative,
                   method='safe' if options.get('safe') else raw.get('method', 'hybrid'))
     if policy['system'] and mode != 'VERIFY':
         groups = set(options.get('excluded_groups', []))
@@ -130,12 +135,42 @@ def blocked_area(area, method):
             or (area == 'move' and method == 'replace'))
 
 
-def check_write_location(handle, policy, replacing):
+def _link_names14(full_name):
+    """Enumerate volume-relative NTFS names while the caller holds its file lock."""
+    dll = ctypes.WinDLL("kernel32", use_last_error=True)
+    pointer = ctypes.POINTER(ctypes.c_ulong)
+    first, following, close = dll.FindFirstFileNameW, dll.FindNextFileNameW, dll.FindClose
+    first.argtypes = [ctypes.c_wchar_p, ctypes.c_ulong, pointer, ctypes.c_wchar_p]
+    first.restype = ctypes.c_void_p
+    following.argtypes = [ctypes.c_void_p, pointer, ctypes.c_wchar_p]
+    close.argtypes = [ctypes.c_void_p]
+    buf = ctypes.create_unicode_buffer(32768)
+    length = ctypes.c_ulong(len(buf))
+    search = first(full_name, 0, ctypes.byref(length), buf)
+    if not is_valid_handle(search):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        names = [buf.value]
+        while True:
+            length.value = len(buf)
+            if not following(search, ctypes.byref(length), buf):
+                err = ctypes.get_last_error()
+                if err == ERROR_HANDLE_EOF:
+                    return names
+                raise ctypes.WinError(err)
+            names.append(buf.value)
+    finally:
+        close(search)
+
+
+def check_write_location(handle, policy, replacing, links=1):
     """Use the opened file's normalized volume-relative name, independent of drive letters."""
     if not policy:
         return
     buf = ctypes.create_unicode_buffer(32768)
     n = kernel32.GetFinalPathNameByHandleW(handle,buf,len(buf),1)  # VOLUME_NAME_GUID
+    if not (policy.get('guid') or '').strip('\\ '):
+        raise MoveSafetyStop('Missing volume GUID')
     prefix = policy['guid'].rstrip('\\').lower()+'\\'
     if not 0 < n < len(buf) or not buf.value.lower().startswith(prefix):
         raise MoveSafetyStop('Cannot verify file volume / Nelze ověřit svazek souboru')
@@ -143,6 +178,18 @@ def check_write_location(handle, policy, replacing):
         actual = SYSTEM_DRIVE_PREFIX + buf.value[len(prefix):]
         if protected_location(actual, policy, replacing=replacing):
             raise MoveSafetyStop('Protected system path / Chráněná systémová cesta')
+        if links != 1:
+            try:
+                names = _link_names14(buf.value)
+            except OSError as exc:
+                raise ImmovableFileError('Cannot verify NTFS links / Nelze ověřit odkazy NTFS') from exc
+            relative = '\\' + buf.value[len(prefix):]
+            if (links < 1 or len(set(names)) != links or len(names) != links
+                    or relative.lower() not in {name.lower() for name in names}
+                    or any(not name.startswith('\\') or name.startswith('\\\\')
+                           or protected_location(SYSTEM_DRIVE_PREFIX + name[1:], policy, replacing=replacing)
+                           for name in names)):
+                raise ImmovableFileError('Protected or ambiguous NTFS link / Chráněný nebo nejasný odkaz NTFS')
 
 
 def x_preflight(opt,raw,meta,vol,lang):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v14.0 Preview
+# SSD Gentle Refresh v14.0
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "14.0 Preview"
+VERSION = "14.0"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -2786,6 +2786,7 @@ def check_move_handle(handle,snapshot):
     expected[0] &= 0xffffffff
     if actual!=expected or info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT:
         raise SourceModifiedError("NTFS file identity changed")
+    return info.nNumberOfLinks
 
 
 def span_matches(mapping, spans):
@@ -2853,6 +2854,10 @@ def format_trigger_tag(
     return ("", "")
 
 
+class MoveBudgetExceeded(MoveSafetyStop):
+    """The exact remaining extents exceed the budget before the first move."""
+
+
 def move_file_via_ntfs(
     win_path: str,
     vol_ctx: VolumeMoveContext,
@@ -2864,6 +2869,8 @@ def move_file_via_ntfs(
     chunk_cb=None,
     spans=None, *, locked_handle=None, budget_bytes=None, audit=None,
 ) -> Tuple[int, bool]:
+    if audit is not None:
+        audit["io_attempted"] = False
     h_file = locked_handle if locked_handle is not None else kernel32.CreateFileW(
         win_path,
         FILE_READ_ATTRIBUTES | SYNCHRONIZE,
@@ -2901,7 +2908,7 @@ def move_file_via_ntfs(
             extents=remaining_extents(extents,audit["previous"],vol_ctx.total_clusters)
         total_clusters = sum(ext_len for _, ext_len, _ in extents)
         if budget_bytes is not None and total_clusters * vol_ctx.cluster_size > budget_bytes:
-            raise MoveSafetyStop(_tr(lang,"Rozsahy přesahují zbývající limit TBW.","Extents exceed remaining write budget."))
+            raise MoveBudgetExceeded(_tr(lang,"Rozsahy přesahují zbývající limit TBW.","Extents exceed remaining write budget."))
         moved_clusters = 0
         bytes_ret = wt.DWORD(0)
         last_cb_t = 0.0
@@ -2924,6 +2931,7 @@ def move_file_via_ntfs(
                 check_pause_and_stop(stop_event, pause_event)
 
                 chunk_req = min(rem, vol_ctx.max_chunk_clusters)
+                initial_large = chunk_req >= 256
                 moved_this_step = False
                 last_err = 0
 
@@ -2944,7 +2952,7 @@ def move_file_via_ntfs(
                     # Do not start a large relocation one cluster at a time. Never
                     # interrupt an already committed or resumed move for this reason.
                     if (getattr(vol_ctx,'prefer_contiguous',False) is True and not moved_clusters
-                            and not (audit and audit.get('previous')) and chunk_req>=256
+                            and not (audit and audit.get('previous')) and initial_large
                             and got_clusters<8):
                         raise ImmovableFileError(_tr(lang,'Příliš malé volné úseky NTFS. Uvolni místo.',
                                                      'Free NTFS runs are too small. Free up space.'))
@@ -2954,6 +2962,8 @@ def move_file_via_ntfs(
                     mfd.StartingLcn = target_lcn
                     mfd.ClusterCount = got_clusters
 
+                    if audit is not None:
+                        audit["io_attempted"] = True
                     ok = kernel32.DeviceIoControl(
                         vol_ctx.h_vol,
                         FSCTL_MOVE_FILE,
@@ -4655,8 +4665,13 @@ def target_policy(target, volume, detected, raw, options, mode, lang):
         raise ValueError(_tr(lang, 'Nelze určit systémový svazek. Zápis zastaven.',
                              'Cannot identify the Windows volume. Write blocked.'))
     final = _path_key(volume.get('final_path') or target)
+    real_root = _path_key(volume.get('real_root') or '').rstrip('\\')
+    if real_root and (final == real_root or final.startswith(real_root + '\\')):
+        relative = final[len(real_root):].lstrip('\\')
+    else:
+        relative = os.path.splitdrive(final)[1].lstrip('\\')
     policy = dict(system=detected.get('system') is not False, root=_path_key(target),
-                  guid=volume.get('vol_guid') or '', relative=os.path.splitdrive(final)[1].lstrip('\\'),
+                  guid=volume.get('vol_guid') or '', relative=relative,
                   method='safe' if options.get('safe') else raw.get('method', 'hybrid'))
     if policy['system'] and mode != 'VERIFY':
         groups = set(options.get('excluded_groups', []))
@@ -4729,12 +4744,42 @@ def blocked_area(area, method):
             or (area == 'move' and method == 'replace'))
 
 
-def check_write_location(handle, policy, replacing):
+def _link_names14(full_name):
+    """Enumerate volume-relative NTFS names while the caller holds its file lock."""
+    dll = ctypes.WinDLL("kernel32", use_last_error=True)
+    pointer = ctypes.POINTER(ctypes.c_ulong)
+    first, following, close = dll.FindFirstFileNameW, dll.FindNextFileNameW, dll.FindClose
+    first.argtypes = [ctypes.c_wchar_p, ctypes.c_ulong, pointer, ctypes.c_wchar_p]
+    first.restype = ctypes.c_void_p
+    following.argtypes = [ctypes.c_void_p, pointer, ctypes.c_wchar_p]
+    close.argtypes = [ctypes.c_void_p]
+    buf = ctypes.create_unicode_buffer(32768)
+    length = ctypes.c_ulong(len(buf))
+    search = first(full_name, 0, ctypes.byref(length), buf)
+    if not is_valid_handle(search):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        names = [buf.value]
+        while True:
+            length.value = len(buf)
+            if not following(search, ctypes.byref(length), buf):
+                err = ctypes.get_last_error()
+                if err == ERROR_HANDLE_EOF:
+                    return names
+                raise ctypes.WinError(err)
+            names.append(buf.value)
+    finally:
+        close(search)
+
+
+def check_write_location(handle, policy, replacing, links=1):
     """Use the opened file's normalized volume-relative name, independent of drive letters."""
     if not policy:
         return
     buf = ctypes.create_unicode_buffer(32768)
     n = kernel32.GetFinalPathNameByHandleW(handle,buf,len(buf),1)  # VOLUME_NAME_GUID
+    if not (policy.get('guid') or '').strip('\\ '):
+        raise MoveSafetyStop('Missing volume GUID')
     prefix = policy['guid'].rstrip('\\').lower()+'\\'
     if not 0 < n < len(buf) or not buf.value.lower().startswith(prefix):
         raise MoveSafetyStop('Cannot verify file volume / Nelze ověřit svazek souboru')
@@ -4742,6 +4787,18 @@ def check_write_location(handle, policy, replacing):
         actual = SYSTEM_DRIVE_PREFIX + buf.value[len(prefix):]
         if protected_location(actual, policy, replacing=replacing):
             raise MoveSafetyStop('Protected system path / Chráněná systémová cesta')
+        if links != 1:
+            try:
+                names = _link_names14(buf.value)
+            except OSError as exc:
+                raise ImmovableFileError('Cannot verify NTFS links / Nelze ověřit odkazy NTFS') from exc
+            relative = '\\' + buf.value[len(prefix):]
+            if (links < 1 or len(set(names)) != links or len(names) != links
+                    or relative.lower() not in {name.lower() for name in names}
+                    or any(not name.startswith('\\') or name.startswith('\\\\')
+                           or protected_location(SYSTEM_DRIVE_PREFIX + name[1:], policy, replacing=replacing)
+                           for name in names)):
+                raise ImmovableFileError('Protected or ambiguous NTFS link / Chráněný nebo nejasný odkaz NTFS')
 
 
 def x_preflight(opt,raw,meta,vol,lang):
@@ -6987,6 +7044,9 @@ class XRun:
             if self.data.get('peak_c') is not None:stats['peak_c']=self.data['peak_c']
             if stats.get("move_mode"):
                 self.data["hybrid_rows"]=hybrid_report(stats,self.api._lang)
+            if self.opt.get('selective') and not self.cfg['apply'] and x_unsafe(self.data['after']):
+                self.data.update(complete12=False, warning=True)
+                status=self.data['status']=telemetry_message(self.data['after'], self.api._lang)
             if self.opt['safe']:
                 if x_unsafe(self.data['after']) and not self.data.get('alarm'):
                     v4_alarm(self,self.data['after'],'SMART / temperature')
@@ -7028,15 +7088,21 @@ class XRun:
             if self.cfg['apply']:self.log('SMART po obnově • ','SMART after refresh • ')
             if self.cfg['apply']:self.api._emit_log('Δ '+x_json(self.data['delta'])+'\n','info')
         finally:
-            self.diag['status']=status
-            if self.cfg['apply']:
-                self.api._diag_pair={k:self.diag[k] for k in ('paired','pre','post','target','block')}
-            elif not self.cfg.get('xmode'):
-                self.api._diag_files=self.diag
-            _X.run=None
-            if self.low:x_thread_priority(False)
-            self.load.close()
-            self.db.close()
+            try:
+                self.diag['status']=status
+                if self.cfg['apply']:
+                    self.api._diag_pair={k:self.diag[k] for k in ('paired','pre','post','target','block')}
+                elif not self.cfg.get('xmode'):
+                    self.api._diag_files=self.diag
+            finally:
+                _X.run=None
+                try:
+                    if self.low:x_thread_priority(False)
+                finally:
+                    try:
+                        self.load.close()
+                    finally:
+                        self.db.close()
     def low_gain(self,path,size,mtime):
         if not self.opt.get('skip_low'):return False
         return low_gain_history(self.db,self.disk,path,size,mtime)
@@ -7135,7 +7201,7 @@ class XRun:
         self.db.execute('update journal set stage=?,data=?,closed=? where id=?',
                         (stage,x_json(self.current),int(stage=='COMPLETED'),self.jid))
         self.db.commit()
-    def settle_attempt132(self,path):
+    def settle_attempt132(self,path, *, before_move=False):
         # Never close a partial move, pending hash or an ambiguous replacement.
         if not self.current:return
         events=self.current.get('events') or []
@@ -7145,7 +7211,7 @@ class XRun:
             tmp=self.current.get('tmp')
             if not tmp or _win32_path_state(tmp)!='missing' or _win32_path_state(to_win32_path(path))!='exists':
                 return
-        elif stage not in ('DISCOVERED','SCANNED'):
+        elif stage not in ('DISCOVERED','SCANNED') and not (before_move and stage == 'MOVING'):
             return
         self.db.execute("update journal set closed=1,stage='ABORTED' where id=? and run=? and path=? and stage=?",
                         (self.jid,self.id,path,stage))
@@ -9611,7 +9677,7 @@ class WorkerStartup:
         self.dry_snapshot: List[Dict[str, Any]] = [self.dry_all_snapshot[i] for i in self.dry_run_order] if self.use_dry_queue else []
         self.dry_meta_in: Optional[Dict[str, Any]] = dict(self.cfg["dry_meta"]) if (self.use_dry_queue and self.cfg.get("dry_meta")) else None
         self.auto_trim = bool(self.cfg.get("auto_trim", False))
-        self.thermal_guard = bool(self.cfg.get("thermal_guard", True))
+        self.thermal_guard = bool(self.cfg.get("thermal_guard", True) or (self.cfg.get("x20") or {}).get("selective"))
         self.thermal_max_c = int(self.cfg.get("thermal_max_c", THERMAL_DEFAULT_MAX_C))
         self.thermal_resume_c = max(30, self.thermal_max_c - THERMAL_HYSTERESIS_C)
         self.last_thermal_check_t = 0.0
@@ -9910,6 +9976,7 @@ class WorkerFile:
         self.q_pos = q_pos
         self.item_idx = item_idx
         self.item = item
+        self.cum_gib = self.size_mib = 0.0
         self.move_spans = None
         self.confirmed = []
         self.identity = []
@@ -10466,6 +10533,8 @@ class WorkerScan:
                 self.update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
                 return False
 
+            file.cum_gib = (self.stats["scanned_bytes"] + read_bytes) / (1024 ** 3)
+            file.size_mib = read_bytes / (1024 * 1024)
             if self.session:
                 self.session.capture=False
                 limit=self.threshold if file.avg_mb<self.threshold else self.p5_threshold
@@ -10493,8 +10562,6 @@ class WorkerScan:
 
             self.stats["scanned_files"] += 1
             self.stats["scanned_bytes"] += read_bytes
-            file.cum_gib = self.stats["scanned_bytes"] / (1024 ** 3)
-            file.size_mib = read_bytes / (1024 * 1024)
             if self.cfg.get('full4'):
                 if self.apply_mode or not self.session or not self.session.opt['safe'] or not analysis_sha or read_bytes!=file.file_size:
                     raise MoveSafetyStop('V4 Full / SHA-256')
@@ -10788,6 +10855,7 @@ class WorkerScan:
         return True
 
 
+from contextlib import contextmanager
 import datetime
 import os
 import time
@@ -10795,6 +10863,24 @@ from typing import Any, Dict, Optional
 
 
 class WorkerMove:
+    @contextmanager
+    def move_report(self, path, *, journal=False):
+        """A committed move must never be treated as a failed write or a sharing violation."""
+        try:
+            yield
+        except (MoveSafetyStop, StopRequested):
+            raise
+        except Exception as exc:
+            self.stats["errors"] += 1
+            self.stats["report_errors"] = self.stats.get("report_errors", 0) + 1
+            message = _tr(self.lang, "Přesun dokončen, chyba reportu", "Move complete, reporting failed")
+            try:
+                self.api._emit_log(f"[NTFS] {message} · {path} · {exc}\n", "err")
+            except Exception:
+                pass
+            if journal:
+                raise MoveSafetyStop(f"{message} · {path} · {exc}") from exc
+
     def verify_pending(self):
         file = self.current_file
         key = (_path_key(file.clean_path),file.file_size,file.mtime_ns)
@@ -10851,13 +10937,15 @@ class WorkerMove:
                     self.stats["retry_bytes"] += file.file_size
                 self.pending.pop(key,None)
                 if self.use_dry_queue:self.done_dry_indices.add(file.item_idx)
-                self.write_csv_row(self.alloc_pt_id(),self.prog_done_bytes/2**30,file.file_size/2**20,None,None,speed,"verified_only","NTFS SHA",file.clean_path)
-                self.emit(f"[NTFS SHA OK] {file.clean_path}\n","ok")
         except (OSError,SourceModifiedError) as err:
             self.check_media(err,file.clean_path)
             if not self.defer_locked(err):
                 self.stats["errors"] += 1
                 self.emit(f"[NTFS SHA] {file.clean_path} · {err}\n","warn")
+        else:
+            with self.move_report(file.clean_path):
+                self.write_csv_row(self.alloc_pt_id(),self.prog_done_bytes/2**30,file.file_size/2**20,None,None,speed,"verified_only","NTFS SHA",file.clean_path)
+                self.emit(f"[NTFS SHA OK] {file.clean_path}\n","ok")
         return True
 
     def move_candidate(self, progress):
@@ -10881,8 +10969,8 @@ class WorkerMove:
         if st.st_dev != os.stat(self.target_drive_letter + "\\").st_dev:
             raise SourceModifiedError("Volume ID")
         with x_locked(win_p,snap) as handle:
-            check_move_handle(handle,snap)
-            check_write_location(handle,self.cfg.get('write_policy'),False)
+            links = check_move_handle(handle,snap)
+            check_write_location(handle,self.cfg.get('write_policy'),False, max(st.st_nlink, links or 0))
             return self.execute_ntfs_move(win_p,clean_p,fsize,orig_mtime_ns,*args,
                                      locked_handle=handle,snapshot=snap,**kwargs)
 
@@ -10983,8 +11071,19 @@ class WorkerMove:
                 locked_handle=locked_handle,budget_bytes=self.max_write_bytes-self.stats['refreshed_bytes'],audit=audit,
                 **({'spans':file.move_spans} if file.move_spans is not None else {}),
             )
-        except BaseException:
+        except BaseException as exc:
             partial_bytes = moved_acc[0]
+            if not partial_bytes and audit.get("io_attempted") is False:
+                if self.session:
+                    self.session.settle_attempt132(clean_p, before_move=True)
+                if previous and isinstance(exc, MoveBudgetExceeded):
+                    self.tbw_limit_reached = True
+                    self.stats["tbw_skipped"] += 1
+                    self.write_csv_row(pt_id if pt_id is not None else self.alloc_pt_id(), cum_gib,
+                                       size_mib, before_avg, before_p5, None, "skipped_tbw", "NTFS Move", clean_p)
+                    file.file_csv_written = True
+                    self.emit(f"[TBW] {exc} · {clean_p}\n", "warn")
+                    return False
             if partial_bytes > 0:
                 self.stats["partial_moves"] += 1
                 self.stats["refreshed_bytes"] += partial_bytes
@@ -11037,6 +11136,8 @@ class WorkerMove:
             raise
 
         if is_resident:
+            if self.session and audit.get("io_attempted") is False:
+                self.session.settle_attempt132(clean_p, before_move=True)
             self.stats["resident_skipped"] += 1
             res_id = pt_id if pt_id is not None else self.alloc_pt_id()
             self.write_csv_row(
@@ -11159,16 +11260,11 @@ class WorkerMove:
             sha_note = _tr(self.lang, "bez SHA kontroly", "no SHA check")
         check_move_handle(locked_handle,snapshot)
         x_guard(win_p,snapshot)
-        new_mtime=orig_mtime_ns
-        if previous:
-            self.stats["resumed_files"]+=1
-            if self.session and old.get("jid"):
-                self.session.db.execute("update journal set closed=1 where id=? and path=? and stage='PARTIAL_MOVE'",
-                                   (old['jid'],clean_p))
-        if superseded and self.session:
-            self.session.db.execute("update journal set closed=1 where id=? and path=? and stage='PARTIAL_MOVE'",
-                               (superseded,clean_p))
+        # No reporting or database calls before retiring this verified queue entry.
+        if self.use_dry_queue:
+            self.done_dry_indices.add(file.item_idx)
         self.partial.pop(entry_key,None)
+        new_mtime=orig_mtime_ns
         self.stats["refreshed_files"] += 1
         self.stats["moved_files"] += 1
         self.stats["verified_moves" if sha_verified else "unchecked_moves"] += 1
@@ -11176,6 +11272,15 @@ class WorkerMove:
         if self.verify_move_sha and not sha_verified:
             self.stats["moved_unverified"] += 1
 
+        with self.move_report(clean_p, journal=True):
+            if previous:
+                self.stats["resumed_files"]+=1
+                if self.session and old.get("jid"):
+                    self.session.db.execute("update journal set closed=1 where id=? and path=? and stage='PARTIAL_MOVE'",
+                                       (old['jid'],clean_p))
+            if superseded and self.session:
+                self.session.db.execute("update journal set closed=1 where id=? and path=? and stage='PARTIAL_MOVE'",
+                                   (superseded,clean_p))
         if self.cfg.get('full4') and not self.cfg.get('measure4'):
             after_avg=None
             self.session.after_blocks=[]
@@ -11207,63 +11312,68 @@ class WorkerMove:
             self.stats["fragments_after"]+=mapping["after"]
             if mapping["after"]>mapping["before"]:
                 self.stats["more_fragments"]=self.stats.get("more_fragments",0)+1
-                self.emit(_tr(self.lang,"[NTFS] Více fragmentů","[NTFS] More fragments")+f" · {clean_p}\n","warn")
+                with self.move_report(clean_p):
+                    self.emit(_tr(self.lang,"[NTFS] Více fragmentů","[NTFS] More fragments")+f" · {clean_p}\n","warn")
             if self.session:self.session.measure["allocation"]=mapping
-            self.emit(f"[NTFS] {mapping['matched']}/{mapping['checked']} · {mapping['before']} → {mapping['after']} · {clean_p}\n","info")
+            with self.move_report(clean_p):
+                self.emit(f"[NTFS] {mapping['matched']}/{mapping['checked']} · {mapping['before']} → {mapping['after']} · {clean_p}\n","info")
         move_rec['identity']=snapshot
         move_rec['selective']=file.move_spans is not None
         if self.session:
             if previous:self.session.measure["resumed"]=True
-            self.session.complete(move_rec)
-        self.write_jsonl_record(move_rec)
+            with self.move_report(clean_p, journal=True):
+                self.session.complete(move_rec)
+        with self.move_report(clean_p):
+            self.write_jsonl_record(move_rec)
 
-        csv_status = "refreshed" if (sha_verified or not self.verify_move_sha) else f"refreshed_{sha_status}"
-        if pt_id is not None:
-            self.api._patch_graph_point(pt_id, {
-                "after_avg": after_avg,
-                "status": "refreshed",
-                "engine": "NTFS Move",
-            })
-            self.write_csv_row(
-                pt_id, cum_gib, size_mib,
-                before_avg, before_p5, after_avg, csv_status, "NTFS Move", clean_p,
-            )
-        elif after_avg is not None:
-            pid = self.alloc_pt_id()
-            self.api._add_graph_point({
-                "id": pid,
-                "path": clean_p,
-                "size_mib": size_mib,
-                "cum_gib": cum_gib,
-                "avg": None,
-                "p5": None,
-                "after_avg": after_avg,
-                "status": "refreshed",
-                "engine": "NTFS Move",
-            })
-            self.write_csv_row(
-                pid, cum_gib, size_mib,
-                None, None, after_avg, csv_status, "NTFS Move", clean_p,
-            )
-        else:
-            pid = self.alloc_pt_id()
-            self.write_csv_row(
-                pid, cum_gib, size_mib,
-                None, None, None, csv_status, "NTFS Move", clean_p,
-            )
-        file.file_csv_written = True
+        with self.move_report(clean_p):
+            csv_status = "refreshed" if (sha_verified or not self.verify_move_sha) else f"refreshed_{sha_status}"
+            if pt_id is not None:
+                self.api._patch_graph_point(pt_id, {
+                    "after_avg": after_avg,
+                    "status": "refreshed",
+                    "engine": "NTFS Move",
+                })
+                self.write_csv_row(
+                    pt_id, cum_gib, size_mib,
+                    before_avg, before_p5, after_avg, csv_status, "NTFS Move", clean_p,
+                )
+            elif after_avg is not None:
+                pid = self.alloc_pt_id()
+                self.api._add_graph_point({
+                    "id": pid,
+                    "path": clean_p,
+                    "size_mib": size_mib,
+                    "cum_gib": cum_gib,
+                    "avg": None,
+                    "p5": None,
+                    "after_avg": after_avg,
+                    "status": "refreshed",
+                    "engine": "NTFS Move",
+                })
+                self.write_csv_row(
+                    pid, cum_gib, size_mib,
+                    None, None, after_avg, csv_status, "NTFS Move", clean_p,
+                )
+            else:
+                pid = self.alloc_pt_id()
+                self.write_csv_row(
+                    pid, cum_gib, size_mib,
+                    None, None, None, csv_status, "NTFS Move", clean_p,
+                )
+            file.file_csv_written = True
 
-        if before_avg is not None and after_avg is not None:
-            speed_txt = f"{before_avg:5.0f} -> {after_avg:5.0f} MB/s"
-        elif after_avg is not None:
-            speed_txt = _tr(self.lang, f"po přesunu {after_avg:5.0f} MB/s", f"after move {after_avg:5.0f} MB/s")
-        else:
-            speed_txt = _tr(self.lang, f"přesunuto {moved_bytes / (1024 * 1024):6.1f} MiB", f"moved {moved_bytes / (1024 * 1024):6.1f} MiB")
+            if before_avg is not None and after_avg is not None:
+                speed_txt = f"{before_avg:5.0f} -> {after_avg:5.0f} MB/s"
+            elif after_avg is not None:
+                speed_txt = _tr(self.lang, f"po přesunu {after_avg:5.0f} MB/s", f"after move {after_avg:5.0f} MB/s")
+            else:
+                speed_txt = _tr(self.lang, f"přesunuto {moved_bytes / (1024 * 1024):6.1f} MiB", f"moved {moved_bytes / (1024 * 1024):6.1f} MiB")
 
-        self.emit(
-            f"[NTFS MOVE{trig_suffix}] {speed_txt} ({sha_note}) | {size_mib:7.1f} MiB | {clean_p}\n",
-            "move",
-        )
+            self.emit(
+                f"[NTFS MOVE{trig_suffix}] {speed_txt} ({sha_note}) | {size_mib:7.1f} MiB | {clean_p}\n",
+                "move",
+            )
         return True
 
 
@@ -11743,57 +11853,65 @@ class WorkerCompletion:
                 self.emit(_tr(self.lang, "[AUTO-TRIM] Cíl není lokální oddíl — přeskočeno.\n", "[AUTO-TRIM] Target is not a local volume — skipped.\n"), "warn")
 
     def finalize(self) -> None:
-        if self.session and self.session.opt.get('game_root') and self.apply_mode and hasattr(self.session,'game_snapshot'):
-            try:watch_games12(self.session,True)
-            except Exception as exc:
-                self.launch_auto_trim_drive=None
-                self.session.data['launcher_warning12']=str(exc)
-                self.final_msg+=' · '+_tr(self.lang,'Ověř integritu hry v klientovi.','Verify the game in its launcher.')
-        if self.session:
-            self.session.data['complete12']=bool(not self.apply_mode and self.scan_completed_ok and not self.stopped_by_user and not self.safety_reason and not self.stats['errors'] and not self.root_blocked_onedrive and not self.unreadable_dirs)
-            if self.session.opt['safe']:
-                self.session.data['clean_scan4']=bool(not self.apply_mode and not self.cfg.get('xmode') and self.scan_completed_ok and not self.stopped_by_user and not self.safety_reason and not self.stats['errors'] and not self.root_blocked_onedrive and not self.unreadable_dirs)
-            if self.win_started:
-                verified=False
-                try:
-                    if not self.safety_reason and not self.api._stop_event.is_set() and not self.api._closing:
-                        verified=windows113(self.session,self.win_plan,True,self.win_step,self.lang)
-                except Exception:pass
-                if not verified:
-                    self.final_msg+=_tr(self.lang,' · Zkontroluj Windows, ověření po obnově neúplné nebo s nálezem.',' · Check Windows, post-check incomplete or flagged.')
-                    self.launch_auto_trim_drive=None
-                if self.session.data.get('windows113'):
-                    self.emit('Windows · '+x_json(self.session.data['windows113'])+'\n','info' if verified else 'warn')
+        def report_fault(exc):
+            self.stats["errors"] += 1
+            self.launch_auto_trim_drive = None
             try:
+                self.api._emit_log(f"[Report] {exc}\n", "err")
+            except Exception:
+                pass
+
+        try:
+            if self.session and self.session.opt.get('game_root') and self.apply_mode and hasattr(self.session,'game_snapshot'):
+                try:watch_games12(self.session,True)
+                except Exception as exc:
+                    self.launch_auto_trim_drive=None
+                    self.session.data['launcher_warning12']=str(exc)
+                    self.final_msg+=' · '+_tr(self.lang,'Ověř integritu hry v klientovi.','Verify the game in its launcher.')
+            if self.session:
+                self.session.data['complete12']=bool(not self.apply_mode and self.scan_completed_ok and not self.stopped_by_user and not self.safety_reason and not self.stats['errors'] and not self.root_blocked_onedrive and not self.unreadable_dirs)
+                if self.session.opt['safe']:
+                    self.session.data['clean_scan4']=bool(not self.apply_mode and not self.cfg.get('xmode') and self.scan_completed_ok and not self.stopped_by_user and not self.safety_reason and not self.stats['errors'] and not self.root_blocked_onedrive and not self.unreadable_dirs)
+                if self.win_started:
+                    verified=False
+                    try:
+                        if not self.safety_reason and not self.api._stop_event.is_set() and not self.api._closing:
+                            verified=windows113(self.session,self.win_plan,True,self.win_step,self.lang)
+                    except Exception:pass
+                    if not verified:
+                        self.final_msg+=_tr(self.lang,' · Zkontroluj Windows, ověření po obnově neúplné nebo s nálezem.',' · Check Windows, post-check incomplete or flagged.')
+                        self.launch_auto_trim_drive=None
+                    if self.session.data.get('windows113'):
+                        self.emit('Windows · '+x_json(self.session.data['windows113'])+'\n','info' if verified else 'warn')
                 if self.session.data.get('protected_paths'):
                     self.emit(_tr(self.lang,'Ochrana systému · vynecháno: ','System protection · skipped: ')+str(self.session.data['protected_paths'])+'\n','info')
+        except Exception as exc:
+            report_fault(exc)
+        if self.session:
+            try:
                 self.session.finish(self.stats,self.final_msg)
-                if self.session.opt['safe'] and self.session.data.get('warning'):
+                if self.session.strict and self.session.data.get('warning'):
                     self.safety_reason=self.final_msg=self.session.data['status']
                     self.launch_auto_trim_drive=None
                     if not self.apply_mode:
                         self.api._review=dict(mode="DRY-RUN",id=self.session.id,stats=self.stats,warning=True)
-            except Exception as xerr:
-                if self.session.opt['safe']:
-                    self.safety_reason=self.final_msg=_tr(self.lang,"Neúplný závěrečný report V4.","Incomplete V4 final report.")
-                self.emit(str(xerr)+'\n','err')
-                self.launch_auto_trim_drive=None
-        if self.log_file is not None:
-            try:
-                self.log_file.flush()
-                self.log_file.close()
-            except OSError:
-                pass
+            except Exception as exc:
+                report_fault(exc)
+                if self.session.strict:
+                    self.safety_reason=self.final_msg=_tr(self.lang,"Neúplný závěrečný report.","Incomplete final report.")
+
+        def close_resource(resource):
+            if resource is not None:
+                try:
+                    resource.close()  # File.close also flushes buffered data.
+                except Exception as exc:
+                    report_fault(exc)
+
+        close_resource(self.log_file)
         with self.api._csv_lock:
             self.api._active_csv_file = None
-            if self.csv_file is not None:
-                try:
-                    self.csv_file.flush()
-                    self.csv_file.close()
-                except OSError:
-                    pass
-        if self.vol_ctx is not None:
-            self.vol_ctx.close()
+        close_resource(self.csv_file)
+        close_resource(self.vol_ctx)
         if self.api._closing:
             self.api._cleanup_temp()
         with self.api._lock:
@@ -12531,7 +12649,10 @@ class ScheduleAPI:
         now=int(time.time())
         with closing(x_db(self)) as db:
             if options['delay'] or options.get('long_term') or options['reboot'] or force:
-                rows=list(map(dict,db.execute("""select * from due where done=0 and json_valid(data) and json_type(data)='object' and
+                rows=list(map(dict,db.execute("""select * from due where done=0 and case when json_valid(data) then
+                    json_type(data,'$.target')='text' and length(trim(json_extract(data,'$.target')))>0
+                    and json_type(data,'$.block')='integer' and json_extract(data,'$.block') between 1 and 256
+                    else 0 end and
                     ((? and coalesce(json_extract(data,'$.days'),0)<30) or (due<=? and ((boot='' and case when coalesce(json_extract(data,'$.days'),0)>=30 then ? else ? end) or (boot<>'' and ? and abs(cast(boot as integer)-?)>120))))
                     order by due limit 1000""",(int(force),now,int(bool(options.get('long_term'))),int(options['delay']),int(options['reboot']),int(x_boot())))))
                 if rows:
@@ -12592,9 +12713,12 @@ class ScheduleAPI:
                     for e in entries:
                         seen+=1
                         if seen>50000 or len(hits)>=200:break
-                        if e.stat(follow_symlinks=False).st_file_attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):continue
-                        if e.is_dir(follow_symlinks=False):pending.append(e.path)
-                        elif e.name.lower().endswith(('.ssdrefresh.tmp','.ssdrefresh.bak')):hits.append(e.path)
+                        try:
+                            if e.stat(follow_symlinks=False).st_file_attributes & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):continue
+                            if e.is_dir(follow_symlinks=False):pending.append(e.path)
+                            elif e.name.lower().endswith(('.ssdrefresh.tmp','.ssdrefresh.bak')):hits.append(e.path)
+                        except OSError:
+                            errors+=1
             except OSError:errors+=1
         return dict(matches=hits,entries=seen,errors=errors,limit=seen>=50000 or len(hits)>=200)
 
@@ -12642,9 +12766,12 @@ class ProgressAPI:
 
     def _emit_log(self, msg: str, level: str = "info") -> None:
         with self._lock:
-            self._pending_logs.append({"t": msg, "l": level})
-            if len(self._pending_logs) > MAX_UI_LOG_BUFFER:
-                del self._pending_logs[: len(self._pending_logs) - MAX_UI_LOG_BUFFER]
+            self._append_log_locked(msg, level)
+
+    def _append_log_locked(self, msg, level):
+        self._pending_logs.append({"t": msg, "l": level})
+        if len(self._pending_logs) > MAX_UI_LOG_BUFFER:
+            del self._pending_logs[: len(self._pending_logs) - MAX_UI_LOG_BUFFER]
 
     def _reset_graph(self, threshold: float, target_label: str) -> None:
         with self._lock:
@@ -12818,8 +12945,12 @@ class LifecycleAPI:
             self._cleanup_temp()
         return can_finalize
 
-    def toggle_pause(self,lba_only=False) -> Dict[str, Any]:
-        with self._lock:
+    def toggle_pause(self,lba_only=False, *, tray=False) -> Dict[str, Any]:
+        if not self._lock.acquire(blocking=not tray):
+            return dict(ok=False, busy=True)
+        try:
+            if self._closing or self._stop_event.is_set() or (tray and self._job_kind not in ('dry','apply','apply_queue')):
+                return dict(ok=False, paused=False)
             if lba_only and self._job_kind!=(lba_only if lba_only in ("sample","benchmark") else "lba"):return dict(ok=False)
             if not self._running or self._job_kind == "trim":
                 return {"ok": False, "paused": False}
@@ -12835,10 +12966,12 @@ class LifecycleAPI:
                 self._pause_started_at = time.perf_counter()
                 self._status = _tr(self._lang, "Pozastaveno uživatelem...", "Paused by user...")
                 paused_now = True
-        if paused_now:
-            self._emit_log(_tr(self._lang, "[PAUZA] Operace pozastavena (stiskni Pokračovat).\n", "[PAUSED] Operation paused (click Resume).\n"), "warn")
-        else:
-            self._emit_log(_tr(self._lang, "[POKRAČOVÁNÍ] Operace obnovena.\n", "[RESUMED] Operation resumed.\n"), "info")
+            if paused_now:
+                self._append_log_locked(_tr(self._lang, "[PAUZA] Operace pozastavena (stiskni Pokračovat).\n", "[PAUSED] Operation paused (click Resume).\n"), "warn")
+            else:
+                self._append_log_locked(_tr(self._lang, "[POKRAČOVÁNÍ] Operace obnovena.\n", "[RESUMED] Operation resumed.\n"), "info")
+        finally:
+            self._lock.release()
         return {"ok": True, "paused": paused_now}
 
     def stop_job(self,lba_only=False) -> Dict[str, Any]:
@@ -13032,6 +13165,7 @@ class DriveAPI:
         token=None
         try:
             target=str(target_path or '').strip()
+            if re.fullmatch(r'[A-Za-z]:',target):target+='\\'
             if not re.match(r'^[A-Za-z]:[\\/]',target) or _inside_refresh_backup(target) or not os.path.isdir(target):
                 return dict(ok=False,error='Local folder required')
             vol=resolve_volume_info(target)
@@ -13969,12 +14103,23 @@ class WindowsTray:
             return False
         self.visible_before = self.form.WindowState
         self.refresh()
-        self.icon.Visible = True
-        if not self.icon.Visible:
+        try:
+            self.icon.Visible = True
+            if not self.icon.Visible:
+                raise RuntimeError("Tray icon unavailable")
+            self.timer.Start()
+            self.form.Hide()
+            return True
+        except Exception:
+            try:
+                self.timer.Stop()
+            finally:
+                try:
+                    self.icon.Visible = False
+                finally:
+                    if not self.form.IsDisposed and not self.form.Visible:
+                        self.form.Show()
             return False
-        self.timer.Start()
-        self.form.Hide()
-        return True
 
     def tick(self, *_):
         if self.disposed:
@@ -14005,7 +14150,7 @@ class WindowsTray:
     def pause(self, *_):
         snap = self.snapshot()
         if snap and snap[1] and snap[2] in ('dry','apply','apply_queue') and not (snap[5] or snap[6]):
-            self.api.toggle_pause()
+            self.api.toggle_pause(tray=True)
             self.tick()
 
     def exit(self, *_):
@@ -14047,7 +14192,7 @@ HTML_UI = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v14.0 Preview</title>
+<title>SSD Gentle Refresh v14.0</title>
 <style>
 /* css/theme.css */
   :root {
@@ -16361,7 +16506,7 @@ const I18N = {
     "initial.start": "▶ Spustit",
     "initial.queue": "🗂 Fronta (0)",
     "initial.confirmation": "Potvrzení",
-    "helpHtml": "\n      \u003cdiv class=\"help-note\">\n        \u003cstrong>Poznámka k rychlosti po obnově (SLC / DRAM cache):\u003c/strong>\n        Číslo zobrazené bezprostředně po přepisu/přesunu často těží z toho, že čerstvá data ještě leží v rychlé SLC nebo DRAM cache řadiče SSD. Fyzické umístění dat řídí firmware SSD. Skutečný ustálený stav ověříš opakovaným Scanem s odstupem (po TRIMu a restartu PC) a porovnáním přes \u003cstrong>Porovnat CSV\u003c/strong>.\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Doporučený postup\u003c/h3>\n        \u003cul>\n          \u003cli>Pro systémový disk \u003ccode>C:\\\u003c/code> a \u003ccode>TRIM\u003c/code> spusť program jako Správce (vpravo nahoře zelený štítek \u003cstrong>Správce\u003c/strong>).\u003c/li>\n          \u003cli>Nejprve vždy spusť \u003cstrong>Scan\u003c/strong> a podívej se na \u003cstrong>Graf měření\u003c/strong>. Studené soubory se uloží trvale do \u003ccode>ssd_gentle_refresh_queue.json\u003c/code> a zobrazí v záložce \u003cstrong>Fronta\u003c/strong>.\u003c/li>\n          \u003cli>V záložce \u003cstrong>Fronta\u003c/strong> můžeš položky filtrovat, řadit (např. nejpomalejší první) a odškrtnout to, co teď nechceš obnovovat.\u003c/li>\n          \u003cli>Přepni na \u003cstrong>Refresh\u003c/strong> a nech zapnutou volbu \u003cstrong>Jen ze Scanu\u003c/strong> — program obnoví jen vybrané soubory bez opakovaného skenu disku.\u003c/li>\n          \u003cli>Před \u003cstrong>Refresh\u003c/strong> zavři herní launchery, prohlížeče a aplikace zapisující na disk. Zámek fyzického disku navíc hlídá, aby neběžely dvě instance nad stejným SSD (např. \u003ccode>C:\\\u003c/code> a \u003ccode>D:\\\u003c/code> na \u003ccode>Disk 0\u003c/code>).\u003c/li>\n\u003cli>v9.19 · Heatmapa (512 oblastí NTFS + soubory a vývoj) je v záložce \u003cstrong>Heatmapa\u003c/strong> hned vedle Grafu měření. SSD Lab v horní liště obsahuje nastavení, historii/SMART, plánovač, obnovu a nápovědu. \u003cstrong>v4 System Safe\u003c/strong> je přímo v seznamu metod; spolu s experimentálním výběrem bloků vyžaduje nový Scan. Před obnovou zálohuj data.\u003c/li>\n\u003cli>Volba v1–v3 načte upravitelné přepínače. v4 uzamkne ochrany včetně SMART a výluk, vypne Full Refresh, Auto-TRIM a ignorování historie. Výchozí vrátí nastavení do režimu Scan a vypne plánování.\u003c/li>\n          \u003cli>Pro herní/datové disky nech \u003cstrong>v1 Bezpečný přepis\u003c/strong>, pro běžný systémový \u003ccode>C:\\\u003c/code> zvol \u003cstrong>v2 Systémový hybrid\u003c/strong>, pro přímý přesun \u003cstrong>v3 Čistý NTFS Move\u003c/strong> a pro maximální ochranu OS \u003cstrong>v4 System Safe\u003c/strong>. Po dokončení použij \u003cstrong>TRIM (defrag /L)\u003c/strong> nebo přepínač \u003cstrong>Auto-TRIM\u003c/strong>.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Scan všech souborů · jen čtení\u003c/h3>\u003cp>V Pro pod režimem běhu zvol samostatné tlačítko. Čte dostupné soubory bez běžných filtrů. Pevné odkazy měří jednou. Přeskočené položky najdeš v Export CSV. Stav dokončení neznamená úplné pokrytí. Nepřepisuje frontu. Pro obnovu spusť běžný Scan.\u003c/p>\u003ch3>Scan a rozsah měření\u003c/h3>\u003cp>Scan měří soubory po filtrech. Poměr porovnává změřené bajty s obsazeným místem při startu. Nejde o procento dokončení. V SSD Lab → Latence a LBA vyber Celý oddíl pro čtení všech logických bloků zvolené jednotky včetně volného místa. Celý disk zahrne i jiné oddíly. Oba testy vyžadují správce a nevytvářejí frontu obnovy.\u003c/p>\u003ch3>Pro v14.0\u003c/h3>\u003cp>V Aktualizacích můžeš vytvořit stálou kopii a zástupce. Před instalací zavři ostatní instance a spusť bez oprávnění správce. Záloha se ukládá do sgr20.update-… vedle EXE. Vlevo vyber metodu V1–V4. Pro V4 ji zvol už před Scanem. Rozbalovací skupiny si pamatují stav, zámky označují pevné volby. Tlačítko Aktualizace vedle Výchozí otevře SSD Lab a ověří dostupnost nové verze na GitHubu. Stažení potvrzuješ zvlášť.\u003c/p>\n\u003ch3>Novinky v9.6–v14.0 Preview\u003c/h3>\n        \u003cul>\n          \u003cli>\u003cstrong>10.3\u003c/strong> EZ používá aktuální generaci a šířku PCIe i pro systémový svazek s V4. Scan i Quick Scan rozpoznají disk podle složky. Gen1–5 ×4 mají základ 400, 800, 1500, 2500 a 3500 MB/s. Užší linky mohou práh snížit. SATA, ATA a USB mají 250 MB/s. Bez generace se použije 1500 MB/s, bez šířky základ generace. Náhradní práh ověř v Pro.\u003c/li>\n          \u003cli>\u003cstrong>10.2\u003c/strong> SSD Lab → Latence a LBA. Test celého zařízení je pouze pro čtení.\u003c/li>\n          \u003cli>\u003cstrong>10.0.1\u003c/strong> V1–V4 kontrolují identitu souborů a svazku fronty. Po aktualizaci zopakuj Scan u položek bez ID.\u003c/li>\n          \u003cli>\u003cstrong>10.0\u003c/strong> Aktualizace bez přihlášení v SSD Lab. Kontrola při spuštění je volitelná a výchozí stav je vypnuto.\u003c/li>\n          \u003cli>\u003cstrong>9.19.11\u003c/strong> Rozlišení chyb SMART a chybějících údajů, samostatné vykázání zámků a hledání souvislého prostoru před přesunem.\u003c/li>\n          \u003cli>\u003cstrong>9.19.10\u003c/strong> V4 kontroluje stáří fronty, SMART a údržbu před potvrzením. Kontrolu po restartu lze zapnout samostatně.\u003c/li>\n          \u003cli>\u003cstrong>9.19.9\u003c/strong> V3 používá pouze NTFS Move. V2, V3 a V4 sdílejí kontrolu identity souboru a svazku, zámek během přesunu a kontrolu zbývajícího limitu před každým požadavkem. Při zapnutém SHA je před přesunem nutné úplné čtení. Po potvrzené neshodě SHA nebo závažné chybě čtení se další zápisy i Auto-TRIM zastaví. Ve V3 jsou standardně zapnuté volby Zopakovat zamčené soubory, Preferovat souvislé přesuny a Ověřit přesun clusterů. Druhý průchod zopakuje dočasný konflikt sdílení jen jednou. Při chybě výstupní kontroly lze v SSD Lab dokončit SHA bez dalšího přesunu. Kontrola clusterů porovnává umístění v NTFS, fyzické rozložení v NAND nezná. Přednost souvislých rozsahů nezaručuje snížení fragmentace. Pro starší frontu bez ID souborů spusť nový Scan. Při přerušeném přesunu se ukládají dokončené logické rozsahy. Při dalším spuštění V3 se pokračuje po ověření identity, SHA, rozsahů a aktuální mapy NTFS. Pokud údaje nejsou důvěryhodné, spusť nový Scan a prověř soubor. Volba Ignorovat historii u nově změřené fronty dovolí začít danou operaci znovu od začátku a může zvýšit zápisy. Čekající kontrola SHA má stále přednost.\u003c/li>\n          \u003cli>\u003cstrong>9.19.8\u003c/strong> V2 používá V1 Replace pro běžná data a NTFS Move pro systémové cesty a pevné odkazy. Bez dostupného Move pokračuje jen s běžnými daty. Položky ze stávající fronty čekají na další pokus. Pro Move spusť program jako správce na místním NTFS. Volba „Zopakovat zamčené soubory“ je ve V2 výchozí. Na konci obnovy zopakuje jednou dočasné konflikty sdílení. Po dokončeném přesunu se opakuje pouze čtení a SHA-256. Nedokončenou kontrolu lze také spustit v SSD Lab v přehledu nedokončených operací tlačítkem „Dokončit ověření“. Tato kontrola nemění obsah cílového souboru. Při změně identity souboru zopakuj Scan. V2 kontroluje identitu, čas, velikost, skutečné rozsahy a zbývající limit před každým požadavkem Move. Pokud je SHA zapnuté, bez úplného vstupního otisku Move nezačne. Při chybě CRC, závažné chybě I/O nebo potvrzené neshodě SHA se běh ukončí bez Auto-TRIM. Před novým během prověř disk a zálohu. Výsledky a HTML report rozlišují metody a soubory čekající na kontrolu. Náhradní Move a druhý průchod se s ostatními řádky překrývají. Limit sleduje logický objem operací programu.\u003c/li>\n          \u003cli>\u003cstrong>9.19.7\u003c/strong> V1 obnoví časy a atributy pod zámkem a před odstraněním zálohy zkontroluje čas změny, vytvoření a spravované atributy. Při chybě ohlásí konflikt a ponechá dostupné kopie. Historie používá ověřený čas změny. ReplaceFileW už neignoruje chyby přenosu oprávnění. Platí také pro výměnu souboru v hybridním režimu.\u003c/li>\n          \u003cli>\u003cstrong>v9.19.2\u003c/strong> Metody obnovy přečíslovány intuitivně na \u003ccode>v1–v4\u003c/code> a režim \u003cstrong>System Safe\u003c/strong> přesunut z \u003cem>SSD Lab\u003c/em> přímo do seznamu metod jako \u003cstrong>v4 System Safe\u003c/strong>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19.1\u003c/strong> Režim \u003cem>Jen diagnostika\u003c/em> nyní rovnou zamyká a zašedí tlačítka \u003ccode>Refresh\u003c/code>, \u003ccode>TRIM\u003c/code>, \u003ccode>Auto-TRIM\u003c/code> i \u003ccode>+ TMP / + BAK\u003c/code>. Popisky rozhraní přejmenovány z \u003ccode>DRY-RUN\u003c/code> / \u003ccode>APPLY\u003c/code> na \u003ccode>Scan\u003c/code> / \u003ccode>Refresh\u003c/code>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19\u003c/strong> Po výměně se ověřuje i výsledný soubor. Při konfliktu zkontrolujte cesty v logu. Záložní složky se vynechávají.\u003c/li>\n          \u003cli>\u003cstrong>Izolovaná záloha a atomický úklid (v9.18):\u003c/strong> záloha \u003ccode>ReplaceFileW\u003c/code> se ukládá do exkluzivního podadresáře vytvořeného přes \u003ccode>os.mkdir\u003c/code>, ověřuje se (\u003ccode>GetFileInformationByHandle\u003c/code> + \u003ccode>SHA-256\u003c/code>) a maže přes tentýž handle (\u003ccode>FILE_SHARE_READ\u003c/code> + \u003ccode>SetFileInformationByHandle(FileDispositionInfo)\u003c/code>) bez okna mezi zavřením a smazáním; při kolizi obnovy \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> zůstává ověřený \u003ccode>.tmp\u003c/code> zachován; zápisy z konfliktů se započítávají do \u003ccode>TBW\u003c/code> limitu na jednom místě; neúplný sken nepřepíše uloženou frontu ani s novými nálezy; chyba startu vlákna ručního/auto \u003ccode>TRIM\u003c/code> uvolní zámek i stav běhu.\u003c/li>\n      \u003cli>\u003cstrong>Kryptografická uzávěrka auditu (v9.17):\u003c/strong> před smazáním zálohy \u003ccode>.ssdrefresh.bak\u003c/code> po \u003ccode>ReplaceFileW\u003c/code> se její obsah ověří přes \u003ccode>SHA-256\u003c/code> proti originálu (při zamčeném \u003ccode>FILE_SHARE_READ\u003c/code>); stav \u003ccode>unknown\u003c/code>/\u003ccode>missing\u003c/code> či nesoulad zachová obě verze a ohlásí \u003ccode>ReplaceConflictError\u003c/code> (CSV \u003ccode>conflict_post_replace\u003c/code>); recovery pro chyby \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> používá \u003ccode>os.rename\u003c/code> (nepřepíše mezitím vzniklý soubor); publikace a start workeru i \u003ccode>TRIM\u003c/code> probíhají pod jedním zámkem s kontrolou \u003ccode>_closing\u003c/code> (a \u003ccode>_shutdown_graceful\u003c/code> čeká i na \u003ccode>_starting\u003c/code>); nečitelné podsložky se evidují a chrání uloženou frontu před vymazáním.\u003c/li>\n          \u003cli>\u003cstrong>Finální uzávěrka auditu (v9.16):\u003c/strong> přidána konstanta \u003ccode>ERROR_FILE_EXISTS = 80\u003c/code>, unikátní záloha \u003ccode>lpBackupFileName\u003c/code> v \u003ccode>ReplaceFileW\u003c/code> (zachová i úpravu z posledního okna před výměnou a při konfliktu ji ponechá na disku), zarovnání TBW rozpočtu na velikost clusteru i pro přímý \u003ccode>NTFS Move\u003c/code>, ochrana před spuštěním \u003ccode>Move\u003c/code>/\u003ccode>TRIM\u003c/code>/teploty na hostitelském disku při připojení svazku do složky, opětovná kontrola \u003ccode>_closing\u003c/code> pod zámkem před startem workeru (zavření okna se odloží při živém vlákně), oprava dvojitého započtení SLC pauzy u částečného \u003ccode>Move\u003c/code> a propagace chyby \u003ccode>os.scandir\u003c/code> kořene pro ochranu uložené fronty.\u003c/li>\n          \u003cli>\u003cstrong>Regresní audit P0–P2 (v9.15):\u003c/strong> unikátní \u003ccode>.tmp\u003c/code> s \u003ccode>CREATE_NEW\u003c/code> (nikdy nepřepíše ani nesmaže cizí \u003ccode>.tmp\u003c/code>), opětovná kontrola identity/velikosti/odkazů zdroje před každým pokusem \u003ccode>ReplaceFileW\u003c/code>, přepočet TBW před hybridním fallbackem, oddělení post-Replace \u003ccode>lstat\u003c/code> od výměny, jednotné písmeno disku z \u003ccode>real_root\u003c/code> pro Move/teplotu/Auto-TRIM, oprava \u003ccode>_shutdown_done\u003c/code> při živém workeru, průběžné SLC/tepelné pauzy uvnitř velkých souborů, zachování uložené cesty v UI, oprava \u003ccode>vol_ctx=None\u003c/code> logu, ochrana fronty při OneDrive skipu či chybě skenu, účtování přesunutých bajtů při Stop během post-Move SHA, ochrana \u003ccode>OverflowError\u003c/code> u TBW limitu a přesnější text u \u003ccode>ReplaceFileW 1177\u003c/code> i stopnutí \u003ccode>TRIM\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>Kompletní audit stability a kompatibility (v9.14):\u003c/strong> detekce souborového systému (\u003ccode>NTFS\u003c/code>/\u003ccode>ReFS\u003c/code>/\u003ccode>exFAT\u003c/code>/\u003ccode>FAT32\u003c/code>), bezpečné \u003ccode>hybrid\u003c/code> → \u003ccode>replace\u003c/code> bez Správce/na ne-NTFS, \u003ccode>SetErrorMode\u003c/code>, zpřísněné IOCTL sondy řadičů + ATA status a \u003ccode>GENERIC_READ|WRITE\u003c/code> pro SATA/USB SMART jako Správce, oprava \u003ccode>Global\u003c/code> mutex DACL a timeoutu, fallback do \u003ccode>%LOCALAPPDATA%\u003c/code> při read-only složce, izolovaná WebView2 složka pro více instancí, \u003ccode>MessageBoxW\u003c/code> při chybějícím WebView2, \u003ccode>EnumWindows\u003c/code> dle PID, odstranění \u003ccode>WRITE_THROUGH\u003c/code> bouří na USB, ochrana proti symlink TOCTOU, cloudovým souborům a \u003ccode>Infinity\u003c/code> smyčce v grafu.\u003c/li>\n          \u003cli>\u003cstrong>EZ / Pro režim + vylepšení (v9.13):\u003c/strong> přepínač \u003ccode>EZ | Pro\u003c/code> v horní liště (uložen v \u003ccode>config.json\u003c/code>), automatický návrh profilu po kliknutí na kartu disku v režimu \u003ccode>EZ\u003c/code>, instantní stylovaný S.M.A.R.T. tooltip místo pomalého Windows \u003ccode>title\u003c/code>, skutečný jádrový mutex \u003ccode>Global\\SSDGentleRefresh_Disk_&lt;N&gt;\u003c/code> (\u003ccode>CreateMutexW\u003c/code> s fallbackem \u003ccode>Local\\\u003c/code>) a varování při S.M.A.R.T. problémech před \u003ccode>APPLY\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>Oprava vypnutí tepelné pojistky (v9.12):\u003c/strong> opraven HTML5 bug v řádku \u003cem>Tepelná pojistka\u003c/em> (dva \u003ccode>&lt;input&gt;\u003c/code> elementy uvnitř jednoho \u003ccode>&lt;label&gt;\u003c/code> způsobovaly, že kliknutí na přepínač i text vždy přesměrovalo fokus do políčka teploty \u003ccode>70\u003c/code> místo přepnutí pojistky). Při vypnuté pojistce teď log a status ukazují čistě \u003ccode>SLC pauza\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>S.M.A.R.T. zdraví a statistiky (v9.11):\u003c/strong> na každé kartě disku je zobrazen barevný štítek zdraví (\u003ccode>♥ %\u003c/code>) a po najetí myši přehled celkového čtení/zápisu (\u003ccode>TB\u003c/code>), provozních hodin, zapnutí, nečekaných vypnutí, rezervy a chyb médií (NVMe Log \u003ccode>0x02\u003c/code> + vybrané SATA/USB atributy).\u003c/li>\n          \u003cli>\u003cstrong>Opravy v9.10:\u003c/strong> nativní Win32 kopírování do schránky (funguje i v WebView2), progress bar na \u003ccode>100 %\u003c/code> u \u003ccode>approx\u003c/code>/\u003ccode>indeterminate\u003c/code>/\u003ccode>TRIM\u003c/code>, ukládání světlého/tmavého motivu do \u003ccode>config.json\u003c/code>, oprava OneDrive podsložek, validace PNG/CSV/\u003ccode>.jsonl\u003c/code> a uzamčení tlačítek fronty/historie za běhu.\u003c/li>\n          \u003cli>\u003cstrong>Balíček podpory pro všechna SSD (v9.9):\u003c/strong> NVMe Gen3/4/5, SATA/AHCI (\u003ccode>SMART_RCV_DRIVE_DATA\u003c/code> + \u003ccode>ATA_PASS_THROUGH\u003c/code>), USB/externí SSD (\u003ccode>SAT-16\u003c/code>), detekce \u003ccode>SSD\u003c/code> vs \u003ccode>HDD\u003c/code>, zdraví NVMe (opotřebení %, rezerva %, TBW, chyby), profily \u003ccode>Gen3\u003c/code>/\u003ccode>SATA\u003c/code> a tlačítko \u003cstrong>Diag\u003c/strong> pro kopírovatelný report.\u003c/li>\n          \u003cli>\u003cstrong>CS / EN přepínač jazyků\u003c/strong> v horní liště — přeloží rozhraní, nápovědu, graf, dialogy i výstup operací (volba se ukládá do \u003ccode>ssd_gentle_refresh_config.json\u003c/code>).\u003c/li>\n          \u003cli>\u003cstrong>Tepelná pojistka NVMe\u003c/strong> (výchozí 70 °C, hystereze 10 °C) — běží navíc k pravidelné 10s SLC pauze po každých 32 GiB (ta zůstává aktivní vždy).\u003c/li>\n          \u003cli>\u003cstrong>Perzistentní fronta, vlastní profily, Porovnat CSV, zoom grafu (kolečko/tažení) &amp; klik na bod → Průzkumník, návrh prahu Auto, Auto-TRIM\u003c/strong>.\u003c/li>\n          \u003cli>\u003cstrong>Auditovaný engine v8.6:\u003c/strong> zachování rozšířených atributů NTFS, záchrana \u003ccode>ReplaceFileW 1175/1176/1177\u003c/code>, striktní ochrana hardlinků ve \u003ccode>V1\u003c/code>, cesty &gt; 260 znaků, okamžité přerušení \u003ccode>defrag /L\u003c/code>.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Co na živém C:\\ nepřesune ani v14.0\u003c/h3>\n        \u003cul>\n          \u003cli>\u003ccode>pagefile.sys\u003c/code>, \u003ccode>hiberfil.sys\u003c/code>, \u003ccode>swapfile.sys\u003c/code> a pevná metadata NTFS (\u003ccode>$MFT\u003c/code>, \u003ccode>$Boot\u003c/code>, \u003ccode>$LogFile\u003c/code>, VSS).\u003c/li>\n          \u003cli>Residentní mini-soubory (&lt; ~700 B uvnitř \u003ccode>$MFT\u003c/code>), NTFS komprimované, sparse a EFS šifrované soubory.\u003c/li>\n          \u003cli>Skrytý oddíl EFI (FAT32 mimo C:\\).\u003c/li>\n        \u003c/ul>\n      \u003c/div>"
+    "helpHtml": "\n      \u003cdiv class=\"help-note\">\n        \u003cstrong>Poznámka k rychlosti po obnově (SLC / DRAM cache):\u003c/strong>\n        Číslo zobrazené bezprostředně po přepisu/přesunu často těží z toho, že čerstvá data ještě leží v rychlé SLC nebo DRAM cache řadiče SSD. Fyzické umístění dat řídí firmware SSD. Skutečný ustálený stav ověříš opakovaným Scanem s odstupem (po TRIMu a restartu PC) a porovnáním přes \u003cstrong>Porovnat CSV\u003c/strong>.\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Doporučený postup\u003c/h3>\n        \u003cul>\n          \u003cli>Pro systémový disk \u003ccode>C:\\\u003c/code> a \u003ccode>TRIM\u003c/code> spusť program jako Správce (vpravo nahoře zelený štítek \u003cstrong>Správce\u003c/strong>).\u003c/li>\n          \u003cli>Nejprve vždy spusť \u003cstrong>Scan\u003c/strong> a podívej se na \u003cstrong>Graf měření\u003c/strong>. Studené soubory se uloží trvale do \u003ccode>ssd_gentle_refresh_queue.json\u003c/code> a zobrazí v záložce \u003cstrong>Fronta\u003c/strong>.\u003c/li>\n          \u003cli>V záložce \u003cstrong>Fronta\u003c/strong> můžeš položky filtrovat, řadit (např. nejpomalejší první) a odškrtnout to, co teď nechceš obnovovat.\u003c/li>\n          \u003cli>Přepni na \u003cstrong>Refresh\u003c/strong> a nech zapnutou volbu \u003cstrong>Jen ze Scanu\u003c/strong> — program obnoví jen vybrané soubory bez opakovaného skenu disku.\u003c/li>\n          \u003cli>Před \u003cstrong>Refresh\u003c/strong> zavři herní launchery, prohlížeče a aplikace zapisující na disk. Zámek fyzického disku navíc hlídá, aby neběžely dvě instance nad stejným SSD (např. \u003ccode>C:\\\u003c/code> a \u003ccode>D:\\\u003c/code> na \u003ccode>Disk 0\u003c/code>).\u003c/li>\n\u003cli>v9.19 · Heatmapa (512 oblastí NTFS + soubory a vývoj) je v záložce \u003cstrong>Heatmapa\u003c/strong> hned vedle Grafu měření. SSD Lab v horní liště obsahuje nastavení, historii/SMART, plánovač, obnovu a nápovědu. \u003cstrong>v4 System Safe\u003c/strong> je přímo v seznamu metod; spolu s experimentálním výběrem bloků vyžaduje nový Scan. Před obnovou zálohuj data.\u003c/li>\n\u003cli>Volba v1–v3 načte upravitelné přepínače. v4 uzamkne ochrany včetně SMART a výluk, vypne Full Refresh, Auto-TRIM a ignorování historie. Výchozí vrátí nastavení do režimu Scan a vypne plánování.\u003c/li>\n          \u003cli>Pro herní/datové disky nech \u003cstrong>v1 Bezpečný přepis\u003c/strong>, pro běžný systémový \u003ccode>C:\\\u003c/code> zvol \u003cstrong>v2 Systémový hybrid\u003c/strong>, pro přímý přesun \u003cstrong>v3 Čistý NTFS Move\u003c/strong> a pro maximální ochranu OS \u003cstrong>v4 System Safe\u003c/strong>. Po dokončení použij \u003cstrong>TRIM (defrag /L)\u003c/strong> nebo přepínač \u003cstrong>Auto-TRIM\u003c/strong>.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Scan všech souborů · jen čtení\u003c/h3>\u003cp>V Pro pod režimem běhu zvol samostatné tlačítko. Čte dostupné soubory bez běžných filtrů. Pevné odkazy měří jednou. Přeskočené položky najdeš v Export CSV. Stav dokončení neznamená úplné pokrytí. Nepřepisuje frontu. Pro obnovu spusť běžný Scan.\u003c/p>\u003ch3>Scan a rozsah měření\u003c/h3>\u003cp>Scan měří soubory po filtrech. Poměr porovnává změřené bajty s obsazeným místem při startu. Nejde o procento dokončení. V SSD Lab → Latence a LBA vyber Celý oddíl pro čtení všech logických bloků zvolené jednotky včetně volného místa. Celý disk zahrne i jiné oddíly. Oba testy vyžadují správce a nevytvářejí frontu obnovy.\u003c/p>\u003ch3>Pro v14.0\u003c/h3>\u003cp>V Aktualizacích můžeš vytvořit stálou kopii a zástupce. Před instalací zavři ostatní instance a spusť bez oprávnění správce. Záloha se ukládá do sgr20.update-… vedle EXE. Vlevo vyber metodu V1–V4. Pro V4 ji zvol už před Scanem. Rozbalovací skupiny si pamatují stav, zámky označují pevné volby. Tlačítko Aktualizace vedle Výchozí otevře SSD Lab a ověří dostupnost nové verze na GitHubu. Stažení potvrzuješ zvlášť.\u003c/p>\n\u003ch3>Novinky v9.6–v14.0\u003c/h3>\n        \u003cul>\n          \u003cli>\u003cstrong>10.3\u003c/strong> EZ používá aktuální generaci a šířku PCIe i pro systémový svazek s V4. Scan i Quick Scan rozpoznají disk podle složky. Gen1–5 ×4 mají základ 400, 800, 1500, 2500 a 3500 MB/s. Užší linky mohou práh snížit. SATA, ATA a USB mají 250 MB/s. Bez generace se použije 1500 MB/s, bez šířky základ generace. Náhradní práh ověř v Pro.\u003c/li>\n          \u003cli>\u003cstrong>10.2\u003c/strong> SSD Lab → Latence a LBA. Test celého zařízení je pouze pro čtení.\u003c/li>\n          \u003cli>\u003cstrong>10.0.1\u003c/strong> V1–V4 kontrolují identitu souborů a svazku fronty. Po aktualizaci zopakuj Scan u položek bez ID.\u003c/li>\n          \u003cli>\u003cstrong>10.0\u003c/strong> Aktualizace bez přihlášení v SSD Lab. Kontrola při spuštění je volitelná a výchozí stav je vypnuto.\u003c/li>\n          \u003cli>\u003cstrong>9.19.11\u003c/strong> Rozlišení chyb SMART a chybějících údajů, samostatné vykázání zámků a hledání souvislého prostoru před přesunem.\u003c/li>\n          \u003cli>\u003cstrong>9.19.10\u003c/strong> V4 kontroluje stáří fronty, SMART a údržbu před potvrzením. Kontrolu po restartu lze zapnout samostatně.\u003c/li>\n          \u003cli>\u003cstrong>9.19.9\u003c/strong> V3 používá pouze NTFS Move. V2, V3 a V4 sdílejí kontrolu identity souboru a svazku, zámek během přesunu a kontrolu zbývajícího limitu před každým požadavkem. Při zapnutém SHA je před přesunem nutné úplné čtení. Po potvrzené neshodě SHA nebo závažné chybě čtení se další zápisy i Auto-TRIM zastaví. Ve V3 jsou standardně zapnuté volby Zopakovat zamčené soubory, Preferovat souvislé přesuny a Ověřit přesun clusterů. Druhý průchod zopakuje dočasný konflikt sdílení jen jednou. Při chybě výstupní kontroly lze v SSD Lab dokončit SHA bez dalšího přesunu. Kontrola clusterů porovnává umístění v NTFS, fyzické rozložení v NAND nezná. Přednost souvislých rozsahů nezaručuje snížení fragmentace. Pro starší frontu bez ID souborů spusť nový Scan. Při přerušeném přesunu se ukládají dokončené logické rozsahy. Při dalším spuštění V3 se pokračuje po ověření identity, SHA, rozsahů a aktuální mapy NTFS. Pokud údaje nejsou důvěryhodné, spusť nový Scan a prověř soubor. Volba Ignorovat historii u nově změřené fronty dovolí začít danou operaci znovu od začátku a může zvýšit zápisy. Čekající kontrola SHA má stále přednost.\u003c/li>\n          \u003cli>\u003cstrong>9.19.8\u003c/strong> V2 používá V1 Replace pro běžná data a NTFS Move pro systémové cesty a pevné odkazy. Bez dostupného Move pokračuje jen s běžnými daty. Položky ze stávající fronty čekají na další pokus. Pro Move spusť program jako správce na místním NTFS. Volba „Zopakovat zamčené soubory“ je ve V2 výchozí. Na konci obnovy zopakuje jednou dočasné konflikty sdílení. Po dokončeném přesunu se opakuje pouze čtení a SHA-256. Nedokončenou kontrolu lze také spustit v SSD Lab v přehledu nedokončených operací tlačítkem „Dokončit ověření“. Tato kontrola nemění obsah cílového souboru. Při změně identity souboru zopakuj Scan. V2 kontroluje identitu, čas, velikost, skutečné rozsahy a zbývající limit před každým požadavkem Move. Pokud je SHA zapnuté, bez úplného vstupního otisku Move nezačne. Při chybě CRC, závažné chybě I/O nebo potvrzené neshodě SHA se běh ukončí bez Auto-TRIM. Před novým během prověř disk a zálohu. Výsledky a HTML report rozlišují metody a soubory čekající na kontrolu. Náhradní Move a druhý průchod se s ostatními řádky překrývají. Limit sleduje logický objem operací programu.\u003c/li>\n          \u003cli>\u003cstrong>9.19.7\u003c/strong> V1 obnoví časy a atributy pod zámkem a před odstraněním zálohy zkontroluje čas změny, vytvoření a spravované atributy. Při chybě ohlásí konflikt a ponechá dostupné kopie. Historie používá ověřený čas změny. ReplaceFileW už neignoruje chyby přenosu oprávnění. Platí také pro výměnu souboru v hybridním režimu.\u003c/li>\n          \u003cli>\u003cstrong>v9.19.2\u003c/strong> Metody obnovy přečíslovány intuitivně na \u003ccode>v1–v4\u003c/code> a režim \u003cstrong>System Safe\u003c/strong> přesunut z \u003cem>SSD Lab\u003c/em> přímo do seznamu metod jako \u003cstrong>v4 System Safe\u003c/strong>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19.1\u003c/strong> Režim \u003cem>Jen diagnostika\u003c/em> nyní rovnou zamyká a zašedí tlačítka \u003ccode>Refresh\u003c/code>, \u003ccode>TRIM\u003c/code>, \u003ccode>Auto-TRIM\u003c/code> i \u003ccode>+ TMP / + BAK\u003c/code>. Popisky rozhraní přejmenovány z \u003ccode>DRY-RUN\u003c/code> / \u003ccode>APPLY\u003c/code> na \u003ccode>Scan\u003c/code> / \u003ccode>Refresh\u003c/code>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19\u003c/strong> Po výměně se ověřuje i výsledný soubor. Při konfliktu zkontrolujte cesty v logu. Záložní složky se vynechávají.\u003c/li>\n          \u003cli>\u003cstrong>Izolovaná záloha a atomický úklid (v9.18):\u003c/strong> záloha \u003ccode>ReplaceFileW\u003c/code> se ukládá do exkluzivního podadresáře vytvořeného přes \u003ccode>os.mkdir\u003c/code>, ověřuje se (\u003ccode>GetFileInformationByHandle\u003c/code> + \u003ccode>SHA-256\u003c/code>) a maže přes tentýž handle (\u003ccode>FILE_SHARE_READ\u003c/code> + \u003ccode>SetFileInformationByHandle(FileDispositionInfo)\u003c/code>) bez okna mezi zavřením a smazáním; při kolizi obnovy \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> zůstává ověřený \u003ccode>.tmp\u003c/code> zachován; zápisy z konfliktů se započítávají do \u003ccode>TBW\u003c/code> limitu na jednom místě; neúplný sken nepřepíše uloženou frontu ani s novými nálezy; chyba startu vlákna ručního/auto \u003ccode>TRIM\u003c/code> uvolní zámek i stav běhu.\u003c/li>\n      \u003cli>\u003cstrong>Kryptografická uzávěrka auditu (v9.17):\u003c/strong> před smazáním zálohy \u003ccode>.ssdrefresh.bak\u003c/code> po \u003ccode>ReplaceFileW\u003c/code> se její obsah ověří přes \u003ccode>SHA-256\u003c/code> proti originálu (při zamčeném \u003ccode>FILE_SHARE_READ\u003c/code>); stav \u003ccode>unknown\u003c/code>/\u003ccode>missing\u003c/code> či nesoulad zachová obě verze a ohlásí \u003ccode>ReplaceConflictError\u003c/code> (CSV \u003ccode>conflict_post_replace\u003c/code>); recovery pro chyby \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> používá \u003ccode>os.rename\u003c/code> (nepřepíše mezitím vzniklý soubor); publikace a start workeru i \u003ccode>TRIM\u003c/code> probíhají pod jedním zámkem s kontrolou \u003ccode>_closing\u003c/code> (a \u003ccode>_shutdown_graceful\u003c/code> čeká i na \u003ccode>_starting\u003c/code>); nečitelné podsložky se evidují a chrání uloženou frontu před vymazáním.\u003c/li>\n          \u003cli>\u003cstrong>Finální uzávěrka auditu (v9.16):\u003c/strong> přidána konstanta \u003ccode>ERROR_FILE_EXISTS = 80\u003c/code>, unikátní záloha \u003ccode>lpBackupFileName\u003c/code> v \u003ccode>ReplaceFileW\u003c/code> (zachová i úpravu z posledního okna před výměnou a při konfliktu ji ponechá na disku), zarovnání TBW rozpočtu na velikost clusteru i pro přímý \u003ccode>NTFS Move\u003c/code>, ochrana před spuštěním \u003ccode>Move\u003c/code>/\u003ccode>TRIM\u003c/code>/teploty na hostitelském disku při připojení svazku do složky, opětovná kontrola \u003ccode>_closing\u003c/code> pod zámkem před startem workeru (zavření okna se odloží při živém vlákně), oprava dvojitého započtení SLC pauzy u částečného \u003ccode>Move\u003c/code> a propagace chyby \u003ccode>os.scandir\u003c/code> kořene pro ochranu uložené fronty.\u003c/li>\n          \u003cli>\u003cstrong>Regresní audit P0–P2 (v9.15):\u003c/strong> unikátní \u003ccode>.tmp\u003c/code> s \u003ccode>CREATE_NEW\u003c/code> (nikdy nepřepíše ani nesmaže cizí \u003ccode>.tmp\u003c/code>), opětovná kontrola identity/velikosti/odkazů zdroje před každým pokusem \u003ccode>ReplaceFileW\u003c/code>, přepočet TBW před hybridním fallbackem, oddělení post-Replace \u003ccode>lstat\u003c/code> od výměny, jednotné písmeno disku z \u003ccode>real_root\u003c/code> pro Move/teplotu/Auto-TRIM, oprava \u003ccode>_shutdown_done\u003c/code> při živém workeru, průběžné SLC/tepelné pauzy uvnitř velkých souborů, zachování uložené cesty v UI, oprava \u003ccode>vol_ctx=None\u003c/code> logu, ochrana fronty při OneDrive skipu či chybě skenu, účtování přesunutých bajtů při Stop během post-Move SHA, ochrana \u003ccode>OverflowError\u003c/code> u TBW limitu a přesnější text u \u003ccode>ReplaceFileW 1177\u003c/code> i stopnutí \u003ccode>TRIM\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>Kompletní audit stability a kompatibility (v9.14):\u003c/strong> detekce souborového systému (\u003ccode>NTFS\u003c/code>/\u003ccode>ReFS\u003c/code>/\u003ccode>exFAT\u003c/code>/\u003ccode>FAT32\u003c/code>), bezpečné \u003ccode>hybrid\u003c/code> → \u003ccode>replace\u003c/code> bez Správce/na ne-NTFS, \u003ccode>SetErrorMode\u003c/code>, zpřísněné IOCTL sondy řadičů + ATA status a \u003ccode>GENERIC_READ|WRITE\u003c/code> pro SATA/USB SMART jako Správce, oprava \u003ccode>Global\u003c/code> mutex DACL a timeoutu, fallback do \u003ccode>%LOCALAPPDATA%\u003c/code> při read-only složce, izolovaná WebView2 složka pro více instancí, \u003ccode>MessageBoxW\u003c/code> při chybějícím WebView2, \u003ccode>EnumWindows\u003c/code> dle PID, odstranění \u003ccode>WRITE_THROUGH\u003c/code> bouří na USB, ochrana proti symlink TOCTOU, cloudovým souborům a \u003ccode>Infinity\u003c/code> smyčce v grafu.\u003c/li>\n          \u003cli>\u003cstrong>EZ / Pro režim + vylepšení (v9.13):\u003c/strong> přepínač \u003ccode>EZ | Pro\u003c/code> v horní liště (uložen v \u003ccode>config.json\u003c/code>), automatický návrh profilu po kliknutí na kartu disku v režimu \u003ccode>EZ\u003c/code>, instantní stylovaný S.M.A.R.T. tooltip místo pomalého Windows \u003ccode>title\u003c/code>, skutečný jádrový mutex \u003ccode>Global\\SSDGentleRefresh_Disk_&lt;N&gt;\u003c/code> (\u003ccode>CreateMutexW\u003c/code> s fallbackem \u003ccode>Local\\\u003c/code>) a varování při S.M.A.R.T. problémech před \u003ccode>APPLY\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>Oprava vypnutí tepelné pojistky (v9.12):\u003c/strong> opraven HTML5 bug v řádku \u003cem>Tepelná pojistka\u003c/em> (dva \u003ccode>&lt;input&gt;\u003c/code> elementy uvnitř jednoho \u003ccode>&lt;label&gt;\u003c/code> způsobovaly, že kliknutí na přepínač i text vždy přesměrovalo fokus do políčka teploty \u003ccode>70\u003c/code> místo přepnutí pojistky). Při vypnuté pojistce teď log a status ukazují čistě \u003ccode>SLC pauza\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>S.M.A.R.T. zdraví a statistiky (v9.11):\u003c/strong> na každé kartě disku je zobrazen barevný štítek zdraví (\u003ccode>♥ %\u003c/code>) a po najetí myši přehled celkového čtení/zápisu (\u003ccode>TB\u003c/code>), provozních hodin, zapnutí, nečekaných vypnutí, rezervy a chyb médií (NVMe Log \u003ccode>0x02\u003c/code> + vybrané SATA/USB atributy).\u003c/li>\n          \u003cli>\u003cstrong>Opravy v9.10:\u003c/strong> nativní Win32 kopírování do schránky (funguje i v WebView2), progress bar na \u003ccode>100 %\u003c/code> u \u003ccode>approx\u003c/code>/\u003ccode>indeterminate\u003c/code>/\u003ccode>TRIM\u003c/code>, ukládání světlého/tmavého motivu do \u003ccode>config.json\u003c/code>, oprava OneDrive podsložek, validace PNG/CSV/\u003ccode>.jsonl\u003c/code> a uzamčení tlačítek fronty/historie za běhu.\u003c/li>\n          \u003cli>\u003cstrong>Balíček podpory pro všechna SSD (v9.9):\u003c/strong> NVMe Gen3/4/5, SATA/AHCI (\u003ccode>SMART_RCV_DRIVE_DATA\u003c/code> + \u003ccode>ATA_PASS_THROUGH\u003c/code>), USB/externí SSD (\u003ccode>SAT-16\u003c/code>), detekce \u003ccode>SSD\u003c/code> vs \u003ccode>HDD\u003c/code>, zdraví NVMe (opotřebení %, rezerva %, TBW, chyby), profily \u003ccode>Gen3\u003c/code>/\u003ccode>SATA\u003c/code> a tlačítko \u003cstrong>Diag\u003c/strong> pro kopírovatelný report.\u003c/li>\n          \u003cli>\u003cstrong>CS / EN přepínač jazyků\u003c/strong> v horní liště — přeloží rozhraní, nápovědu, graf, dialogy i výstup operací (volba se ukládá do \u003ccode>ssd_gentle_refresh_config.json\u003c/code>).\u003c/li>\n          \u003cli>\u003cstrong>Tepelná pojistka NVMe\u003c/strong> (výchozí 70 °C, hystereze 10 °C) — běží navíc k pravidelné 10s SLC pauze po každých 32 GiB (ta zůstává aktivní vždy).\u003c/li>\n          \u003cli>\u003cstrong>Perzistentní fronta, vlastní profily, Porovnat CSV, zoom grafu (kolečko/tažení) &amp; klik na bod → Průzkumník, návrh prahu Auto, Auto-TRIM\u003c/strong>.\u003c/li>\n          \u003cli>\u003cstrong>Auditovaný engine v8.6:\u003c/strong> zachování rozšířených atributů NTFS, záchrana \u003ccode>ReplaceFileW 1175/1176/1177\u003c/code>, striktní ochrana hardlinků ve \u003ccode>V1\u003c/code>, cesty &gt; 260 znaků, okamžité přerušení \u003ccode>defrag /L\u003c/code>.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Co na živém C:\\ nepřesune ani v14.0\u003c/h3>\n        \u003cul>\n          \u003cli>\u003ccode>pagefile.sys\u003c/code>, \u003ccode>hiberfil.sys\u003c/code>, \u003ccode>swapfile.sys\u003c/code> a pevná metadata NTFS (\u003ccode>$MFT\u003c/code>, \u003ccode>$Boot\u003c/code>, \u003ccode>$LogFile\u003c/code>, VSS).\u003c/li>\n          \u003cli>Residentní mini-soubory (&lt; ~700 B uvnitř \u003ccode>$MFT\u003c/code>), NTFS komprimované, sparse a EFS šifrované soubory.\u003c/li>\n          \u003cli>Skrytý oddíl EFI (FAT32 mimo C:\\).\u003c/li>\n        \u003c/ul>\n      \u003c/div>"
   },
   "en": {
     "brandSub": "Audited by GPT-6.3 Astra",
@@ -17390,7 +17535,7 @@ const I18N = {
     "initial.start": "▶ Start",
     "initial.queue": "🗂 Queue (0)",
     "initial.confirmation": "Confirmation",
-    "helpHtml": "\n      \u003cdiv class=\"help-note\">\n        \u003cstrong>Note on post-refresh speeds (SLC / DRAM cache):\u003c/strong>\n        Numbers shown immediately after rewriting/moving often benefit from freshly written data still sitting in the SSD's fast SLC or DRAM cache. SSD firmware controls the physical placement of data. Verify steady-state speed with a later Scan (after TRIM and a reboot) using \u003cstrong>Compare CSV\u003c/strong>.\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Recommended workflow\u003c/h3>\n        \u003cul>\n          \u003cli>For system drive \u003ccode>C:\\\u003c/code> and \u003ccode>TRIM\u003c/code>, run the app as Administrator (green \u003cstrong>Administrator\u003c/strong> badge in the top bar).\u003c/li>\n          \u003cli>Always run \u003cstrong>Scan\u003c/strong> first and review the \u003cstrong>Measurement Graph\u003c/strong>. Cold files are saved persistently to \u003ccode>ssd_gentle_refresh_queue.json\u003c/code> and shown in the \u003cstrong>Queue\u003c/strong> tab.\u003c/li>\n          \u003cli>In the \u003cstrong>Queue\u003c/strong> tab, filter, sort (e.g. slowest first), and uncheck any files you do not want to refresh right now.\u003c/li>\n          \u003cli>Switch to \u003cstrong>Refresh\u003c/strong> and keep \u003cstrong>From Scan\u003c/strong> enabled — only selected cold files will be refreshed without re-scanning the drive.\u003c/li>\n          \u003cli>Close game launchers, browsers, and disk-heavy apps before \u003cstrong>Refresh\u003c/strong>. The physical-disk lock also blocks running two instances on the same SSD (e.g. \u003ccode>C:\\\u003c/code> and \u003ccode>D:\\\u003c/code> on \u003ccode>Disk 0\u003c/code>).\u003c/li>\n\u003cli>v9.19 · The 512-region NTFS heatmap (plus files &amp; trends) lives in the \u003cstrong>Heatmap\u003c/strong> tab right next to Measurement Graph. Open SSD Lab in the header for settings, history/SMART, schedules, recovery and help. \u003cstrong>v4 System Safe\u003c/strong> is now directly in the Method dropdown; together with experimental block selection it requires a new Scan. Back up your files before Refresh.\u003c/li>\n\u003cli>v1–v3 load editable switches. v4 locks safeguards including SMART and exclusions and disables Full Refresh, Auto-TRIM and bypassing history. Defaults resets settings to Scan and disables scheduling.\u003c/li>\n          \u003cli>Use \u003cstrong>v1 Safe Replace\u003c/strong> for game/data drives, \u003cstrong>v2 System Hybrid\u003c/strong> for general \u003ccode>C:\\\u003c/code>, \u003cstrong>v3 Pure NTFS Move\u003c/strong> for direct cluster move, or \u003cstrong>v4 System Safe\u003c/strong> for strict OS protection. Run \u003cstrong>TRIM (defrag /L)\u003c/strong> (or enable \u003cstrong>Auto-TRIM\u003c/strong>) afterwards.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Scan all files · read only\u003c/h3>\u003cp>Use the separate button under Run mode in Pro. It reads accessible files without regular filters. Hard links are counted once. Export CSV lists skipped entries. Finishing does not guarantee full coverage. The queue stays unchanged. Run a regular Scan before Refresh.\u003c/p>\u003ch3>Scan scope\u003c/h3>\u003cp>Scan measures eligible files. The ratio compares measured bytes with space used at startup, not job progress. SSD Lab → Latency and LBA → Whole partition reads all logical blocks in the selected partition including free space. Whole disk also includes other partitions. Both require administrator rights and leave the refresh queue untouched.\u003c/p>\u003ch3>Pro v14.0\u003c/h3>\u003cp>Updates can create a stable copy and shortcuts. Close other instances and run without elevation before installing. Backups are stored under sgr20.update-… next to the EXE. Select V1–V4 on the left. Choose V4 before scanning. Sections remember their state and locks mark fixed settings. Updates next to Defaults opens SSD Lab and checks GitHub. Downloading requires a separate click.\u003c/p>\n\u003ch3>New in v9.6–v14.0 Preview\u003c/h3>\n        \u003cul>\n          \u003cli>\u003cstrong>10.3\u003c/strong> The wizard uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1–5 ×4 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.\u003c/li>\n          \u003cli>\u003cstrong>10.2\u003c/strong> SSD Lab → Latency and LBA. Whole-device testing is read only.\u003c/li>\n          \u003cli>\u003cstrong>10.0.1\u003c/strong> V1–V4 check queued file and volume identity. Scan again for entries without an ID.\u003c/li>\n          \u003cli>\u003cstrong>10.0\u003c/strong> Account-free updates in SSD Lab. Startup checks are optional and off by default.\u003c/li>\n          \u003cli>\u003cstrong>9.19.11\u003c/strong> Separate SMART faults from missing readings, count locked files separately and look ahead for contiguous space.\u003c/li>\n          \u003cli>\u003cstrong>9.19.10\u003c/strong> V4 checks queue age, SMART and maintenance before confirmation. Reboot checks work independently.\u003c/li>\n          \u003cli>\u003cstrong>9.19.9\u003c/strong> V3 uses NTFS Move only. V2, V3 and V4 share file and volume identity checks, file locking and per-request write budget enforcement. Enabling SHA requires a complete read before relocation. Confirmed hash mismatches and serious read errors stop further writes and Auto-TRIM. Retry locked files, Prefer contiguous moves and Verify cluster relocation default to on in V3. Temporary sharing violations are retried once. Pending SHA checks can be completed in SSD Lab without rewriting data. Verification checks NTFS locations only. It cannot determine NAND placement. Preferring contiguous runs does not guarantee fewer fragments. Rescan legacy queues without file identities. Interrupted moves record completed logical ranges. On a subsequent V3 run the application checks identity, SHA, ranges and the current NTFS mapping before resuming. If the checkpoint is unverifiable, rescan and inspect the file. Ignore history with a newly scanned queue allows restarting the operation from scratch, potentially increasing writes. Pending SHA verification still takes priority.\u003c/li>\n          \u003cli>\u003cstrong>9.19.8\u003c/strong> V2 keeps V1 Replace for regular data and NTFS Move for system paths and hard links. If Move is unavailable only ordinary data is processed. Existing queue entries requiring Move are retained. Run as administrator on local NTFS for Move. “Retry locked files” defaults to on in V2. Temporary sharing conflicts get one more attempt at the end of Refresh. After a successful move only reading and SHA-256 are retried. Use “Finish verification” in the SSD Lab recovery list to check pending files without rewriting them. Run Scan again if file identity changes. V2 checks file identity, timestamp, size, actual extents and remaining write budget before issuing moves. With SHA enabled a complete input hash is required. CRC errors, serious I/O errors or confirmed hash mismatches stop the run and prevent Auto-TRIM. Check disk health and backups before another run. Results and HTML reports distinguish methods and pending checks. Fallback and second-pass counts overlap other rows. The budget tracks logical operations requested by the program.\u003c/li>\n          \u003cli>\u003cstrong>9.19.7\u003c/strong> V1 restores timestamps and attributes under the verification lock and checks creation time, modification time and managed attributes before deleting the backup. On failure it reports a conflict and keeps available copies. History uses the verified modification time. ReplaceFileW no longer ignores permission merge errors. This also applies to the replace step in hybrid mode.\u003c/li>\n          \u003cli>\u003cstrong>v9.19.2\u003c/strong> Refresh methods renumbered intuitively to \u003ccode>v1–v4\u003c/code> and \u003cstrong>System Safe\u003c/strong> moved from \u003cem>SSD Lab\u003c/em> into the Method dropdown as \u003cstrong>v4 System Safe\u003c/strong>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19.1\u003c/strong> \u003cem>Diagnostics only\u003c/em> mode now visibly disables \u003ccode>Refresh\u003c/code>, \u003ccode>TRIM\u003c/code>, \u003ccode>Auto-TRIM\u003c/code>, and \u003ccode>+ TMP / + BAK\u003c/code>. UI labels renamed from \u003ccode>DRY-RUN\u003c/code> / \u003ccode>APPLY\u003c/code> to \u003ccode>Scan\u003c/code> / \u003ccode>Refresh\u003c/code>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19\u003c/strong> The destination is verified after replacement. Check the logged paths if a conflict occurs. Backup directories are excluded.\u003c/li>\n          \u003cli>\u003cstrong>Isolated backup &amp; handle-bound cleanup (v9.18):\u003c/strong> \u003ccode>ReplaceFileW\u003c/code> backup lives in an exclusive per-operation directory created with \u003ccode>os.mkdir\u003c/code>, is verified (\u003ccode>GetFileInformationByHandle\u003c/code> + \u003ccode>SHA-256\u003c/code>) and deleted on the very same handle (\u003ccode>FILE_SHARE_READ\u003c/code> + \u003ccode>SetFileInformationByHandle(FileDispositionInfo)\u003c/code>) with no close-then-delete window; \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> recovery collisions keep the verified \u003ccode>.tmp\u003c/code> intact; bytes written before any conflict/error count toward the \u003ccode>TBW\u003c/code> budget in one place; incomplete scans preserve the saved queue even when partial hits exist; manual/auto \u003ccode>TRIM\u003c/code> thread-start failures cleanly reset running state and release locks.\u003c/li>\n      \u003cli>\u003cstrong>Cryptographic audit closure (v9.17):\u003c/strong> before deleting the \u003ccode>.ssdrefresh.bak\u003c/code> backup after \u003ccode>ReplaceFileW\u003c/code>, its contents are verified via \u003ccode>SHA-256\u003c/code> under a \u003ccode>FILE_SHARE_READ\u003c/code> handle; \u003ccode>unknown\u003c/code>/\u003ccode>missing\u003c/code> backup state or mismatch keeps both versions and raises \u003ccode>ReplaceConflictError\u003c/code> (CSV \u003ccode>conflict_post_replace\u003c/code>); \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> recovery uses \u003ccode>os.rename\u003c/code> (never overwrites a newly created target); worker &amp; \u003ccode>TRIM\u003c/code> publication/start execute under a single lock checking \u003ccode>_closing\u003c/code> (while \u003ccode>_shutdown_graceful\u003c/code> also waits on \u003ccode>_starting\u003c/code>); unreadable child folders are tracked to prevent wiping saved queues.\u003c/li>\n          \u003cli>\u003cstrong>Audit closure (v9.16):\u003c/strong> defined \u003ccode>ERROR_FILE_EXISTS = 80\u003c/code>, unique \u003ccode>lpBackupFileName\u003c/code> passed to \u003ccode>ReplaceFileW\u003c/code> (preserves even last-window concurrent edits on disk and reports conflict), cluster-aligned TBW budget check on direct \u003ccode>NTFS Move\u003c/code>, folder-mount volume guard preventing host-drive \u003ccode>Move\u003c/code>/\u003ccode>TRIM\u003c/code>/telemetry, \u003ccode>_closing\u003c/code> re-check under lock before spawning worker (and deferred close while worker alive), fixed double-counted cooldown on partial \u003ccode>Move\u003c/code>, and propagated root \u003ccode>os.scandir\u003c/code> errors so saved queues are never wiped.\u003c/li>\n          \u003cli>\u003cstrong>Regression audit P0–P2 (v9.15):\u003c/strong> unique \u003ccode>.tmp\u003c/code> with \u003ccode>CREATE_NEW\u003c/code> (never overwrites or deletes foreign \u003ccode>.tmp\u003c/code>), re-check source identity/size/links before every \u003ccode>ReplaceFileW\u003c/code> attempt, recompute TBW before hybrid fallback, separate post-Replace \u003ccode>lstat\u003c/code> from replacement, unified drive letter from \u003ccode>real_root\u003c/code> for Move/thermal/Auto-TRIM, keep \u003ccode>_shutdown_done\u003c/code> false while worker is alive, mid-file SLC/thermal pauses on huge files, preserve saved target path on startup, fix \u003ccode>vol_ctx=None\u003c/code> log crash, guard queue against OneDrive skip / scan errors, count moved bytes on Stop during post-Move SHA, guard \u003ccode>OverflowError\u003c/code> on TBW limits, and refine \u003ccode>ReplaceFileW 1177\u003c/code> / \u003ccode>TRIM\u003c/code> stop messages.\u003c/li>\n          \u003cli>\u003cstrong>Full stability &amp; compatibility audit (v9.14):\u003c/strong> filesystem detection (\u003ccode>NTFS\u003c/code>/\u003ccode>ReFS\u003c/code>/\u003ccode>exFAT\u003c/code>/\u003ccode>FAT32\u003c/code>), safe \u003ccode>hybrid\u003c/code> → \u003ccode>replace\u003c/code> fallback without Admin/on non-NTFS, \u003ccode>SetErrorMode\u003c/code>, stricter controller IOCTL probes + ATA status checks + Admin \u003ccode>GENERIC_READ|WRITE\u003c/code> for SATA/USB SMART, \u003ccode>Global\u003c/code> mutex DACL &amp; timeout fix, read-only install fallback to \u003ccode>%LOCALAPPDATA%\u003c/code>, per-instance WebView2 folder, \u003ccode>MessageBoxW\u003c/code> if WebView2 Runtime is missing, PID-scoped \u003ccode>EnumWindows\u003c/code>, dropped per-chunk \u003ccode>WRITE_THROUGH\u003c/code> FUA storms, symlink TOCTOU/cloud/ReFS guards, and graph \u003ccode>Infinity\u003c/code> loop protection.\u003c/li>\n          \u003cli>\u003cstrong>EZ / Pro mode &amp; upgrades (v9.13):\u003c/strong> top-bar \u003ccode>EZ | Pro\u003c/code> switcher (persisted in \u003ccode>config.json\u003c/code>), auto-profile on drive-card click in \u003ccode>EZ\u003c/code> mode, instant styled S.M.A.R.T. hover popover replacing slow native Windows \u003ccode>title\u003c/code>, true kernel \u003ccode>Global\\SSDGentleRefresh_Disk_&lt;N&gt;\u003c/code> mutex (\u003ccode>CreateMutexW\u003c/code> with \u003ccode>Local\\\u003c/code> fallback), and S.M.A.R.T. health warnings before \u003ccode>APPLY\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>Thermal guard toggle fix (v9.12):\u003c/strong> fixed an HTML5 bug on the \u003cem>Thermal guard\u003c/em> row (two \u003ccode>&lt;input&gt;\u003c/code> elements inside one implicit \u003ccode>&lt;label&gt;\u003c/code> routed clicks on the switch and text to the \u003ccode>70\u003c/code> °C box instead of toggling the switch). When turned off, status now reads purely \u003ccode>SLC pause\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>S.M.A.R.T. health &amp; stats (v9.11):\u003c/strong> each drive card shows a color-coded health pill (\u003ccode>♥ %\u003c/code>) and hovering displays total read/written (\u003ccode>TB\u003c/code>), power-on hours, power cycles, unsafe shutdowns, spare %, and media errors (NVMe Log \u003ccode>0x02\u003c/code> + selected SATA/USB attributes).\u003c/li>\n          \u003cli>\u003cstrong>v9.10 fixes:\u003c/strong> native Win32 clipboard copy (works in WebView2), \u003ccode>100%\u003c/code> progress bar completion for \u003ccode>approx\u003c/code>/\u003ccode>indeterminate\u003c/code>/\u003ccode>TRIM\u003c/code>, theme persistence in \u003ccode>config.json\u003c/code>, OneDrive subfolder check, PNG/CSV/\u003ccode>.jsonl\u003c/code> validation, and disabling queue/history actions while running.\u003c/li>\n          \u003cli>\u003cstrong>Universal SSD Support Pack (v9.9):\u003c/strong> NVMe Gen3/4/5, SATA/AHCI (\u003ccode>SMART_RCV_DRIVE_DATA\u003c/code> + \u003ccode>ATA_PASS_THROUGH\u003c/code>), USB/external SSDs (\u003ccode>SAT-16\u003c/code>), \u003ccode>SSD\u003c/code> vs \u003ccode>HDD\u003c/code> detection, NVMe health (wear %, spare %, TBW, media errors), \u003ccode>Gen3\u003c/code>/\u003ccode>SATA\u003c/code> presets, and the \u003cstrong>Diag\u003c/strong> copyable report button.\u003c/li>\n          \u003cli>\u003cstrong>CS / EN language switcher\u003c/strong> in the top bar — translates the UI, help, graph, dialogs, and operation log (persisted in \u003ccode>ssd_gentle_refresh_config.json\u003c/code>).\u003c/li>\n          \u003cli>\u003cstrong>NVMe Thermal guard\u003c/strong> (default 70 °C, 10 °C hysteresis) — runs in addition to the regular 10s SLC pause every 32 GiB (which always remains active).\u003c/li>\n          \u003cli>\u003cstrong>Persistent queue, custom profiles, Compare CSV, graph X-zoom (wheel/drag) &amp; click point → Explorer, Auto threshold probe, Auto-TRIM\u003c/strong>.\u003c/li>\n          \u003cli>\u003cstrong>Audited v8.6 engine:\u003c/strong> preserves extended NTFS attributes, safe \u003ccode>ReplaceFileW 1175/1176/1177\u003c/code> recovery, strict hardlink blocking in pure \u003ccode>V1\u003c/code>, long paths &gt; 260 chars, and cancellable \u003ccode>defrag /L\u003c/code>.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>What even v14.0 cannot move on live C:\\\u003c/h3>\n        \u003cul>\n          \u003cli>\u003ccode>pagefile.sys\u003c/code>, \u003ccode>hiberfil.sys\u003c/code>, \u003ccode>swapfile.sys\u003c/code> and fixed NTFS metadata (\u003ccode>$MFT\u003c/code>, \u003ccode>$Boot\u003c/code>, \u003ccode>$LogFile\u003c/code>, VSS).\u003c/li>\n          \u003cli>Resident mini-files (&lt; ~700 B inside \u003ccode>$MFT\u003c/code>), NTFS-compressed, sparse, and EFS-encrypted files.\u003c/li>\n          \u003cli>The hidden EFI boot partition (FAT32 outside C:\\).\u003c/li>\n        \u003c/ul>\n      \u003c/div>"
+    "helpHtml": "\n      \u003cdiv class=\"help-note\">\n        \u003cstrong>Note on post-refresh speeds (SLC / DRAM cache):\u003c/strong>\n        Numbers shown immediately after rewriting/moving often benefit from freshly written data still sitting in the SSD's fast SLC or DRAM cache. SSD firmware controls the physical placement of data. Verify steady-state speed with a later Scan (after TRIM and a reboot) using \u003cstrong>Compare CSV\u003c/strong>.\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Recommended workflow\u003c/h3>\n        \u003cul>\n          \u003cli>For system drive \u003ccode>C:\\\u003c/code> and \u003ccode>TRIM\u003c/code>, run the app as Administrator (green \u003cstrong>Administrator\u003c/strong> badge in the top bar).\u003c/li>\n          \u003cli>Always run \u003cstrong>Scan\u003c/strong> first and review the \u003cstrong>Measurement Graph\u003c/strong>. Cold files are saved persistently to \u003ccode>ssd_gentle_refresh_queue.json\u003c/code> and shown in the \u003cstrong>Queue\u003c/strong> tab.\u003c/li>\n          \u003cli>In the \u003cstrong>Queue\u003c/strong> tab, filter, sort (e.g. slowest first), and uncheck any files you do not want to refresh right now.\u003c/li>\n          \u003cli>Switch to \u003cstrong>Refresh\u003c/strong> and keep \u003cstrong>From Scan\u003c/strong> enabled — only selected cold files will be refreshed without re-scanning the drive.\u003c/li>\n          \u003cli>Close game launchers, browsers, and disk-heavy apps before \u003cstrong>Refresh\u003c/strong>. The physical-disk lock also blocks running two instances on the same SSD (e.g. \u003ccode>C:\\\u003c/code> and \u003ccode>D:\\\u003c/code> on \u003ccode>Disk 0\u003c/code>).\u003c/li>\n\u003cli>v9.19 · The 512-region NTFS heatmap (plus files &amp; trends) lives in the \u003cstrong>Heatmap\u003c/strong> tab right next to Measurement Graph. Open SSD Lab in the header for settings, history/SMART, schedules, recovery and help. \u003cstrong>v4 System Safe\u003c/strong> is now directly in the Method dropdown; together with experimental block selection it requires a new Scan. Back up your files before Refresh.\u003c/li>\n\u003cli>v1–v3 load editable switches. v4 locks safeguards including SMART and exclusions and disables Full Refresh, Auto-TRIM and bypassing history. Defaults resets settings to Scan and disables scheduling.\u003c/li>\n          \u003cli>Use \u003cstrong>v1 Safe Replace\u003c/strong> for game/data drives, \u003cstrong>v2 System Hybrid\u003c/strong> for general \u003ccode>C:\\\u003c/code>, \u003cstrong>v3 Pure NTFS Move\u003c/strong> for direct cluster move, or \u003cstrong>v4 System Safe\u003c/strong> for strict OS protection. Run \u003cstrong>TRIM (defrag /L)\u003c/strong> (or enable \u003cstrong>Auto-TRIM\u003c/strong>) afterwards.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>Scan all files · read only\u003c/h3>\u003cp>Use the separate button under Run mode in Pro. It reads accessible files without regular filters. Hard links are counted once. Export CSV lists skipped entries. Finishing does not guarantee full coverage. The queue stays unchanged. Run a regular Scan before Refresh.\u003c/p>\u003ch3>Scan scope\u003c/h3>\u003cp>Scan measures eligible files. The ratio compares measured bytes with space used at startup, not job progress. SSD Lab → Latency and LBA → Whole partition reads all logical blocks in the selected partition including free space. Whole disk also includes other partitions. Both require administrator rights and leave the refresh queue untouched.\u003c/p>\u003ch3>Pro v14.0\u003c/h3>\u003cp>Updates can create a stable copy and shortcuts. Close other instances and run without elevation before installing. Backups are stored under sgr20.update-… next to the EXE. Select V1–V4 on the left. Choose V4 before scanning. Sections remember their state and locks mark fixed settings. Updates next to Defaults opens SSD Lab and checks GitHub. Downloading requires a separate click.\u003c/p>\n\u003ch3>New in v9.6–v14.0\u003c/h3>\n        \u003cul>\n          \u003cli>\u003cstrong>10.3\u003c/strong> The wizard uses active PCIe generation and width even on the V4 system volume. Scan and Quick Scan resolve folders to volumes. Gen1–5 ×4 thresholds are 400, 800, 1500, 2500 and 3500 MB/s. Narrow links may lower them. SATA, ATA and USB use 250 MB/s. Missing generation uses 1500 MB/s, missing width uses the generation default. Review fallback values in Pro.\u003c/li>\n          \u003cli>\u003cstrong>10.2\u003c/strong> SSD Lab → Latency and LBA. Whole-device testing is read only.\u003c/li>\n          \u003cli>\u003cstrong>10.0.1\u003c/strong> V1–V4 check queued file and volume identity. Scan again for entries without an ID.\u003c/li>\n          \u003cli>\u003cstrong>10.0\u003c/strong> Account-free updates in SSD Lab. Startup checks are optional and off by default.\u003c/li>\n          \u003cli>\u003cstrong>9.19.11\u003c/strong> Separate SMART faults from missing readings, count locked files separately and look ahead for contiguous space.\u003c/li>\n          \u003cli>\u003cstrong>9.19.10\u003c/strong> V4 checks queue age, SMART and maintenance before confirmation. Reboot checks work independently.\u003c/li>\n          \u003cli>\u003cstrong>9.19.9\u003c/strong> V3 uses NTFS Move only. V2, V3 and V4 share file and volume identity checks, file locking and per-request write budget enforcement. Enabling SHA requires a complete read before relocation. Confirmed hash mismatches and serious read errors stop further writes and Auto-TRIM. Retry locked files, Prefer contiguous moves and Verify cluster relocation default to on in V3. Temporary sharing violations are retried once. Pending SHA checks can be completed in SSD Lab without rewriting data. Verification checks NTFS locations only. It cannot determine NAND placement. Preferring contiguous runs does not guarantee fewer fragments. Rescan legacy queues without file identities. Interrupted moves record completed logical ranges. On a subsequent V3 run the application checks identity, SHA, ranges and the current NTFS mapping before resuming. If the checkpoint is unverifiable, rescan and inspect the file. Ignore history with a newly scanned queue allows restarting the operation from scratch, potentially increasing writes. Pending SHA verification still takes priority.\u003c/li>\n          \u003cli>\u003cstrong>9.19.8\u003c/strong> V2 keeps V1 Replace for regular data and NTFS Move for system paths and hard links. If Move is unavailable only ordinary data is processed. Existing queue entries requiring Move are retained. Run as administrator on local NTFS for Move. “Retry locked files” defaults to on in V2. Temporary sharing conflicts get one more attempt at the end of Refresh. After a successful move only reading and SHA-256 are retried. Use “Finish verification” in the SSD Lab recovery list to check pending files without rewriting them. Run Scan again if file identity changes. V2 checks file identity, timestamp, size, actual extents and remaining write budget before issuing moves. With SHA enabled a complete input hash is required. CRC errors, serious I/O errors or confirmed hash mismatches stop the run and prevent Auto-TRIM. Check disk health and backups before another run. Results and HTML reports distinguish methods and pending checks. Fallback and second-pass counts overlap other rows. The budget tracks logical operations requested by the program.\u003c/li>\n          \u003cli>\u003cstrong>9.19.7\u003c/strong> V1 restores timestamps and attributes under the verification lock and checks creation time, modification time and managed attributes before deleting the backup. On failure it reports a conflict and keeps available copies. History uses the verified modification time. ReplaceFileW no longer ignores permission merge errors. This also applies to the replace step in hybrid mode.\u003c/li>\n          \u003cli>\u003cstrong>v9.19.2\u003c/strong> Refresh methods renumbered intuitively to \u003ccode>v1–v4\u003c/code> and \u003cstrong>System Safe\u003c/strong> moved from \u003cem>SSD Lab\u003c/em> into the Method dropdown as \u003cstrong>v4 System Safe\u003c/strong>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19.1\u003c/strong> \u003cem>Diagnostics only\u003c/em> mode now visibly disables \u003ccode>Refresh\u003c/code>, \u003ccode>TRIM\u003c/code>, \u003ccode>Auto-TRIM\u003c/code>, and \u003ccode>+ TMP / + BAK\u003c/code>. UI labels renamed from \u003ccode>DRY-RUN\u003c/code> / \u003ccode>APPLY\u003c/code> to \u003ccode>Scan\u003c/code> / \u003ccode>Refresh\u003c/code>.\u003c/li>\n      \u003cli>\u003cstrong>v9.19\u003c/strong> The destination is verified after replacement. Check the logged paths if a conflict occurs. Backup directories are excluded.\u003c/li>\n          \u003cli>\u003cstrong>Isolated backup &amp; handle-bound cleanup (v9.18):\u003c/strong> \u003ccode>ReplaceFileW\u003c/code> backup lives in an exclusive per-operation directory created with \u003ccode>os.mkdir\u003c/code>, is verified (\u003ccode>GetFileInformationByHandle\u003c/code> + \u003ccode>SHA-256\u003c/code>) and deleted on the very same handle (\u003ccode>FILE_SHARE_READ\u003c/code> + \u003ccode>SetFileInformationByHandle(FileDispositionInfo)\u003c/code>) with no close-then-delete window; \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> recovery collisions keep the verified \u003ccode>.tmp\u003c/code> intact; bytes written before any conflict/error count toward the \u003ccode>TBW\u003c/code> budget in one place; incomplete scans preserve the saved queue even when partial hits exist; manual/auto \u003ccode>TRIM\u003c/code> thread-start failures cleanly reset running state and release locks.\u003c/li>\n      \u003cli>\u003cstrong>Cryptographic audit closure (v9.17):\u003c/strong> before deleting the \u003ccode>.ssdrefresh.bak\u003c/code> backup after \u003ccode>ReplaceFileW\u003c/code>, its contents are verified via \u003ccode>SHA-256\u003c/code> under a \u003ccode>FILE_SHARE_READ\u003c/code> handle; \u003ccode>unknown\u003c/code>/\u003ccode>missing\u003c/code> backup state or mismatch keeps both versions and raises \u003ccode>ReplaceConflictError\u003c/code> (CSV \u003ccode>conflict_post_replace\u003c/code>); \u003ccode>1176\u003c/code>/\u003ccode>1177\u003c/code> recovery uses \u003ccode>os.rename\u003c/code> (never overwrites a newly created target); worker &amp; \u003ccode>TRIM\u003c/code> publication/start execute under a single lock checking \u003ccode>_closing\u003c/code> (while \u003ccode>_shutdown_graceful\u003c/code> also waits on \u003ccode>_starting\u003c/code>); unreadable child folders are tracked to prevent wiping saved queues.\u003c/li>\n          \u003cli>\u003cstrong>Audit closure (v9.16):\u003c/strong> defined \u003ccode>ERROR_FILE_EXISTS = 80\u003c/code>, unique \u003ccode>lpBackupFileName\u003c/code> passed to \u003ccode>ReplaceFileW\u003c/code> (preserves even last-window concurrent edits on disk and reports conflict), cluster-aligned TBW budget check on direct \u003ccode>NTFS Move\u003c/code>, folder-mount volume guard preventing host-drive \u003ccode>Move\u003c/code>/\u003ccode>TRIM\u003c/code>/telemetry, \u003ccode>_closing\u003c/code> re-check under lock before spawning worker (and deferred close while worker alive), fixed double-counted cooldown on partial \u003ccode>Move\u003c/code>, and propagated root \u003ccode>os.scandir\u003c/code> errors so saved queues are never wiped.\u003c/li>\n          \u003cli>\u003cstrong>Regression audit P0–P2 (v9.15):\u003c/strong> unique \u003ccode>.tmp\u003c/code> with \u003ccode>CREATE_NEW\u003c/code> (never overwrites or deletes foreign \u003ccode>.tmp\u003c/code>), re-check source identity/size/links before every \u003ccode>ReplaceFileW\u003c/code> attempt, recompute TBW before hybrid fallback, separate post-Replace \u003ccode>lstat\u003c/code> from replacement, unified drive letter from \u003ccode>real_root\u003c/code> for Move/thermal/Auto-TRIM, keep \u003ccode>_shutdown_done\u003c/code> false while worker is alive, mid-file SLC/thermal pauses on huge files, preserve saved target path on startup, fix \u003ccode>vol_ctx=None\u003c/code> log crash, guard queue against OneDrive skip / scan errors, count moved bytes on Stop during post-Move SHA, guard \u003ccode>OverflowError\u003c/code> on TBW limits, and refine \u003ccode>ReplaceFileW 1177\u003c/code> / \u003ccode>TRIM\u003c/code> stop messages.\u003c/li>\n          \u003cli>\u003cstrong>Full stability &amp; compatibility audit (v9.14):\u003c/strong> filesystem detection (\u003ccode>NTFS\u003c/code>/\u003ccode>ReFS\u003c/code>/\u003ccode>exFAT\u003c/code>/\u003ccode>FAT32\u003c/code>), safe \u003ccode>hybrid\u003c/code> → \u003ccode>replace\u003c/code> fallback without Admin/on non-NTFS, \u003ccode>SetErrorMode\u003c/code>, stricter controller IOCTL probes + ATA status checks + Admin \u003ccode>GENERIC_READ|WRITE\u003c/code> for SATA/USB SMART, \u003ccode>Global\u003c/code> mutex DACL &amp; timeout fix, read-only install fallback to \u003ccode>%LOCALAPPDATA%\u003c/code>, per-instance WebView2 folder, \u003ccode>MessageBoxW\u003c/code> if WebView2 Runtime is missing, PID-scoped \u003ccode>EnumWindows\u003c/code>, dropped per-chunk \u003ccode>WRITE_THROUGH\u003c/code> FUA storms, symlink TOCTOU/cloud/ReFS guards, and graph \u003ccode>Infinity\u003c/code> loop protection.\u003c/li>\n          \u003cli>\u003cstrong>EZ / Pro mode &amp; upgrades (v9.13):\u003c/strong> top-bar \u003ccode>EZ | Pro\u003c/code> switcher (persisted in \u003ccode>config.json\u003c/code>), auto-profile on drive-card click in \u003ccode>EZ\u003c/code> mode, instant styled S.M.A.R.T. hover popover replacing slow native Windows \u003ccode>title\u003c/code>, true kernel \u003ccode>Global\\SSDGentleRefresh_Disk_&lt;N&gt;\u003c/code> mutex (\u003ccode>CreateMutexW\u003c/code> with \u003ccode>Local\\\u003c/code> fallback), and S.M.A.R.T. health warnings before \u003ccode>APPLY\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>Thermal guard toggle fix (v9.12):\u003c/strong> fixed an HTML5 bug on the \u003cem>Thermal guard\u003c/em> row (two \u003ccode>&lt;input&gt;\u003c/code> elements inside one implicit \u003ccode>&lt;label&gt;\u003c/code> routed clicks on the switch and text to the \u003ccode>70\u003c/code> °C box instead of toggling the switch). When turned off, status now reads purely \u003ccode>SLC pause\u003c/code>.\u003c/li>\n          \u003cli>\u003cstrong>S.M.A.R.T. health &amp; stats (v9.11):\u003c/strong> each drive card shows a color-coded health pill (\u003ccode>♥ %\u003c/code>) and hovering displays total read/written (\u003ccode>TB\u003c/code>), power-on hours, power cycles, unsafe shutdowns, spare %, and media errors (NVMe Log \u003ccode>0x02\u003c/code> + selected SATA/USB attributes).\u003c/li>\n          \u003cli>\u003cstrong>v9.10 fixes:\u003c/strong> native Win32 clipboard copy (works in WebView2), \u003ccode>100%\u003c/code> progress bar completion for \u003ccode>approx\u003c/code>/\u003ccode>indeterminate\u003c/code>/\u003ccode>TRIM\u003c/code>, theme persistence in \u003ccode>config.json\u003c/code>, OneDrive subfolder check, PNG/CSV/\u003ccode>.jsonl\u003c/code> validation, and disabling queue/history actions while running.\u003c/li>\n          \u003cli>\u003cstrong>Universal SSD Support Pack (v9.9):\u003c/strong> NVMe Gen3/4/5, SATA/AHCI (\u003ccode>SMART_RCV_DRIVE_DATA\u003c/code> + \u003ccode>ATA_PASS_THROUGH\u003c/code>), USB/external SSDs (\u003ccode>SAT-16\u003c/code>), \u003ccode>SSD\u003c/code> vs \u003ccode>HDD\u003c/code> detection, NVMe health (wear %, spare %, TBW, media errors), \u003ccode>Gen3\u003c/code>/\u003ccode>SATA\u003c/code> presets, and the \u003cstrong>Diag\u003c/strong> copyable report button.\u003c/li>\n          \u003cli>\u003cstrong>CS / EN language switcher\u003c/strong> in the top bar — translates the UI, help, graph, dialogs, and operation log (persisted in \u003ccode>ssd_gentle_refresh_config.json\u003c/code>).\u003c/li>\n          \u003cli>\u003cstrong>NVMe Thermal guard\u003c/strong> (default 70 °C, 10 °C hysteresis) — runs in addition to the regular 10s SLC pause every 32 GiB (which always remains active).\u003c/li>\n          \u003cli>\u003cstrong>Persistent queue, custom profiles, Compare CSV, graph X-zoom (wheel/drag) &amp; click point → Explorer, Auto threshold probe, Auto-TRIM\u003c/strong>.\u003c/li>\n          \u003cli>\u003cstrong>Audited v8.6 engine:\u003c/strong> preserves extended NTFS attributes, safe \u003ccode>ReplaceFileW 1175/1176/1177\u003c/code> recovery, strict hardlink blocking in pure \u003ccode>V1\u003c/code>, long paths &gt; 260 chars, and cancellable \u003ccode>defrag /L\u003c/code>.\u003c/li>\n        \u003c/ul>\n      \u003c/div>\n      \u003cdiv class=\"help-card\">\n        \u003ch3>What even v14.0 cannot move on live C:\\\u003c/h3>\n        \u003cul>\n          \u003cli>\u003ccode>pagefile.sys\u003c/code>, \u003ccode>hiberfil.sys\u003c/code>, \u003ccode>swapfile.sys\u003c/code> and fixed NTFS metadata (\u003ccode>$MFT\u003c/code>, \u003ccode>$Boot\u003c/code>, \u003ccode>$LogFile\u003c/code>, VSS).\u003c/li>\n          \u003cli>Resident mini-files (&lt; ~700 B inside \u003ccode>$MFT\u003c/code>), NTFS-compressed, sparse, and EFS-encrypted files.\u003c/li>\n          \u003cli>The hidden EFI boot partition (FAT32 outside C:\\).\u003c/li>\n        \u003c/ul>\n      \u003c/div>"
   }
 };
 /* js/state.js */
@@ -19892,7 +20037,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "14.0 Preview"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "14.0"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);
@@ -20281,7 +20426,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((t('app.init_error')) + e, "err");
-    info = { version: "14.0 Preview", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "14.0", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   restore11(info.layout11);
@@ -21982,6 +22127,11 @@ def main() -> None:
             )
         sys.exit(1)
     finally:
+        if api._tray is not None:
+            try:
+                api._tray.dispose()
+            except Exception:
+                pass
         api._shutdown_graceful(timeout_s=4.0)
         try:
             api._after_exit()

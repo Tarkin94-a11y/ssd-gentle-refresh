@@ -1,4 +1,4 @@
-# SSD Gentle Refresh 14.0 Preview — dependencies
+# SSD Gentle Refresh 14.0 — dependencies
 
 The notification icon uses Windows Forms through the existing WebView2 integration. No additional Python package is required.
 

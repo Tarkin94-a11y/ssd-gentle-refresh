@@ -23,7 +23,7 @@ class Fixture:
     _paused_accum_s=0
     toggle_pause=m.RefreshBackendAPI.toggle_pause
     minimize_to_tray=m.RefreshBackendAPI.minimize_to_tray
-    def _emit_log(self,*args):
+    def _append_log_locked(self,*args):
         pass
 
 

@@ -43,9 +43,12 @@ class ProgressAPI:
 
     def _emit_log(self, msg: str, level: str = "info") -> None:
         with self._lock:
-            self._pending_logs.append({"t": msg, "l": level})
-            if len(self._pending_logs) > MAX_UI_LOG_BUFFER:
-                del self._pending_logs[: len(self._pending_logs) - MAX_UI_LOG_BUFFER]
+            self._append_log_locked(msg, level)
+
+    def _append_log_locked(self, msg, level):
+        self._pending_logs.append({"t": msg, "l": level})
+        if len(self._pending_logs) > MAX_UI_LOG_BUFFER:
+            del self._pending_logs[: len(self._pending_logs) - MAX_UI_LOG_BUFFER]
 
     def _reset_graph(self, threshold: float, target_label: str) -> None:
         with self._lock:

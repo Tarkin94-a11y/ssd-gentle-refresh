@@ -26,6 +26,7 @@ class WorkerFile:
         self.q_pos = q_pos
         self.item_idx = item_idx
         self.item = item
+        self.cum_gib = self.size_mib = 0.0
         self.move_spans = None
         self.confirmed = []
         self.identity = []
