@@ -37,31 +37,19 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[v14.0 · Modulární jádro, ochrany V1–V4 a oznamovací oblast Windows](docs/TRAY_14_CS.md)** · [Testy v14.0](docs/TESTS_14_0.md) · [Etapy a výchozí testy](docs/BASELINE_14.md) · [Úpravy rozhraní](docs/UI_14_CS.md)
+**[v14.0 · Modulární jádro, ochrany V1–V4 a oznamovací oblast Windows](docs/TRAY_14_CS.md)** · [Testy v14.0](docs/TESTS_14_0.md) · [Audit V1–V4](docs/AUDIT_14_CS.md) · [Etapy](docs/BASELINE_14.md) · [Úpravy rozhraní](docs/UI_14_CS.md)
 
-**[Audit v14.0 a výsledky testů V1–V4](docs/AUDIT_14_CS.md)**
+EXE spouští modulární balíček Pythonu (`python -m app`), přidává oznamovací oblast Windows pro skrytí a pozastavení úlohy, sjednocuje pravidla ochrany systémových cest, fronty, rozpočtu a SMART napříč metodami V1–V4 a uzavírá závěrečné opravy z auditu (vyřazení hotových položek před zápisem reportu, kontrola všech pevných odkazů, připojené systémové svazky, limit souvislých clusterů při retry, SQL filtr plánovače a čistý úklid tray ikony). Samostatný skript v `src/` se dál generuje pro uživatele Pythonu. [Sestavení a kontrola modulů (EN)](docs/BUILD_12.md)
 
-V sedmé etapě jsme oddělili rozhodování metod V1–V4. V osmé jsme opravili opakování zápisu po chybě při ukládání výsledku a otestovali obě varianty aplikace na virtuálních svazcích NTFS.
+[![SSD Gentle Refresh v14.0 v režimu Pro na simulovaných datech](assets/screenshots/v14.0/cs/pro.png)](assets/screenshots/v14.0/cs/pro.png)
 
-V šesté etapě jsme oddělili skenování, ověřování fronty, zápis a dokončení úlohy. Každý soubor dostane při opakovaném pokusu nový záznam. Pokud by sken omylem vyžádal zápis, další kontrola jej zastaví.
-
-Od páté etapy používají metody V1–V4 společná pravidla ochrany systémových cest, kontroly fronty a vyhodnocení SMART. Hlavní backend má samostatné části pro nastavení, historii, diagnostiku, obnovu a další funkce. EXE spouští stejný balíček Pythonu jako příkaz `python -m app` z kořene projektu. Pro úpravy používej soubory v `app/`. Samostatný skript v `src/` se dál generuje pro uživatele Pythonu. [Sestavení a kontrola modulů (EN)](docs/BUILD_12.md)
-
-**[v13.2.5 · Kontrola časů v historii měření](docs/GUIDE_13_2_5_CS.md)**
-
-Při vyhodnocení dlouhodobého přínosu obnovy aplikace přeskočí záznamy, u kterých výpočet časového odstupu přeteče. Započítá je mezi neplatné a zachová výsledky ostatních měření. Původní záznamy v databázi zůstanou beze změny.
-
-[![Nálezy na simulovaných datech](docs/v13_2_1/advice13.png)](docs/GUIDE_13_2_5_CS.md)
+| Průvodce (v14.0, simulovaná data) | Oznamovací oblast Windows (tray menu) |
+|:---:|:---:|
+| [![SSD Gentle Refresh v14.0 Průvodce](assets/screenshots/v14.0/cs/wizard.png)](assets/screenshots/v14.0/cs/wizard.png) | [![SSD Gentle Refresh v14.0 tray menu](assets/screenshots/v14.0/cs/tray-menu.png)](docs/TRAY_14_CS.md) |
 
 EXE není digitálně podepsané. Aktualizátor kontroluje SHA-256 staženého souboru. Bez otisku certifikátu vydavatele je instalace aktualizací z aplikace vypnutá. Ochrany Windows ponech zapnuté. [Testy v14.0](docs/TESTS_14_0.md) · [Odinstalování](docs/UNINSTALL.md) · [Soukromí](PRIVACY.md) · [Zásady podepisování](CODE_SIGNING.md) · [Sestavení](docs/BUILD_12.md)
 
-**Ochrany Windows** · [Návod s obrázky](docs/GUIDE_11_3_CS.md) · [Podrobný changelog](docs/RELEASES_CS.md)
-
-**[Stabilní verze pro Windows x64 · v14.0](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v14.0)** · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Výsledky testů](docs/RELEASES_CS.md)
-
-Při 60 % odhadované životnosti už samotné opotřebení nezastaví scan. U systémového svazku lze ověřit Windows před obnovou i po ní. Vytvoření bodu obnovení je dobrovolné.
-
-[![Volitelný bod obnovení](assets/screenshots/v11.3/cs/offer.png)](docs/GUIDE_11_3_CS.md)
+**[Stabilní verze pro Windows x64 · v14.0](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v14.0)** · [Ochrany Windows](docs/GUIDE_11_3_CS.md) · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Podrobný changelog](docs/RELEASES_CS.md)
 
 ## České návody
 

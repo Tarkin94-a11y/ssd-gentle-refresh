@@ -41,21 +41,15 @@
 
 The EXE now runs the modular Python package (`python -m app`), adds tray controls for hiding/pausing during tasks, unifies V1–V4 path/SMART/budget safeguards, and fixes post-audit edge cases covering reporting errors, hardlink checks, mounted system roots, contiguous retry guards, scheduler validation, tray rollback, and clean shutdown.
 
-[Python modules and build instructions](docs/BUILD_12.md)
+[![SSD Gentle Refresh v14.0 Pro workspace with simulated data](assets/screenshots/v14.0/en/pro.png)](assets/screenshots/v14.0/en/pro.png)
 
-**[Previous release · v13.2.5 · Retention history validation](docs/GUIDE_13_2_5_EN.md)**
-
-When calculating how long a refresh helped, the app skips and counts records whose timestamps produce an overflowing interval. Valid measurements still contribute to the median. The original database records are unchanged.
-
-[![Wizard results with simulated data](docs/v13_2_1/outcome13-en.png)](docs/GUIDE_13_2_5_EN.md)
+| Wizard mode (v14.0, simulated data) | Windows notification area (tray menu) |
+|:---:|:---:|
+| [![SSD Gentle Refresh v14.0 Wizard](assets/screenshots/v14.0/en/wizard.png)](assets/screenshots/v14.0/en/wizard.png) | [![SSD Gentle Refresh v14.0 tray menu](assets/screenshots/v14.0/en/tray-menu.png)](docs/TRAY_14.md) |
 
 The EXE is unsigned. The updater checks the downloaded file against its SHA-256 digest. In-app installation is disabled until a trusted publisher fingerprint is configured. Keep Windows protections enabled. [Test report](docs/TESTS_14_0.md) · [Build](docs/BUILD_12.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING.md) · [Removal](docs/UNINSTALL.md)
 
-**Windows safeguards** · [Windows checks, optional restore point and SMART thresholds](docs/GUIDE_11_3_EN.md) · [Changelog](CHANGELOG.md)
-
-**[Download v14.0 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v14.0)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Screenshots](#screenshots)
-
-Scans can now continue at 60% estimated life if wear is the only issue. For the Windows volume, review integrity checks and an optional restore point before refresh. [Verification and limitations](docs/TESTS_11_3_EN.md)
+**[Download v14.0 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v14.0)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Windows safeguards](docs/GUIDE_11_3_EN.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots)
 
 ## Find slow files before you write
 
@@ -65,13 +59,11 @@ Scan a folder, a game library or a drive. Compare average speed with the fifth p
 
 ## Screenshots
 
+Earlier feature and SSD Lab views (v11.1–v11.3, simulated data). Select an image for a larger view.
+
 [![Windows protection with a simulated 60% SMART reading](assets/screenshots/v11.3/en/panel.png)](docs/GUIDE_11_3_EN.md)
 
 [![V4 Full in Pro with simulated data](assets/screenshots/v11.2/en/full.png)](docs/GUIDE_11_2_EN.md)
-
-The v11.1 Pro workspace and SSD Lab use simulated data. Select an image for a larger view.
-
-[![Pro workspace with average and P5 read speeds across 48 GiB](assets/screenshots/v11.1/en/pro.png)](assets/screenshots/v11.1/en/pro.png)
 
 | Quick Scan | File age | Disk coverage |
 |:---:|:---:|:---:|
