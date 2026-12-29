@@ -50,7 +50,7 @@ main
 """.split()
 def build():
     source='\n\n'.join((ROOT/'app'/(name+'.py')).read_text('utf8') for name in UNITS)
-    p=ROOT/'src/ssd_gentle_refresh_v13.2.4_webview.py'
+    p=ROOT/'src/ssd_gentle_refresh_v13.2.5_webview.py'
     compile(source,str(p),'exec')
     raw=source.encode()
     if '--check' in sys.argv:

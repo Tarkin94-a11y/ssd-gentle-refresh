@@ -108,7 +108,13 @@ def retention_summary(db,disk,invalid=None):
             continue
         if not meta.get('after') or not meta.get('measured') or not meta.get('before'):continue
         if not meta.get('created') or not meta.get('checked'):continue
-        days=max(0,(meta['checked']-meta['created'])/86400)
+        try:
+            days=(meta['checked']-meta['created'])/86400
+        except OverflowError:
+            days=math.inf
+        if not math.isfinite(days):
+            if invalid is not None:invalid.add(('due',row['id']))
+            continue
         if days<.75:continue
         at=min((1,7,30,90,180),key=lambda d:abs(days-d))
         key=(at,meta.get('method12','?'),meta.get('block') or 0)

@@ -31,6 +31,22 @@ class Report1324(unittest.TestCase):
             self.assertEqual(results[0]['values'],[1,10,20,100])
             json.dumps([methods,results],allow_nan=False)
 
+    def test_retention_time_overflow(self):
+        with tempfile.TemporaryDirectory() as d,closing(m.x_db(SimpleNamespace(_data_dir=d))) as db:
+            bad=set()
+            for created,checked in [(10,86410),(-1e308,1e308),(1e308,-1e308),(10,10**400)]:
+                data=dict(created=created,checked=checked,before=10,after=20,measured=25)
+                row=db.execute("insert into due(disk,done,data) values('D',1,?)",(json.dumps(data),))
+                if checked!=86410:
+                    bad.add(('due',row.lastrowid))
+            invalid=set()
+            results=m.retention_summary(db,'D',invalid)
+            self.assertEqual(invalid,bad)
+            self.assertEqual(len(results),1)
+            self.assertEqual(results[0]['n'],1)
+            self.assertEqual(results[0]['values'],[1,10,20,25])
+            json.dumps(results,allow_nan=False)
+
     def test_missing_alias(self):
         path=r'x:\missing\file.bin'
         with patch.object(m,'kernel32') as kernel,patch.object(m,'resolve_volume_info') as resolve:

@@ -2,6 +2,12 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v13.2.5 · Kontrola časů v historii měření
+
+Při vyhodnocení dlouhodobého přínosu obnovy aplikace přeskočí záznamy, u kterých výpočet časového odstupu přeteče. Započítá je mezi neplatné a zachová výsledky ostatních měření. Původní záznamy v databázi zůstanou beze změny.
+
+Oprava se týká extrémních hodnot v poškozených nebo uměle vytvořených datech. Běžné časové údaje, Scan ani metody V1–V4 se nemění. Vlastnosti EXE ve Windows nyní uvádějí verzi 13.2.5.
+
 ## v13.2.4 · Kontrola historie a aliasů svazků
 
 **Audit verze 13.2.3** · Čtyři nálezy jsou opravené. Podepisování přes Authenticode zůstává otevřené. Oba nálezy P2 se podařilo reprodukovat ve verzi 13.2.3 a ověřit na stejných vstupech ve verzi 13.2.4.

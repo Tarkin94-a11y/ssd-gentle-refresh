@@ -1,8 +1,8 @@
-# SSD Gentle Refresh 13.2.4 — dependencies
+# SSD Gentle Refresh 13.2.5 — dependencies
 
 See the build-specific SBOM.cdx.json and THIRD_PARTY_NOTICES.zip for the packaged components.
 
-## Dependency review for 13.2.4
+## Dependency review for 13.2.5
 
 The build produces SBOM.cdx.json and THIRD_PARTY_NOTICES.zip from PyInstaller Analysis and installed package metadata. Inventory hashes cover the executable and individual source files supplied to the bundler. File versions shown as twelve hex digits are content identifiers. The ZIP collects available package licenses and CPython notices. Retain the notices alongside releases.
 

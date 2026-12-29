@@ -2,6 +2,12 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v13.2.5 · Retention history validation
+
+When calculating how long a refresh helped, the app skips and counts records whose timestamps produce an overflowing interval. Valid measurements still contribute to the median. The original database records are unchanged.
+
+This affects extreme timestamps in malformed or synthetic data. Normal timestamps, scans and refresh methods V1–V4 are unchanged. Windows file properties now show version 13.2.5.
+
 ## v13.2.4 · History validation and drive aliases
 
 **Audit of v13.2.3** · Four findings fixed. Authenticode enrollment remains open. Both P2 findings were reproduced on v13.2.3 and checked against v13.2.4 with the same inputs.
