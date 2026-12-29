@@ -37,6 +37,8 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
+**[Místní v13.2.6 · Ochrana systémového svazku](docs/RELEASES_CS.md)** · [Výsledky testů](docs/TESTS_13_2_6.md)
+
 **[v13.2.5 · Kontrola časů v historii měření](docs/GUIDE_13_2_5_CS.md)**
 
 Při vyhodnocení dlouhodobého přínosu obnovy aplikace přeskočí záznamy, u kterých výpočet časového odstupu přeteče. Započítá je mezi neplatné a zachová výsledky ostatních měření. Původní záznamy v databázi zůstanou beze změny.
@@ -187,10 +189,10 @@ V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v13.2.5_webview.py
+pythonw .\src\ssd_gentle_refresh_v13.2.6_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v13.2.5.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v13.2.6.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Spuštění testů
 

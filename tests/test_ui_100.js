@@ -3,6 +3,15 @@ const tests=[];
 function ok(c,label){if(!c)throw Error(label);window.whereTest=label;tests.push(label)}
 for (const lang of ['cs','en']){
  state.lang=lang;applyStaticI18n();
+ setProtectionVolume({system:true});
+ for(const method of ['replace','hybrid','move']){
+  chooseMethod(method);
+  ok(exclusionInputs().every(el=>el.checked),'system defaults '+method);
+  $('chkExclude').click();
+  ok(exclusionInputs().every(el=>el.disabled===['registry','updates'].includes(el.dataset.exclusion) && el.checked===el.disabled),'system mandatory '+method);
+ }
+ setProtectionVolume({system:false});
+ ok(exclusionInputs().every(el=>!el.disabled),'data volume unlocked');
  const archive=lang==='cs'?'Archivovat':'Archive';
  ok(t('delHistTitle').startsWith(archive)&&t('delHistBtn')===archive&&$('btnDelHistory').textContent.startsWith(archive),'Archive JSONL '+lang);
  ok(panel12({mismatch:1,details:[['x',10,20,30,'mismatch']]}).includes(lang==='cs'?'Neshoda SHA-256':'SHA-256 mismatch'),'SHA mismatch '+lang);
@@ -104,16 +113,16 @@ xo.diagnostic=false;
 labOpen();await xrender(5);
 ok(!$('checkStartup').checked,'opt-in');
 await checkRelease();
-ok($('releaseResult').textContent.includes('v13.2.5'),'version');
+ok($('releaseResult').textContent.includes('v13.2.6'),'version');
 ok(!$('releaseResult').querySelector('b')&&$('releaseResult').textContent.includes('<b>Demo</b>'),'notes escaped');
 ok($('releaseResult').querySelectorAll('button').length===3,'update choices');
-await checkRelease('v13.2.5','a'.repeat(64));
+await checkRelease('v13.2.6','a'.repeat(64));
 ok($('releaseResult').textContent.includes('Test.exe'),'download result');
 $('lab20').close();
-await updatePrefs(true,'v13.2.5');await startupUpdate();
+await updatePrefs(true,'v13.2.6');await startupUpdate();
 ok(!$('lab20').open,'skip release');
 await updatePrefs(true,'');await startupUpdate();
-ok($('lab20').open&&$('releaseResult').textContent.includes('v13.2.5'),'automatic update');
+ok($('lab20').open&&$('releaseResult').textContent.includes('v13.2.6'),'automatic update');
 $('lab20').close();
 $('lab20').showModal();await xrender(6);
 await new Promise(r=>setTimeout(r,350));
@@ -199,7 +208,7 @@ state.lang='cs';applyStaticI18n();
 ok($('updateNow11').textContent==='Aktualizace','Czech');
 $('updateNow11').click();
 for(let i=0;i<60&&!$('releaseResult')?.querySelector('h3');i++)await new Promise(r=>setTimeout(r,50));
-ok($('lab20').open&&xt===5&&$('releaseResult').textContent.includes('v13.2.5'),'direct check');
+ok($('lab20').open&&xt===5&&$('releaseResult').textContent.includes('v13.2.6'),'direct check');
 $('lab20').close();
 switchTab('heatmap');ok(!seen11('speedCanvas')&&seen11('hmBody'),'classic map');
 switchTab('console');ok(seen11('consoleBox')&&!seen11('hmBody'),'log');
@@ -269,6 +278,17 @@ ok(!$('winPanel113').hidden,'system panel');
 ok(!$('winBody113').querySelector('[data-wkey=point]').checked,'optional point');
 ok($('winBody113').querySelector('[data-wkey=before]').checked,'precheck default');
 ok(!winText113({points:0,WinRE:'UNKNOWN'}).includes('undefined'),'unknown status');
+const prevProtection=window.pywebview.api.protection_target;
+try{
+ window.pywebview.api.protection_target=async()=>({system:true,guid:'TEST',admin:true});
+ chooseMethod('replace');
+ const decision=prepare113({method:'replace'},'C:\\');
+ await new Promise(resolve=>setTimeout(resolve,30));
+ const switchV4=$('protection113').querySelector('button.btn');
+ ok(switchV4.textContent.includes('V4'),'V1 offers V4 on Windows');
+ switchV4.click();
+ ok(!await decision && isSafeMethod() && !state.applyMode,'V4 switch cancels write and requires scan');
+}finally{window.pywebview.api.protection_target=prevProtection}
 state.winVolume113={system:false};render113();
 ok($('winPanel113').hidden,'data volume panel off');
 const calls=[];

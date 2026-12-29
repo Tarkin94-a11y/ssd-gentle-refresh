@@ -4,9 +4,9 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v13.2.5_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v13.2.6_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != '4dcb35bedcd47d43bde4092cc7aa052fff0dc7cbfbe6aabeba8ce32b341e7717':
+if hashlib.sha256(raw).hexdigest() != 'f982ecad5c37a50cf07677ae62217e54a2fd79263297c2d91f1ae7c8829f9cce':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 m = ModuleType('review')
 m.__file__ = str(source)
@@ -555,8 +555,9 @@ class WindowsIO(unittest.TestCase):
         self.assertGreater(min(avg,p5),0)
     def test_real_replace(self):
         before=self.path.stat()
+        policy=dict(system=False,guid=m.resolve_volume_info(str(self.path))['vol_guid'])
         _,digest,warning=m.refresh_single_file_replace(self.args[0],len(self.data),
-            before.st_file_attributes,*self.args[1:])
+            before.st_file_attributes,*self.args[1:],write_policy=policy)
         self.assertEqual(self.data,self.path.read_bytes())
         self.assertEqual(self.path.stat().st_mtime_ns,before.st_mtime_ns)
         self.assertEqual(digest,hashlib.sha256(self.data).hexdigest())

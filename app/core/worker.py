@@ -722,6 +722,7 @@ class WorkerAPI:
                     raise SourceModifiedError("Volume ID")
                 with x_locked(win_p,snap) as handle:
                     check_move_handle(handle,snap)
+                    check_write_location(handle,cfg.get('write_policy'),False)
                     return execute_ntfs_move(win_p,clean_p,fsize,orig_mtime_ns,*args,
                                              locked_handle=handle,snapshot=snap,**kwargs)
 
@@ -1432,7 +1433,7 @@ class WorkerAPI:
 
                             queued_cum_bytes += file_size
                             cum_gib = queued_cum_bytes / (1024 ** 3)
-                            prefer_move = route_move12(method,nlink,clean_path)
+                            prefer_move = route_move12(method,nlink,clean_path,cfg.get('write_policy'))
                             now = time.perf_counter()
                             if now - last_ui_push >= 0.12:
                                 set_status(
@@ -1460,7 +1461,7 @@ class WorkerAPI:
                             win_path, file_size, mtime_ns, attrs, reparse_tag, nlink = item
                             clean_path = display_path(win_path)
 
-                            if route_move12(method,nlink,clean_path):
+                            if route_move12(method,nlink,clean_path,cfg.get('write_policy')):
                                 try:
                                     live = os.lstat(win_path)
                                     identity=x_fingerprint(live)
@@ -1519,7 +1520,7 @@ class WorkerAPI:
                                 set_status(_tr(lang, "Skenuji a měřím..." if not full_refresh else "Zpracovávám soubory...", "Scanning & measuring..." if not full_refresh else "Processing files..."), clean_path, stats)
                                 last_ui_push = now
 
-                            prefer_move = route_move12(method,nlink,clean_path)
+                            prefer_move = route_move12(method,nlink,clean_path,cfg.get('write_policy'))
                             avg_mb = None
                             p5_mb = None
                             cur_pt_id = None
@@ -2073,6 +2074,7 @@ class WorkerAPI:
                                             expected_mtime_ns=mtime_ns,
                                             expected_identity=identity,
                                             written_out=written_acc,
+                                            write_policy=cfg.get('write_policy'),
                                             chunk_cb=make_write_chunk_cb(clean_path, rep_chunk_acc),
                                         )
                                         replace_succeeded = True
@@ -2494,6 +2496,8 @@ class WorkerAPI:
                     if session.data.get('windows113'):
                         emit('Windows · '+x_json(session.data['windows113'])+'\n','info' if verified else 'warn')
                 try:
+                    if session.data.get('protected_paths'):
+                        emit(_tr(lang,'Ochrana systému · vynecháno: ','System protection · skipped: ')+str(session.data['protected_paths'])+'\n','info')
                     session.finish(stats,final_msg)
                     if session.opt['safe'] and session.data.get('warning'):
                         safety_reason=final_msg=session.data['status']

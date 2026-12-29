@@ -120,7 +120,15 @@ class XRun:
         self.after_blocks=[]
         self.blocks=[]
         self.busy=False
-        if x_excluded(p,self.opt):
+        policy=self.cfg.get('write_policy')
+        protected=False
+        if policy and policy['system'] and self.cfg.get('xmode')!='VERIFY':
+            actual=policy_path(p,policy)
+            protected=(blocked_area(system_area(actual),policy['method'])
+                       or x_excluded(actual,policy['filters']))
+        if protected:
+            self.data['protected_paths']=self.data.get('protected_paths',0)+1
+        if protected or x_excluded(p,self.opt):
             self.data['excluded']=self.data.get('excluded',0)+1
             return False
         if self.cfg['apply'] and self.opt['interval']:

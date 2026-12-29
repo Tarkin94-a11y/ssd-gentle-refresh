@@ -2,6 +2,16 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v13.2.6 · Ochrana systémového svazku (místní sestavení)
+
+- **V1** nadále obnovuje běžná data i na systémovém svazku. Vynechá Windows, Program Files včetně her v této složce, ProgramData, AppData v uživatelských profilech, WindowsApps, Config.Msi, PerfLogs a MSOCache. Před obnovou lze přepnout na V4. Tím se zruší aktuální požadavek na zápis. Spusť nový Scan V4, zkontroluj frontu a teprve poté potvrď obnovu.
+- **V2** zpracuje uvedené složky a pevné odkazy pouze přes NTFS Move. Bez oprávnění správce je nepřepíše. Zámky jiných procesů neobchází.
+- **Recovery** je na systémovém svazku vyhrazena pro V4. Boot, EFI a vybrané zaváděcí soubory vynechají všechny metody včetně V4 Full.
+- Na systémovém svazku se předvolí všech sedm skupin výluk. Registry a Windows Update nelze vypnout. U ostatních skupin lze upravit výběr v Pro. Aplikace ověřuje i skutečnou cestu otevřeného souboru a identifikátor svazku, včetně obnovy z fronty. Při výměně souboru kontrolu opakuje před každým pokusem.
+- Volba **Preferovat souvislé přesuny** odloží nový přesun, pokud první požadavek na alespoň 256 clusterů získá méně než osm souvislých clusterů. Uvolni místo a zkus obnovu znovu. Rozpracované přesuny tato kontrola nepřeruší. Fragmentace může i nadále vzrůst.
+
+[Rozsah testů](TESTS_13_2_6.md)
+
 ## v13.2.5 · Kontrola časů v historii měření
 
 Při vyhodnocení dlouhodobého přínosu obnovy aplikace přeskočí záznamy, u kterých výpočet časového odstupu přeteče. Započítá je mezi neplatné a zachová výsledky ostatních měření. Původní záznamy v databázi zůstanou beze změny.

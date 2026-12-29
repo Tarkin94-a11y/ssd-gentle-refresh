@@ -1,5 +1,6 @@
-def route_move12(method,links,path):
-    return method == "move" or (method == "hybrid" and (links > 1 or is_system_move_path(path)))
+def route_move12(method,links,path,policy=None):
+    return method in ("move","safe") or (method == "hybrid" and
+            (links > 1 or is_system_move_path(policy_path(path,policy))))
 
 
 def hybrid_report(stats,lang):

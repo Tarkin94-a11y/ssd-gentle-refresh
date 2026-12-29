@@ -511,6 +511,13 @@ def move_file_via_ntfs(
                     if budget_bytes is not None and (not 0 < got_clusters <= chunk_req or
                             (moved_clusters + got_clusters) * vol_ctx.cluster_size > budget_bytes):
                         raise MoveSafetyStop(_tr(lang,"Překročení limitu TBW zabráněno.","Write budget protected."))
+                    # Do not start a large relocation one cluster at a time. Never
+                    # interrupt an already committed or resumed move for this reason.
+                    if (getattr(vol_ctx,'prefer_contiguous',False) is True and not moved_clusters
+                            and not (audit and audit.get('previous')) and chunk_req>=256
+                            and got_clusters<8):
+                        raise ImmovableFileError(_tr(lang,'Příliš malé volné úseky NTFS. Uvolni místo.',
+                                                     'Free NTFS runs are too small. Free up space.'))
                     mfd = MOVE_FILE_DATA()
                     mfd.FileHandle = h_file
                     mfd.StartingVcn = cur_vcn

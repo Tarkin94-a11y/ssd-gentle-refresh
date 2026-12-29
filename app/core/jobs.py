@@ -165,8 +165,27 @@ class JobAPI:
                  or not vol_info.get('final_path') or not vol_info.get('vol_guid')
                  or not re.fullmatch(r'[A-Za-z]:\\',vol_info['real_root']))):
             return dict(ok=False,error=_tr(self._lang,'Nelze ověřit cílový svazek.','Cannot verify target volume.'))
+        detected = self._ez_volume_info(vol_info)
+        if apply_mode and 'system' not in detected:
+            return dict(ok=False,error=_tr(self._lang,'Nelze určit systémový svazek. Zápis zastaven.','Cannot identify the Windows volume. Write blocked.'))
+        system = detected.get('system') is not False
+        final = _path_key(vol_info.get('final_path') or abs_target)
+        policy = dict(system=system,root=_path_key(abs_target),guid=vol_info.get('vol_guid') or '',
+                      relative=os.path.splitdrive(final)[1].lstrip('\\'),
+                      method='safe' if opts.get('safe') else method)
+        if system and xmode!='VERIFY':
+            # Always protect the live registry and servicing files, even for saved profiles.
+            groups = set(opts.get('excluded_groups',[]))
+            groups.update(('registry','updates'))
+            if raw_cfg.get('system_groups_reviewed') is not True:
+                groups.update(EXCLUSION_GROUPS)
+            opts['excluded_groups'] = [k for k in EXCLUSION_GROUPS if k in groups]
+            if apply_mode and blocked_area(system_area(policy_path(abs_target,policy)),policy['method']):
+                return dict(ok=False,error=_tr(self._lang,'Chráněná cesta. Pro systémové složky spusť nový Scan V4. Boot a EFI se neobnovují.',
+                    'Protected path. Start a new V4 scan for system folders. Boot and EFI are excluded.'))
+        policy['filters'] = dict(safe=bool(opts.get('safe')),exclude=opts.get('exclude',''),
+                                 excluded_groups=opts.get('excluded_groups',[]))
         if raw_cfg.get('ez_defaults') and not xmode:
-            detected = self._ez_volume_info(vol_info)
             if not apply_mode and raw_cfg.get('live131'):
                 opts['adaptive']=False
             elif not apply_mode and raw_cfg.get('calibrated12'):
@@ -308,6 +327,7 @@ class JobAPI:
                  "full4":full4,"measure4":measure4,"retest4":retest4,"data_only4":data_only4,
                  "x20":opts,"disk20":x_disk_id(vol_info) or os.path.splitdrive(abs_target)[0],"xmode":xmode,"tasks20":items20 or [],
                 "target": abs_target,
+                "write_policy": policy,
                 "apply": apply_mode,
                 "use_dry_queue": use_dry_queue,
                 "queue_volume": queue_volume(vol_info) if use_dry_queue else '',

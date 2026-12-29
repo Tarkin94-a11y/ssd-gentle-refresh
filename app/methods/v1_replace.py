@@ -14,7 +14,9 @@ def refresh_single_file_replace(
     chunk_cb=None,
     expected_mtime_ns: Optional[int] = None,
     expected_identity=None,
+    write_policy=None,
 ) -> Tuple[float, str, Optional[str]]:
+    run=getattr(_X,'run',None)
     parent_dir = os.path.dirname(win_orig)
     base_name = os.path.basename(win_orig)
 
@@ -88,6 +90,7 @@ def refresh_single_file_replace(
 
         h_tmp = INVALID_HANDLE_VALUE
         try:
+            check_write_location(h_src,write_policy,True)
             if expected_identity:
                 check_move_handle(h_src,expected_identity)
                 x_guard(win_orig,expected_identity)
@@ -218,7 +221,6 @@ def refresh_single_file_replace(
                 if n == 0:
                     break
 
-                run=getattr(_X,'run',None)
                 if run:run.after_blocks.append((verify_bytes,n,n/1e6/max(dt,1e-9)))
                 verify_bytes += n
                 x_throttle(n)
@@ -308,6 +310,10 @@ def refresh_single_file_replace(
                     )
                 )
             if run and getattr(run,'opt',{}).get('game_root'):watch_games12(run,True)
+            if write_policy:
+                with x_locked(win_orig,expected_identity) as current:
+                    check_move_handle(current,expected_identity)
+                    check_write_location(current,write_policy,True)
             ok = kernel32.ReplaceFileW(
                 win_orig, win_tmp, win_bak, 0, None, None
             )

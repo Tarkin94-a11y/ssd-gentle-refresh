@@ -1325,7 +1325,7 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         return info
 
     def _ez_volume_info(self, volume):
-        windows = resolve_volume_info(os.environ.get('SystemRoot', 'C:\\Windows'))
+        windows = resolve_volume_info(WINDOWS_ROOT) if WINDOWS_ROOT else {}
         guid = str(volume.get('vol_guid') or '').upper()
         system_guid = str(windows.get('vol_guid') or '').upper()
         if not guid or not system_guid:

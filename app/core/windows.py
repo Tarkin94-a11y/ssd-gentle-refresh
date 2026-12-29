@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v13.2.5 WebView
+# SSD Gentle Refresh v13.2.6 WebView
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "13.2.5 WebView"
+VERSION = "13.2.6 WebView"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -206,6 +206,8 @@ NON_SYSTEM_SKIP_DIR_NAMES = {
     "windows",
     "windowsapps",
     "recovery",
+    "boot",
+    "efi",
     "config.msi",
     "msocache",
     "perflogs",
@@ -219,13 +221,33 @@ SKIP_FILE_NAMES = {
     "dumpstack.log",
 }
 
-SYSTEM_DRIVE_PREFIX = ((os.environ.get("SystemDrive") or "C:").rstrip("\\") + "\\").lower()
+def _windows_root():
+    if kernel32 is None:
+        return ''
+    get_root=kernel32.GetSystemWindowsDirectoryW
+    get_root.argtypes=[wt.LPWSTR,wt.UINT]
+    get_root.restype=wt.UINT
+    buf=ctypes.create_unicode_buffer(32768)
+    if 0 < get_root(buf,len(buf)) < len(buf) and re.match(r'^[A-Za-z]:\\',buf.value):
+        return buf.value
+    return ''
+
+
+WINDOWS_ROOT = _windows_root()
+SYSTEM_DRIVE_PREFIX = (os.path.splitdrive(WINDOWS_ROOT)[0] or 'C:').lower()+'\\'
 SYSTEM_MOVE_PATH_PREFIXES = (
+    (WINDOWS_ROOT or 'C:\\Windows').lower().rstrip('\\')+'\\',
     SYSTEM_DRIVE_PREFIX + "windows\\",
     SYSTEM_DRIVE_PREFIX + "windowsapps\\",
     SYSTEM_DRIVE_PREFIX + "program files\\",
     SYSTEM_DRIVE_PREFIX + "program files (x86)\\",
     SYSTEM_DRIVE_PREFIX + "programdata\\",
+    SYSTEM_DRIVE_PREFIX + "recovery\\",
+    SYSTEM_DRIVE_PREFIX + "boot\\",
+    SYSTEM_DRIVE_PREFIX + "efi\\",
+    SYSTEM_DRIVE_PREFIX + "config.msi\\",
+    SYSTEM_DRIVE_PREFIX + "perflogs\\",
+    SYSTEM_DRIVE_PREFIX + "msocache\\",
 )
 
 COOLDOWN_BYTES = 32 * 1024 * 1024 * 1024  # 32 GiB
@@ -250,13 +272,13 @@ def _tr(lang: str, cs: str, en: str) -> str:
 METHOD_LABELS_I18N = {
     "cs": {
         "replace": "v1 Bezpečný přepis (kopie + SHA-256 — hry/data)",
-        "hybrid": "v2 Systémový hybrid (Windows/WinSxS/zamčené přes Move, zbytek v1)",
+        "hybrid": "v2 Hybrid (data přes V1, systém a pevné odkazy přes NTFS Move)",
         "move": "v3 Čistý NTFS Move (FSCTL_MOVE_FILE pro vše — bez .tmp)",
         "safe": "v4 System Safe (pro C:\\ — jen Move + SHA-256 + SMART + výluky)",
     },
     "en": {
         "replace": "v1 Safe Replace (temp copy + SHA-256 — games/data)",
-        "hybrid": "v2 System Hybrid (Windows/WinSxS/locked via Move, rest via v1)",
+        "hybrid": "v2 Hybrid (V1 for data, NTFS Move for system files and hard links)",
         "move": "v3 Pure NTFS Move (FSCTL_MOVE_FILE for all — no .tmp)",
         "safe": "v4 System Safe (for C:\\ — Move only + SHA-256 + SMART + exclusions)",
     },

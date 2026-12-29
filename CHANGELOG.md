@@ -2,6 +2,15 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v13.2.6 · Windows volume safeguards (local build)
+
+- V1 keeps regular data eligible on the running Windows volume. It excludes Windows, Program Files, ProgramData, user AppData, Config.Msi, PerfLogs, MSOCache and WindowsApps. This includes games installed under Program Files. Choose V4 and repeat Scan for protected folders. Switching from the Windows confirmation dialog cancels the pending write.
+- V2 uses NTFS Move for these folders and hard links. It cannot bypass sharing locks. Recovery requires V4. The system volume's Boot, EFI and known boot files are excluded in every method.
+- The backend checks the target, scan and queue entries, and the volume GUID and normalized path of opened files. V1 repeats the check before each replacement attempt. Registry and Windows Update exclusions are mandatory on the Windows volume. The other exclusion groups default to on there.
+- With **Prefer contiguous moves**, an initial request of at least 256 clusters is deferred if fewer than eight contiguous clusters are available. This check does not interrupt partial moves or guarantee a particular fragment count.
+
+[Local test scope](docs/TESTS_13_2_6.md)
+
 ## v13.2.5 · Retention history validation
 
 When calculating how long a refresh helped, the app skips and counts records whose timestamps produce an overflowing interval. Valid measurements still contribute to the median. The original database records are unchanged.
