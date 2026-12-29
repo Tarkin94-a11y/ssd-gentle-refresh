@@ -49,6 +49,16 @@ analytics/api
 core/queue
 core/jobs
 core/worker
+backup/recovery
+core/preferences
+core/scheduler
+core/progress
+core/lifecycle
+ui/desktop
+diagnostics/drives
+analytics/files
+backup/protection
+core/trim
 core/backend
 ui/tray
 main

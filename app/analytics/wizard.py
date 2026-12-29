@@ -86,7 +86,7 @@ class WizardAPI:
             with self._lock:self._probing=False
 
     def _wizard_reserved(self,stack,target,guid,version,game,meta,largest):
-        from app.core.backend import _reserve_volume132
+        from app.backup.recovery import _reserve_volume132
         if not target or not guid or not os.path.isdir(target):return dict(error='Target')
         vol=resolve_volume_info(target)
         disk=x_disk_id(vol)
