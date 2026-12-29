@@ -8,7 +8,7 @@ Stáhni EXE a soubor .sha256 ze stejného vydání. V PowerShellu porovnej výst
 
 Po prvním spuštění bez uložených předvoleb se otevře režim Pro. V horní liště lze kdykoli zvolit Průvodce. V Přehledu porovnej model, písmeno jednotky a volné místo. Dva oddíly mohou ležet na stejném SSD.
 
-![Přehled s ukázkovými daty](../assets/screenshots/v15.0/cs/overview.png)
+![Přehled s ukázkovými daty](../assets/screenshots/v15.0.1/cs/overview.png)
 
 Pro první zkoušku otevři **Sken**, vyber menší složku a ověř práh rychlosti i minimální velikost. Spusť čtení. Dokončení skenu se vztahuje na zvolený rozsah a filtry. Skutečně přečtený objem posuzuj podle výsledků a pokrytí. V panelu **Hry** lze zúžit měření na herní knihovny a archivy.
 
@@ -16,7 +16,7 @@ Pro první zkoušku otevři **Sken**, vyber menší složku a ověř práh rychl
 
 Benchmark vyžaduje správce a čte fyzický disk včetně dalších oddílů. Vzorek je rychlejší, úplný průchod může trvat hodiny. Pro srovnání si ponech první výsledek jako referenci a v téže relaci zopakuj měření se stejnými parametry a při podobné zátěži.
 
-![Benchmark s ukázkovými daty](../assets/screenshots/v15.0/cs/benchmark.png)
+![Benchmark s ukázkovými daty](../assets/screenshots/v15.0.1/cs/benchmark.png)
 
 Klikni na pomalou oblast. Pokud má aplikace platnou mapu z odpovídajícího skenu NTFS, zobrazí až 100 překrývajících se souborů podle velikosti překryvu. Při změně rozložení disku nebo po obnově zopakuj sken. Prázdný seznam nedokazuje, že v oblasti nejsou data. V **Heatmapě** zkontroluj rozsah měření. Jeden propad rychlosti sám o sobě neprokazuje degradaci.
 

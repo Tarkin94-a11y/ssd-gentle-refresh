@@ -8,7 +8,7 @@ Download the EXE and .sha256 from the same release. Compare the output of `Get-F
 
 New installations open in Pro. Switch to the Wizard in the header or keep your saved preference. In Overview, check the model, drive letter and free space. Multiple volumes may share one SSD.
 
-![Overview with simulated data](../assets/screenshots/v15.0/en/overview.png)
+![Overview with simulated data](../assets/screenshots/v15.0.1/en/overview.png)
 
 Open **Scan**, choose a small folder, review the speed threshold and minimum file size, then start reading. Completion applies to the selected scope and filters. Check measured bytes and coverage for the actual extent. Use **Games** to narrow the scan to game libraries and archives.
 
@@ -16,7 +16,7 @@ Open **Scan**, choose a small folder, review the speed threshold and minimum fil
 
 Benchmark requires administrator access and reads the physical disk, including other partitions. Sampling is quicker. A full pass can take hours. Keep the first result as a reference and repeat with matching settings and similar load in the same session.
 
-![Benchmark with simulated data](../assets/screenshots/v15.0/en/benchmark.png)
+![Benchmark with simulated data](../assets/screenshots/v15.0.1/en/benchmark.png)
 
 Select a slow region. With a matching NTFS scan map, the panel lists up to 100 overlapping files ordered by overlap. Scan again after layout changes or refresh. An empty list does not prove a region is empty. Check **Heatmap** for coverage. A single dip cannot establish degradation.
 

@@ -1,77 +1,71 @@
 <p align="center">
-  <img src="assets/logo.png" alt="SSD Gentle Refresh logo" width="128" />
+  <img src="assets/logo.png" width="92" alt="SSD Gentle Refresh" />
 </p>
 
 <h1 align="center">SSD Gentle Refresh</h1>
 
 <p align="center">
-  <strong>Selective cold-data refresh tool for NVMe / SATA / USB SSDs on Windows 10/11</strong><br />
-  Measure file read speeds, select slow files and compare results before and after refresh.
+  <strong>Your SSD benchmarks well. Which files still read slowly?</strong><br />
+  Scan a game library or folder, refresh only the slow files you choose, and measure the difference.
 </p>
 
 <p align="center">
-  <strong>Diagnostics</strong> — Quick Scan · SMART monitoring · PCIe link checks · Automatic speed profiles<br />
-  <strong>Analysis</strong> — File age · Block latency · LBA heatmaps · Disk coverage · Game libraries<br />
-  <strong>Refresh</strong> — V1–V4 methods · Write budget · SHA-256 verification · Temperature limits<br />
-  <strong>Results</strong> — Before and after · Estimated time saved · Follow-up checks up to 180 days
+  <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows_10%2F11_x64-087f72?style=for-the-badge" /></a>
+  <a href="docs/GUIDE_15_EN.md"><img alt="First scan" src="https://img.shields.io/badge/Guide-First_scan-0969da?style=for-the-badge" /></a>
 </p>
 
 <p align="center">
+  Windows 10/11 x64 · Free and open source · Portable EXE · Offline by default · NVMe / SATA / USB<br />
   <a href="README_CS.md">Czech documentation</a> ·
-  <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="docs/TECHNICAL_SPEC_EN.txt">Technical Spec</a> ·
-  <a href="SECURITY.md">Security</a>
+  <a href="CHANGELOG.md">What’s new</a> ·
+  <a href="docs/TESTS_15_0_1.md">Test report</a> ·
+  <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions">Discussions</a>
 </p>
 
-<p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-15.0.1-0ea5e9" />
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
-  <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
-  <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
-  <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--only-blue" />
-  <img alt="Built with Codex · GPT-6.3 Astra" src="https://img.shields.io/badge/Built_with_Codex-GPT--6.3_Astra-0f766e" />
-</p>
+**Start with a read-only scan.** In this example, the Wizard reads 16 GiB and flags three files. Refreshing them would write an estimated 4 GiB. You can stop here, set a write limit, or open Pro to pick individual files.
 
-<p align="center">
-  <a href="https://ko-fi.com/tarkin94"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support_me-ff5e5b?logo=ko-fi&logoColor=white" /></a>
-  <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
-</p>
+[![Wizard scan summary with three slow files and estimated writes](assets/screenshots/v15.0.1/en/wizard.png)](assets/screenshots/v15.0.1/en/wizard.png)
 
-**[v15.0.1 · Explore the new Pro workspace](docs/GUIDE_15_EN.md)**
+*All screenshots show v15.0.1 with simulated data. The figures illustrate the workflow. Results depend on your drive and workload.*
 
-Choose a drive, scan a folder and review the queue before writing. Select a slow benchmark region to see matching files from your NTFS scan. The Wizard is still available in the header.
+## Your first scan
 
-[![Pro overview with simulated data](assets/screenshots/v15.0/en/overview.png)](assets/screenshots/v15.0/en/overview.png)
+1. **Download** the EXE and its `.sha256` file from the [same release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest). [Verify the checksum](docs/GUIDE_15_EN.md). The EXE is unsigned and in-app installation is disabled. Keep Windows protections enabled.
+2. **Choose Wizard** in the header. New installations open in Pro. Pick a small folder and start Scan. The Wizard checks the drive and suggests settings.
+3. **Review the findings.** Amber bars mark groups with slow reads. Check measured bytes and skipped files to see what the scan covered. Refresh requires confirmation.
+4. **Check the difference.** After a refresh, remeasure the affected files. Schedule a later check to see whether the improvement lasts.
 
-The EXE is unsigned. The updater checks the downloaded file against its SHA-256 digest. In-app installation is disabled until a trusted publisher fingerprint is configured. Keep Windows protections enabled. [Test report](docs/TESTS_15_0_1.md) · [Build](docs/BUILD_12.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING.md) · [Removal](docs/UNINSTALL.md)
+> **Back up important files before refreshing.** If the SSD reports read errors or critical SMART warnings, prioritize data recovery. A slow read alone does not establish that the SSD is failing.
 
-**[Latest public release for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Windows safeguards](docs/GUIDE_11_3_EN.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots)
+<a name="screenshots"></a>
 
-## Find slow files before you write
+## From a dip in the chart to a file on disk
 
-Scan a folder, a game library or a drive. Compare average speed with the fifth percentile (P5) to spot files with slow sections. Review the suggested queue, choose which files to refresh and set a write limit. A later scan shows whether the improvement lasted.
+Select a slow region in **Benchmark**. With a matching NTFS scan map, Pro shows which files overlap it. Here the dip falls inside `textures.pak`. You can narrow the refresh queue to matching files without writing anything. Benchmark reads the physical disk across partitions and requires administrator access.
 
-**Back up important data first.** If the drive reports read errors or SMART warnings, prioritize data recovery. V4 Full includes fast files and may substantially increase writes. Speed reporting is optional in V4 Full.
+[![Two benchmark runs with an overlapping game archive](assets/screenshots/v15.0.1/en/benchmark.png)](assets/screenshots/v15.0.1/en/benchmark.png)
 
-## Screenshots
+## Explore Pro
 
-Earlier feature and SSD Lab views (v11.1–v11.3, simulated data). Select an image for a larger view.
+| What you want to know | Where to look |
+|---|---|
+| Can I check just my games? | **Games** selects libraries, folders or archives. Launcher checks help avoid conflicts during updates. |
+| Is the drive running as expected? | **Overview** shows temperature and available SMART data. Check PCIe link speed and width, or try Quick Scan for a sample. |
+| Is one part of a large file slow? | **Scan** compares average speed and P5, the slow end of the measurements. Inspect block latency, file age and scan coverage in SSD Lab. |
+| Is a refresh worth the writes? | **Refresh** estimates time saved per read and lets you cap logical writes. Selective NTFS moves can target slow ranges within a file. |
+| Did the change last? | **Heatmap** compares before, after and differences. **History** tracks repeat measurements and follow-up checks up to 180 days. |
 
-[![Windows protection with a simulated 60% SMART reading](assets/screenshots/v11.3/en/panel.png)](docs/GUIDE_11_3_EN.md)
+[![Pro drive overview and shortcuts](assets/screenshots/v15.0.1/en/overview.png)](assets/screenshots/v15.0.1/en/overview.png)
 
-[![V4 Full in Pro with simulated data](assets/screenshots/v11.2/en/full.png)](docs/GUIDE_11_2_EN.md)
+## How v15.0.1 was tested
 
-| Quick Scan | File age | Disk coverage |
-|:---:|:---:|:---:|
-| [![Quick Scan](assets/screenshots/v11.1/en/quick.png)](assets/screenshots/v11.1/en/quick.png) | [![File age](assets/screenshots/v11.1/en/age.png)](assets/screenshots/v11.1/en/age.png) | [![Disk coverage](assets/screenshots/v11.1/en/coverage.png)](assets/screenshots/v11.1/en/coverage.png) |
+[![Windows regression and build](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml/badge.svg?branch=main)](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml)
 
-| Game libraries | Write budget | Refresh results |
-|:---:|:---:|:---:|
-| [![Game libraries](assets/screenshots/v11.1/en/games.png)](assets/screenshots/v11.1/en/games.png) | [![Write budget](assets/screenshots/v11.1/en/budget.png)](assets/screenshots/v11.1/en/budget.png) | [![Refresh results](assets/screenshots/v11.1/en/results.png)](assets/screenshots/v11.1/en/results.png) |
+- **654 regression tests** passed on both the modular application and the standalone script.
+- **526 WebView2 checks** passed, along with 66 independent imports and a packaged EXE startup check.
+- **Failure scenarios** included cancellation, failed journal writes and stale device maps. These used simulated operations. The release checks did not perform a live system refresh, physical benchmark or TRIM.
 
-| SSD connection | Speed profiles | Follow-up checks |
-|:---:|:---:|:---:|
-| [![SSD connection](assets/screenshots/v11.1/en/connection.png)](assets/screenshots/v11.1/en/connection.png) | [![Speed profiles](assets/screenshots/v11.1/en/profiles.png)](assets/screenshots/v11.1/en/profiles.png) | [![Follow-up checks](assets/screenshots/v11.1/en/schedule.png)](assets/screenshots/v11.1/en/schedule.png) |
+Development and review involved OpenAI Codex and Google Gemini. See the [test report](docs/TESTS_15_0_1.md) and [Windows build for this release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/runs/52636482222) for the recorded results.
 
 ## Choosing a method
 
@@ -84,23 +78,15 @@ Earlier feature and SSD Lab views (v11.1–v11.3, simulated data). Select an ima
 | **V3 · Pure NTFS Move** | Relocates clusters within the volume without creating a backup copy. | Requires administrator rights and local NTFS. SHA verification defaults to on. |
 | **V4 · System Safe** | Requires a completed protected Scan of the same volume and uses Move with fixed safeguards. | Some files remain unavailable on a running system. |
 
-## Documentation
+**V4 Full** includes eligible fast files and may substantially increase writes. SSD firmware controls physical NAND writes.
 
-- [Scan, refresh, resume and build from source](docs/USER_GUIDE_EN.md)
-- [Stable shortcuts and updates](docs/GUIDE_11_1_EN.md) · [Pro controls](docs/GUIDE_11_0_EN.md)
-- [Game folders](docs/GUIDE_10_4_EN.md) · [EZ speed profiles](docs/GUIDE_10_3_EN.md) · [SSD Lab diagnostics](docs/GUIDE_10_2_EN.md)
-- [Czech README and feature guides](README_CS.md)
+## Guides and support
 
-## Support the Project
+[First measurements](docs/GUIDE_15_EN.md) · [User guide](docs/USER_GUIDE_EN.md) · [Technical specification](docs/TECHNICAL_SPEC_EN.txt) · [Build from source](docs/BUILD_12.md) · [Czech documentation](README_CS.md)
 
-If **SSD Gentle Refresh** saved you time or revived your SSD, you can support future development:
-- **Buy me a coffee on [Ko-fi](https://ko-fi.com/tarkin94)** (0% platform fee) or **support via [PayPal.me](https://paypal.me/Tarkin94)** (voluntary one-time tip):
-  <br />
-  <a href="https://ko-fi.com/tarkin94"><img src="https://img.shields.io/badge/Support_on-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support on Ko-fi" /></a>
-  <a href="https://paypal.me/Tarkin94"><img src="https://img.shields.io/badge/Donate_via-PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="Donate via PayPal" /></a>
-- Star ⭐ this repository and share feedback in [Issues](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/issues).
+[Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Code signing](CODE_SIGNING.md) · [Uninstall](docs/UNINSTALL.md)
 
----
+[Ask a question](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions) · [Report a bug](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/issues/new/choose) · [Support on Ko-fi](https://ko-fi.com/tarkin94) · [PayPal](https://paypal.me/Tarkin94)
 
 ## License
 
