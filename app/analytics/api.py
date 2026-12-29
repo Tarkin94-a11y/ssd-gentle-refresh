@@ -1,3 +1,23 @@
+import json
+import os
+import sqlite3
+import time
+import uuid
+from contextlib import closing
+from app.analytics.outcomes import project_regions, recommend_file
+from app.analytics.report import x_report_html
+from app.analytics.wizard import wizard_summary
+from app.core.queue import QueueAPI
+from app.core.safety import (
+    _db_object1322, _history_dict132, db_guard131, queue_volume, x_db, x_json,
+)
+from app.core.selection import x_disk_report
+from app.core.windows import resolve_volume_info
+from app.diagnostics.degradation import trend12
+from app.diagnostics.heatmap import aggregate, map_values
+from app.diagnostics.profiles import profile12
+from app.diagnostics.verification import effectiveness12, recheck_maps12
+
 class AnalyticsAPI:
     def review_result(self, choice='', version=-1, wizard_cap=None):
         with self._lock:

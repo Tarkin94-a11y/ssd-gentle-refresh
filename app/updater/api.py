@@ -1,3 +1,18 @@
+import os
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from app.core.locks import _atomic_write_json
+from app.core.windows import _tr
+from app.updater.authenticode import check_publisher12, verify_saved_update
+from app.updater.install import (
+    STABLE_EXE, UPDATE_TAG, _app_binary, _binary_info, _cached_release, _discard_stage132,
+    _make_links, _spawn_app, _stable_copy, _stage_update, _start_worker,
+)
+from app.updater.release import latest_release, release_version
+
 class UpdaterAPI:
     def _install_allowed(self):
         if (self._running or self._starting or self._closing or getattr(self,'_probing',False)

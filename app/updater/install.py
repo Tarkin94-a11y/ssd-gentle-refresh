@@ -1,3 +1,19 @@
+import ctypes
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from app.backup.windows import _finish_group, _managed_child, _system_env132, system32_113
+from app.core.locks import _atomic_write_json
+from app.core.windows import VERSION, is_admin, kernel32
+from app.updater.authenticode import SIGNERS12, verified_download, verify_saved_update
+from app.updater.release import MAX_UPDATE, latest_release, release_version, update_directory
+
 # Windows self-update. Only an explicitly initialized stable copy is replaceable.
 from pathlib import Path
 STABLE_EXE = 'SSDGentleRefresh.exe'

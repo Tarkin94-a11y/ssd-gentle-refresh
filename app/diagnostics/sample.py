@@ -1,3 +1,22 @@
+import math
+import os
+import statistics
+import time
+from app.backup.windows import x_smart
+from app.core.locking import x_locked
+from app.core.locks import acquire_physical_disk_mutex, release_physical_disk_mutex
+from app.core.paths import check_pause_and_stop, display_path
+from app.core.safety import (
+    read_temperature131, warn_read113, x_bucket, x_disk_id, x_excluded, x_fingerprint,
+    x_health,
+)
+from app.core.scanner import confirm_slow_zone, iter_eligible_files
+from app.core.windows import (
+    AlignedBuffer, MoveSafetyStop, SourceModifiedError, StopRequested,
+    get_local_drive_letter, resolve_volume_info, set_prevent_sleep,
+)
+from app.diagnostics.latency import age_allowed, age_group, data_age
+
 def file_sampler(api,root,volume,depth,threshold,options):
     # A bounded, reproducible sample per age/size stratum. Never feed an Apply queue.
     import random

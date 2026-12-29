@@ -1,3 +1,9 @@
+import os
+from app.core.paths import to_win32_path
+from app.core.safety import _db_object1322, _history_dict132, x_fingerprint
+from app.diagnostics.degradation import classify
+from app.diagnostics.heatmap import byte_map
+
 def paired12(run,rec):
     extra=run.measure
     extra['block12']=run.cfg['block_mb']

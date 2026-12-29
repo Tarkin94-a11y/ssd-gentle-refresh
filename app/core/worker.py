@@ -1,3 +1,58 @@
+import csv
+import datetime
+import heapq
+import json
+import math
+import os
+import shutil
+import sqlite3
+import threading
+import time
+from contextlib import closing
+from typing import Any, Dict, List, Optional, Set, Tuple
+from app.analytics.budget import GAME_VETO
+from app.analytics.outcomes import region_details
+from app.backup.windows import telemetry_message, windows113, x_smart
+from app.core.games import game_settings
+from app.core.launcher import watch_games12
+from app.core.locking import x_guard, x_locked
+from app.core.paths import (
+    _path_key, check_pause_and_stop, check_write_location, display_path,
+    get_onedrive_env_paths, is_cloud_entry, is_onedrive_dir, is_path_under_onedrive,
+    load_done_log,
+)
+from app.core.safety import (
+    _db_object1322, queue_volume, smart_warning, warn_read113, write_gate113, x_clusters,
+    x_db, x_disk_id, x_excluded, x_fingerprint, x_health, x_json, x_phase, x_unsafe,
+)
+from app.core.scanner import (
+    _inside_refresh_backup, confirm_slow_zone, iter_eligible_files, scan_file_blocks,
+    scan_skip, scan_summary,
+)
+from app.core.selection import x_verified_ranges
+from app.core.session import XRun
+from app.core.telemetry import query_drive_telemetry
+from app.core.windows import (
+    AlignedBuffer, COOLDOWN_BYTES, COOLDOWN_SECONDS, DRIVE_FIXED, ERROR_ACCESS_DENIED,
+    ERROR_FILENAME_EXCED_RANGE, ERROR_INVALID_NAME, ERROR_LOCK_VIOLATION,
+    ERROR_SHARING_VIOLATION, FILE_ATTRIBUTE_REPARSE_POINT, ImmovableFileError,
+    InsufficientSpaceError, METHOD_LABELS_I18N, MoveSafetyStop, ReplaceConflictError,
+    SKIP_FILE_NAMES, SourceModifiedError, StopRequested, THERMAL_CHECK_INTERVAL_S,
+    THERMAL_DEFAULT_MAX_C, THERMAL_HYSTERESIS_C, THERMAL_POLL_SLEEP_S,
+    UNSUPPORTED_ATTR_MASK, VERSION, _tr, get_local_drive_letter, resolve_volume_info,
+    set_prevent_sleep,
+)
+from app.diagnostics.latency import age_allowed
+from app.methods.v1_replace import refresh_single_file_replace
+from app.methods.v2_hybrid import hybrid_report, route_move12
+from app.methods.v3_move import (
+    VolumeMoveContext, check_move_handle, format_trigger_tag, move_file_via_ntfs,
+)
+from app.methods.v4_system import (
+    V4Fast, active_hold, v4_age, v4_alarm, v4_data, v4_excluded, v4_hold, v4_maintenance,
+    v4_peak,
+)
+
 def _trim_volume1322(current,expected,drive):
     return bool(expected.get('vol_guid') and expected.get('phys_nums') and current.get('is_ready')
                 and current.get('final_path') and not current.get('is_subst')

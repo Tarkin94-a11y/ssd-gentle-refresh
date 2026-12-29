@@ -1,4 +1,5 @@
-"""Join source units at build time. The executable never loads external Python files."""
+"""Export an optional standalone script from the application package."""
+import ast
 import hashlib
 from pathlib import Path
 import sys
@@ -52,8 +53,21 @@ core/backend
 ui/tray
 main
 """.split()
+def portable_unit(name):
+    path = ROOT / 'app' / (name + '.py')
+    source = path.read_text('utf8')
+    lines = source.splitlines(keepends=True)
+    for node in ast.walk(ast.parse(source, filename=str(path))):
+        if isinstance(node, ast.ImportFrom) and (node.module or '').startswith('app.'):
+            if any(alias.asname or alias.name == '*' for alias in node.names):
+                raise ValueError(f'Unsupported portable import in {path}:{node.lineno}')
+            for index in range(node.lineno - 1, node.end_lineno):
+                lines[index] = ''
+    return ''.join(lines)
+
+
 def build():
-    units=[(ROOT/'app'/(name+'.py')).read_text('utf8') for name in UNITS]
+    units=[portable_unit(name) for name in UNITS]
     html=render_ui()
     # Keep one literal for the portable script and the isolated WebView test harness.
     literal = 'r"""'+html+'"""' if '"""' not in html else repr(html)

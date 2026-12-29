@@ -1,3 +1,15 @@
+import datetime
+import json
+import math
+import os
+import re
+from app.backup.windows import system32_113, telemetry_fault
+from app.core.paths import (
+    display_path, get_onedrive_env_paths, is_path_under_onedrive, is_system_move_path,
+)
+from app.core.safety import wear113, x_disk_id, x_excluded, x_json, x_unsafe
+from app.core.windows import _tr
+
 def active_hold(db,disk):
     incident=db.execute('select * from integrity131 where disk=? order by stamp limit 1',(disk,)).fetchone()
     if incident:return incident

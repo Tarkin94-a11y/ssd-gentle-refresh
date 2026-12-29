@@ -1,3 +1,17 @@
+import ctypes
+import json
+import math
+import os
+import re
+import threading
+from typing import Any, Dict, List, Set, Tuple
+from app.core.windows import (
+    CLOUD_FILE_MASK, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT,
+    IO_REPARSE_TAG_CLOUD, IO_REPARSE_TAG_CLOUD_MASK, MAX_GRAPH_ERRORS, MoveSafetyStop,
+    SYSTEM_DRIVE_PREFIX, SYSTEM_MOVE_PATH_PREFIXES, StopRequested, kernel32,
+    resolve_volume_info,
+)
+
 def to_win32_path(path: str) -> str:
     if path.startswith("\\\\.\\"):
         return path
@@ -24,6 +38,7 @@ def _path_key(path):
 
 def _legacy_other_volume(path,target,disk):
     # For older log entries the path is the only scope available.
+    from app.core.safety import x_disk_id
     drive=os.path.splitdrive(_path_key(path))[0]
     target_drive=os.path.splitdrive(_path_key(target))[0]
     if not all(re.fullmatch('[a-zA-Z]:',d) for d in (drive,target_drive)):return False
@@ -135,6 +150,7 @@ def blocked_area(area, method):
 
 def check_write_location(handle, policy, replacing):
     """Use the opened file's normalized volume-relative name, independent of drive letters."""
+    from app.core.safety import x_excluded
     if not policy:
         return
     buf = ctypes.create_unicode_buffer(32768)
@@ -272,6 +288,7 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pendi
 
 
 def check_pause_and_stop(stop_event: threading.Event, pause_event: threading.Event) -> None:
+    from app.core.safety import x_check
     x_check(stop_event,pause_event)
     while pause_event.is_set():
         if stop_event.wait(0.1):

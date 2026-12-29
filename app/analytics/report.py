@@ -1,3 +1,11 @@
+import datetime
+import html
+from app.core.safety import _history_dict132
+from app.core.selection import x_disk_report
+from app.core.windows import VERSION, _tr
+from app.diagnostics.verification import effectiveness12
+from app.methods.v2_hybrid import hybrid_report
+
 def x_report_html(db,rid,lang):
     r=x_disk_report(db,rid)
     if not r:raise ValueError("Unknown report")

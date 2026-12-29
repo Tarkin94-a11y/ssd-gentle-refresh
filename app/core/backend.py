@@ -1,3 +1,78 @@
+import atexit
+import base64
+import codecs
+import csv
+import ctypes
+import datetime
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import sqlite3
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from collections import deque
+from contextlib import closing
+from ctypes import wintypes as wt
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from app.analytics.api import AnalyticsAPI
+from app.analytics.budget import GAME_SCOPE_KEYS
+from app.analytics.wizard import WizardAPI
+from app.backup.windows import (
+    _windows_checks, checks113, info113, re113, safe113, system32_113, x_smart,
+)
+from app.core.jobs import JobAPI
+from app.core.locking import x_guard, x_locked
+from app.core.locks import (
+    _atomic_write_json, _find_own_hwnd, acquire_physical_disk_mutexes,
+    apply_win11_frame_theme, get_local_drives_info, release_physical_disk_mutex,
+)
+from app.core.paths import (
+    decimate_points_preserve_dips, display_path, get_onedrive_env_paths, is_cloud_entry,
+    is_path_under_onedrive, load_done_log, to_win32_path,
+)
+from app.core.queue import QueueAPI
+from app.core.safety import (
+    METHOD_SWITCHES, X_DEFAULTS, _db_object1322, _history_dict132, db_guard131,
+    queue_volume, wear113, x_boot, x_db, x_disk_id, x_excluded, x_fingerprint, x_health,
+    x_json, x_options,
+)
+from app.core.scanner import _inside_refresh_backup
+from app.core.selection import x_manifest
+from app.core.telemetry import get_pcie_link_map, query_drive_telemetry
+from app.core.windows import (
+    ALWAYS_SKIP_DIR_NAMES, AlignedBuffer, BY_HANDLE_FILE_INFORMATION, CLOUD_FILE_MASK,
+    CREATE_NEW, CREATE_NO_WINDOW, DEFAULT_LANG, DELETE, DRIVE_FIXED, DRIVE_REMOVABLE,
+    FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_NO_BUFFERING, FILE_FLAG_OPEN_NO_RECALL,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_SEQUENTIAL_SCAN, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, FREE_SPACE_RESERVE, FileDispositionInfo,
+    GENERIC_READ, GENERIC_WRITE, ICON_FILENAME, MAX_BLOCK_MB, MAX_GRAPH_POINTS,
+    MAX_UI_LOG_BUFFER, OPEN_EXISTING, SKIP_FILE_NAMES, SUPPORTED_LANGS, SourceModifiedError,
+    StopRequested, THERMAL_DEFAULT_MAX_C, UNSUPPORTED_ATTR_MASK, VERSION, WINDOWS_ROOT, _tr,
+    enable_privileges, get_app_dir, get_local_drive_letter, get_resource_path, is_admin,
+    is_valid_handle, kernel32, normalize_lang, resolve_volume_info, set_prevent_sleep,
+    user32,
+)
+from app.core.worker import WorkerAPI, _guard_worker1322, _trim_volume1322
+from app.diagnostics.api import DiagnosticAPI
+from app.diagnostics.latency import diag_block
+from app.diagnostics.profiles import profile12
+from app.methods.v3_move import _REFRESH_BACKUP_DIR, check_move_handle
+from app.methods.v4_system import active_hold, v4_data, v4_excluded, v4_hold
+from app.ui.tray import hide_in_tray
+from app.updater.api import UpdaterAPI
+from app.updater.authenticode import SIGNERS12
+from app.updater.install import STABLE_EXE
+
 def _recovery_local(path):
     clean=display_path(str(path))
     if not re.match(r'^[A-Za-z]:[\\/]',clean) or ':' in clean[2:] or '..' in Path(clean).parts:

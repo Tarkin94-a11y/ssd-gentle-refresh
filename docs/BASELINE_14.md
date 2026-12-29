@@ -11,6 +11,8 @@ Run these checks on Windows with Python 3.13 and the dependencies in requirement
 
 ```powershell
 python tools/assemble.py --check
+python tools/check_package.py
+python -X utf8 tools/regression.py --modules
 python -X utf8 tools/regression.py
 python -X utf8 tests/test_ui_100.py
 python -X utf8 tools/tray_smoke.py
@@ -25,3 +27,9 @@ Phase 1 retains the assembled single-file build. The new tray unit has no disk I
 The UI reference is local commit `1b761c4`. 603 Python tests and 480 WebView2 checks passed. All 325 original entries in each language retained their values. The assembled UI has 1,027 entries per language, including the help page.
 
 Two hidden WebView2 windows used the same mock backend and a 1390 × 900 window. Visible text, titles, element positions, dimensions and foreground and background colors matched for Wizard and Pro, light and dark themes, and Czech and English. This comparison covered the initial views. It did not compare animated canvas pixels or simulate a live refresh. The embedded HTML in the local EXE matched the tested document.
+
+## Phase 3 - Python package
+
+Reference commit `dcf04e8`. All 43 source units imported separately in fresh Python processes. The same 603 regression tests passed on the package and the standalone export. The 480 WebView2 checks passed against the exported document. The tray smoke test passed using the modular backend.
+
+The local preview EXE contained all 43 units and the exact HTML generated from the UI sources. A temporary copy acknowledged v14.0 in hidden startup mode and exited successfully. This probe does not install an update. No live system refresh or destructive disk test was performed.

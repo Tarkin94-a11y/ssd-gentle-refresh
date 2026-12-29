@@ -1,3 +1,11 @@
+import re
+import time
+from contextlib import closing
+from app.core.safety import _db_object1322, queue_volume, x_busy, x_db, x_health, x_json
+from app.core.telemetry import get_pcie_link_map, query_drive_telemetry
+from app.core.windows import resolve_volume_info
+from app.diagnostics.calibration import calibrated, valid_profile
+
 def device12(root):
     try:
         if not root or not re.fullmatch(r'[A-Za-z]:\\',root):

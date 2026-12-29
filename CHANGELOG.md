@@ -2,6 +2,10 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v14.0 Preview · Phase 3 · Python modules (local build)
+
+The EXE now runs the same Python package as `python -m app`. The standalone Python download remains a separate build output. Both variants run the same regression suite. The Windows build checks each module in isolation. [Build guide](docs/BUILD_12.md) · [Local test results](docs/BASELINE_14.md)
+
 ## v14.0 Preview · Phase 2 · UI source split (local build)
 
 The layout, styles, JavaScript, translations and help pages now live in separate files. The portable EXE still contains the entire interface. [Developer guide](docs/UI_14.md)

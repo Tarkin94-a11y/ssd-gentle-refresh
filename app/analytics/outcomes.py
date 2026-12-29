@@ -1,3 +1,5 @@
+import statistics
+
 def recommend_file(candidate):
     metrics = candidate.get("metrics") or {}
     limit = metrics.get("threshold") or 0

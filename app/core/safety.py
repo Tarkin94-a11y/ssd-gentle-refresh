@@ -1,3 +1,17 @@
+import ctypes
+import json
+import math
+import os
+import threading
+import time
+from ctypes import wintypes as wt
+from pathlib import Path
+from app.core.paths import check_pause_and_stop, display_path
+from app.core.scanner import _inside_refresh_backup
+from app.core.windows import (
+    MIN_P5_BLOCK_BYTES, MoveSafetyStop, SourceModifiedError, StopRequested, _tr, kernel32,
+)
+
 # 9.19 – local diagnostics and protected operations
 import sqlite3, fnmatch, html, statistics
 from contextlib import closing
@@ -120,6 +134,8 @@ def x_options(data):
     return opt
 
 def x_excluded(path,opt):
+    from app.core.games import game_private
+    from app.core.launcher import game_sensitive12
     p=os.path.normcase(os.path.normpath(display_path(path))).lower()
     name=os.path.basename(p)
     if any(part.startswith('sgr20.update-') for part in Path(p).parts):

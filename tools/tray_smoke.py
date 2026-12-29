@@ -4,8 +4,8 @@ from pathlib import Path
 import webview
 
 root=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(root/'tests'))
-from test_v100 import m
+sys.path.insert(0, str(root))
+from app.core import backend as m
 
 
 class Fixture:

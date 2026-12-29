@@ -1,3 +1,21 @@
+import ctypes
+import os
+import shutil
+import struct
+import subprocess
+import threading
+import time
+from ctypes import wintypes as wt
+from typing import Any, Dict, List, Optional, Set, Tuple
+from app.core.windows import (
+    ATA_FLAGS_DATA_IN, CREATE_NO_WINDOW, DRIVE_FIXED, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    GENERIC_READ, GENERIC_WRITE, IOCTL_ATA_PASS_THROUGH, IOCTL_SCSI_PASS_THROUGH,
+    IOCTL_STORAGE_GET_DEVICE_NUMBER, IOCTL_STORAGE_QUERY_PROPERTY, OPEN_EXISTING,
+    SCSI_IOCTL_DATA_IN, SMART_RCV_DRIVE_DATA, STORAGE_BUS_TYPE_MAP, STORAGE_DEVICE_NUMBER,
+    STORAGE_PROPERTY_QUERY, get_physical_drive_number, is_admin, is_valid_handle, kernel32,
+    volume_locked_error,
+)
+
 def _read_cstr_at(raw: bytes, off: int) -> str:
     if off <= 0 or off >= len(raw):
         return ""
@@ -500,6 +518,7 @@ def _query_nvme_identify_temp_limits(h_dev: int, info: Dict[str, Any]) -> None:
 def _query_wmi_temp_cached(
     phys_num: int, diag: Optional[List[str]] = None, device_key=None
 ) -> Tuple[Optional[int], Optional[int]]:
+    from app.backup.windows import _system_env132, system32_113
     now = time.monotonic()
     with _WMI_TEMP_LOCK:
         cached = _WMI_TEMP_CACHE.get(phys_num)

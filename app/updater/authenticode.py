@@ -1,3 +1,13 @@
+import hashlib
+import os
+import re
+import subprocess
+import tempfile
+import time
+from app.backup.windows import ps113
+from app.core.windows import VERSION
+from app.updater.release import latest_release, release_version, update_open
+
 # SHA-256 fingerprints of approved DER signing certificates. Empty until enrollment.
 SIGNERS12 = frozenset()
 

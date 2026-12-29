@@ -39,6 +39,8 @@
 
 **[v14.0 Preview · Oznamovací oblast Windows](docs/TRAY_14_CS.md)** · [Výsledky testů](docs/BASELINE_14.md) · [Úpravy rozhraní](docs/UI_14_CS.md)
 
+Ve třetí etapě spouští EXE stejný balíček Pythonu jako příkaz `python -m app` z kořene projektu. Pro úpravy používej soubory v `app/`. Samostatný skript v `src/` se dál generuje pro uživatele Pythonu. [Sestavení a kontrola modulů (EN)](docs/BUILD_12.md)
+
 **[v13.2.5 · Kontrola časů v historii měření](docs/GUIDE_13_2_5_CS.md)**
 
 Při vyhodnocení dlouhodobého přínosu obnovy aplikace přeskočí záznamy, u kterých výpočet časového odstupu přeteče. Započítá je mezi neplatné a zachová výsledky ostatních měření. Původní záznamy v databázi zůstanou beze změny.

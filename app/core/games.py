@@ -1,3 +1,14 @@
+import json
+import os
+import re
+from app.analytics.budget import GAME_SCOPE_KEYS, GAME_VETO
+from app.backup.windows import _system_env132, system32_113
+from app.core.scanner import _inside_refresh_backup
+from app.core.windows import (
+    CLOUD_FILE_MASK, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT,
+    resolve_volume_info,
+)
+
 def game_selection(paths):
     """Return disjoint local roots and a common target for volume-bound operations."""
     if not isinstance(paths,list) or not paths:

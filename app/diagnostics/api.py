@@ -1,3 +1,34 @@
+import math
+import os
+import re
+import threading
+import time
+from contextlib import closing
+from pathlib import Path
+from app.analytics.budget import (
+    budget_plan, explain_run, matched_methods, method_stats, retention_summary,
+)
+from app.backup.windows import x_bitlocker
+from app.core.games import game_library, game_options, game_selection
+from app.core.locking import x_locked
+from app.core.paths import to_win32_path
+from app.core.queue import QueueAPI
+from app.core.safety import (
+    _db_object1322, _history_dict132, db_guard131, x_cluster_size, x_db, x_disk_id,
+    x_fingerprint,
+)
+from app.core.scanner import confirm_slow_zone
+from app.core.telemetry import get_pcie_link_map, query_drive_telemetry
+from app.core.windows import (
+    AlignedBuffer, CLOUD_FILE_MASK, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT,
+    UNSUPPORTED_ATTR_MASK, _tr, resolve_volume_info,
+)
+from app.diagnostics.all_files import wide_worker
+from app.diagnostics.latency import LAT_MS, MAP_N, age_group, age_summary, data_age, diag_info
+from app.diagnostics.performance import BENCH_KIB, probe_files131
+from app.diagnostics.sample import file_sampler
+from app.diagnostics.survey import diag_worker, survey_history
+
 class DiagnosticAPI:
     def scan_all_files(self,root,threshold,block,thermal):
         try:

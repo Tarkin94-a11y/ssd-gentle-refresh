@@ -1,3 +1,6 @@
+import math
+import statistics
+
 def classify(before, avg, p5, limit, avg_only=False):
     if not before or not avg or not limit or (p5 is None and not avg_only):
         return 'unknown'

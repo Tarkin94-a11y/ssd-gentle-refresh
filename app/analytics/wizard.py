@@ -1,3 +1,16 @@
+import math
+import os
+import shutil
+from contextlib import closing
+from app.analytics.budget import saved_seconds
+from app.core.games import game_guard, game_options, game_settings
+from app.core.safety import (
+    _db_object1322, db_guard131, wear113, x_clusters, x_db, x_disk_id, x_health, x_unsafe,
+)
+from app.core.windows import FREE_SPACE_RESERVE, resolve_volume_info
+from app.diagnostics.profiles import device12
+from app.methods.v4_system import active_hold
+
 """Read-only wizard projections. An archived run can never activate a write queue."""
 def wizard_summary(items, selective, cap):
     """Estimate the entire scan queue, independent of any previous Pro selection."""
@@ -73,6 +86,7 @@ class WizardAPI:
             with self._lock:self._probing=False
 
     def _wizard_reserved(self,stack,target,guid,version,game,meta,largest):
+        from app.core.backend import _reserve_volume132
         if not target or not guid or not os.path.isdir(target):return dict(error='Target')
         vol=resolve_volume_info(target)
         disk=x_disk_id(vol)

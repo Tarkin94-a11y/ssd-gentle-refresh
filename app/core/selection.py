@@ -1,3 +1,10 @@
+import hashlib
+import json
+import os
+from app.core.paths import check_pause_and_stop
+from app.core.safety import X_DEFAULTS, _db_object1322, x_options, x_ranges
+from app.core.scanner import confirm_slow_zone
+
 def x_manifest(api):
     path=os.path.join(api._data_dir,'sgr20.options.json')
     if not os.path.isfile(path):return dict(X_DEFAULTS)

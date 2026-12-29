@@ -1,3 +1,37 @@
+import ctypes
+import hashlib
+import os
+import shutil
+import threading
+import time
+import uuid
+from ctypes import wintypes as wt
+from typing import List, Optional, Tuple
+from app.core.integrity import (
+    _restore_verified_metadata, _verified_refresh_handle, get_file_times,
+    recover_verified_copy, set_file_times,
+)
+from app.core.launcher import watch_games12
+from app.core.locking import x_guard, x_locked, x_stage_paths
+from app.core.paths import check_pause_and_stop, check_write_location, display_path
+from app.core.safety import _X, x_fingerprint, x_phase, x_throttle
+from app.core.windows import (
+    AlignedBuffer, CLOUD_FILE_MASK, CREATE_NEW, DEFAULT_LANG, ERROR_ACCESS_DENIED,
+    ERROR_ALREADY_EXISTS, ERROR_DISK_FULL, ERROR_FILE_EXISTS, ERROR_HANDLE_DISK_FULL,
+    ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, ERROR_UNABLE_TO_MOVE_REPLACEMENT,
+    ERROR_UNABLE_TO_MOVE_REPLACEMENT_2, ERROR_UNABLE_TO_REMOVE_REPLACED,
+    FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_READONLY,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_BEGIN, FILE_DISPOSITION_INFO,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_NO_BUFFERING, FILE_FLAG_OPEN_NO_RECALL,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_SEQUENTIAL_SCAN, FILE_SHARE_READ,
+    FREE_SPACE_RESERVE, FileDispositionInfo, GENERIC_READ, GENERIC_WRITE,
+    INVALID_FILE_ATTRIBUTES, INVALID_HANDLE_VALUE, InsufficientSpaceError, OPEN_EXISTING,
+    ReplaceConflictError, SourceModifiedError, UNSUPPORTED_ATTR_MASK, _tr,
+    _win32_path_state, is_valid_handle, kernel32, restore_file_attrs_preserving_extra,
+)
+from app.diagnostics.latency import lat_add
+from app.methods.v3_move import check_move_handle
+
 def refresh_single_file_replace(
     win_orig: str,
     file_size: int,

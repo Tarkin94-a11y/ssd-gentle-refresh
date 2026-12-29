@@ -1,3 +1,18 @@
+import ctypes
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from app.core.backend import RefreshBackendAPI
+from app.core.locks import apply_win11_frame_theme
+from app.core.windows import SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, kernel32, user32
+from app.ui.document import HTML_UI
+from app.updater.install import STABLE_EXE, _app_binary, _prune_updates, _update_worker
+
 def main() -> None:
     if os.name != "nt":
         print("Tento program je určen výhradně pro Windows. / This program runs on Windows only.")
@@ -144,7 +159,7 @@ def main() -> None:
             shutil.rmtree(wv2_dir, ignore_errors=True)
 
 
-if __name__ == "__main__":
+def entrypoint() -> None:
     if sys.argv[1:2]==['--sgr-apply']:
         try:
             _update_worker(*sys.argv[2:])
@@ -154,3 +169,7 @@ if __name__ == "__main__":
             sys.exit(1)
     else:
         main()
+
+
+if __name__ == "__main__":
+    entrypoint()

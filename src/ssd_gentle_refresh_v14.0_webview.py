@@ -712,6 +712,8 @@ def set_prevent_sleep(prevent: bool) -> None:
 def get_app_dir() -> str:
     if getattr(sys, "frozen", False):
         return os.path.dirname(sys.executable)
+    if __package__ == "app.core":
+        return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src"))
     return os.path.dirname(os.path.abspath(__file__))
 
 
@@ -938,6 +940,16 @@ STORAGE_BUS_TYPE_MAP = {
     20: "NVMe-oF",
 }
 
+
+import ctypes
+import os
+import shutil
+import struct
+import subprocess
+import threading
+import time
+from ctypes import wintypes as wt
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 def _read_cstr_at(raw: bytes, off: int) -> str:
     if off <= 0 or off >= len(raw):
@@ -1809,6 +1821,18 @@ _DISK_MUTEX_LOCK = threading.Lock()
 _HELD_DISK_MUTEXES: Set[int] = set()
 
 
+import ctypes
+import json
+import os
+import re
+import shutil
+import sys
+import threading
+import time
+import uuid
+from ctypes import wintypes as wt
+from typing import Any, Dict, List, Optional, Tuple
+
 class _SECURITY_ATTRIBUTES(ctypes.Structure):
     _fields_ = [
         ("nLength", wt.DWORD),
@@ -2151,6 +2175,14 @@ def apply_win11_frame_theme(window_title: str, theme: str = "dark", set_icon: bo
         pass
 
 
+import ctypes
+import json
+import math
+import os
+import re
+import threading
+from typing import Any, Dict, List, Set, Tuple
+
 def to_win32_path(path: str) -> str:
     if path.startswith("\\\\.\\"):
         return path
@@ -2437,6 +2469,14 @@ def check_pause_and_stop(stop_event: threading.Event, pause_event: threading.Eve
 # NTFS Defrag API engine (auditovaný z v8.6: opravy B4, B11)
 # ======================================================================================
 
+
+import ctypes
+import re
+import struct
+import threading
+import time
+from ctypes import wintypes as wt
+from typing import List, Optional, Tuple
 
 class VolumeMoveContext:
     def __init__(self, drive: str, chunk_bytes: int, lang: str = DEFAULT_LANG):
@@ -3056,6 +3096,14 @@ def move_file_via_ntfs(
 _REFRESH_BACKUP_DIR = re.compile(r"\.ssdrefresh\.bak\.[0-9]+\.[0-9a-f]{8}", re.I)
 
 
+import ctypes
+import hashlib
+import os
+import threading
+import time
+from ctypes import wintypes as wt
+from typing import Dict, Iterator, List, Optional, Set, Tuple
+
 def _inside_refresh_backup(path: str) -> bool:
     parts = os.path.normpath(display_path(path)).split(os.sep)
     return any(_REFRESH_BACKUP_DIR.fullmatch(part) for part in parts)
@@ -3381,6 +3429,12 @@ def confirm_slow_zone(
         kernel32.CloseHandle(h)
 
 
+import ctypes
+import hashlib
+from contextlib import contextmanager
+from ctypes import wintypes as wt
+from typing import Optional, Tuple
+
 def get_file_times(win_path: str) -> Tuple[FILETIME, FILETIME, FILETIME]:
     h = kernel32.CreateFileW(
         win_path,
@@ -3526,6 +3580,16 @@ def recover_verified_copy(source,destination,size,digest,block,backup,lang):
             if err in (80,183):raise FileExistsError(destination)
             raise ctypes.WinError(err)
 
+
+import ctypes
+import hashlib
+import os
+import shutil
+import threading
+import time
+import uuid
+from ctypes import wintypes as wt
+from typing import List, Optional, Tuple
 
 def refresh_single_file_replace(
     win_orig: str,
@@ -4031,6 +4095,15 @@ def refresh_single_file_replace(
         raise
 
 
+import ctypes
+import json
+import math
+import os
+import threading
+import time
+from ctypes import wintypes as wt
+from pathlib import Path
+
 # 9.19 – local diagnostics and protected operations
 import sqlite3, fnmatch, html, statistics
 from contextlib import closing
@@ -4507,6 +4580,17 @@ def x_boot():
     return str(int(time.time()-kernel32.GetTickCount64()/1000))
 
 
+import ctypes
+import json
+import math
+import os
+import re
+import subprocess
+import tempfile
+import threading
+import time
+from ctypes import wintypes as wt
+
 # Windows integrity checks intentionally have no repair or restore action.
 def system32_113():
     name=ctypes.create_unicode_buffer(32768)
@@ -4804,6 +4888,12 @@ def telemetry_message(sample,lang):
                     'SMART or temperature unavailable. Protected operation stopped. Check telemetry support.')
 
 
+import datetime
+import json
+import math
+import os
+import re
+
 def active_hold(db,disk):
     incident=db.execute('select * from integrity131 where disk=? order by stamp limit 1',(disk,)).fetchone()
     if incident:return incident
@@ -4917,6 +5007,10 @@ def x_preflight(opt,raw,meta,vol,lang):
     raw.update(method='move',anti_jitter=True,verify_move_sha=True,thermal_guard=True,full_refresh=False,skip_onedrive=True)
 
 
+import ctypes
+import os
+from contextlib import contextmanager
+
 def x_blocks_to_map(rows,extent,cs,capacity):
     if not rows or not cs or not capacity:return []
     cells={}
@@ -4954,6 +5048,11 @@ def x_locked(path,identity):
         yield h
     finally:kernel32.CloseHandle(h)
 
+
+import json
+import os
+import re
+from pathlib import Path
 
 RELEASE_REPO = "Tarkin94-a11y/ssd-gentle-refresh"
 
@@ -5022,6 +5121,13 @@ def update_directory():
             raise PermissionError("Redirected update directory")
     return path
 
+
+import hashlib
+import os
+import re
+import subprocess
+import tempfile
+import time
 
 # SHA-256 fingerprints of approved DER signing certificates. Empty until enrollment.
 SIGNERS12 = frozenset()
@@ -5096,6 +5202,17 @@ def verified_download(tag,folder,expected=None):
             raise
     return dest
 
+
+import ctypes
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
 
 # Windows self-update. Only an explicitly initialized stable copy is replaceable.
 from pathlib import Path
@@ -5345,6 +5462,8 @@ def _prune_updates(exe):
             continue
 
 
+import statistics
+
 def recommend_file(candidate):
     metrics = candidate.get("metrics") or {}
     limit = metrics.get("threshold") or 0
@@ -5415,6 +5534,11 @@ def project_regions(row,extra,resolution,metric):
         else:continue
         yield slot*resolution//8192,round(value,2)
 
+
+import ctypes
+import hashlib
+import struct
+from ctypes import wintypes as wt
 
 # Read-only diagnostics. Byte ranges are half-open until displayed as LBAs.
 LAT_MS=(.25,.5,1,2,4,8,16,32,64,128,256)
@@ -5553,6 +5677,10 @@ def age_summary(rows):
     return [dict(count=n,size=size,avg=size/t if t else None,slow=100*slow/size if size else None,
                  p5=p5/c if c else None) for n,size,t,slow,p5,c in buckets]
 
+
+import math
+import os
+import statistics
 
 def saved_seconds(size,before,after):
     if any(type(n) not in (int,float) or not math.isfinite(n) for n in (size,before,after)) or size<0 or min(before,after)<=0:return None
@@ -5713,6 +5841,10 @@ def explain_run(d,ages):
 GAME_SCOPE_KEYS=('game_root','game_roots','game_archives','game_saves','game_mods','game_check')
 GAME_VETO='Herní výběr se změnil. Zopakuj Scan. / Game selection changed. Scan again.'
 
+
+import json
+import os
+import re
 
 def game_selection(paths):
     """Return disjoint local roots and a common target for volume-bound operations."""
@@ -5885,6 +6017,12 @@ def survey_plan(total,sector,depth):
         result.append((start*sector,(start+n)*sector))
     return result
 
+
+import ctypes
+import json
+import time
+from contextlib import closing
+from ctypes import wintypes as wt
 
 def survey_key(d):
     return x_json([d.get(k) for k in ('disk','guid','base','length','sector','total','vol_serial','layout_id')])
@@ -6175,6 +6313,9 @@ def map_values(result, resolution, metric):
     return cells
 
 
+import math
+import statistics
+
 def classify(before, avg, p5, limit, avg_only=False):
     if not before or not avg or not limit or (p5 is None and not avg_only):
         return 'unknown'
@@ -6211,6 +6352,10 @@ def response12(ratios):
     return {'samples': min(len(valid), 10), 'gain': round((median-1)*100, 1),
             'action': 'pause' if median < 1.1 else 'continue'}
 
+
+import re
+import time
+from contextlib import closing
 
 def device12(root):
     try:
@@ -6269,6 +6414,11 @@ def profile12(api,volume,block,device=None):
         pass
     return None
 
+
+import math
+import os
+import threading
+import time
 
 """Short file calibration and strictly read-only physical benchmark."""
 
@@ -6418,6 +6568,10 @@ def probe_files131(api,cfg,baseline):
             release_physical_disk_mutex(token)
 
 
+import os
+import time
+from pathlib import Path
+
 def game_sensitive12(path):
     parts=set(Path(os.path.normcase(path)).parts)
     return bool(parts & {'downloading','depotcache','appcache','compatdata','shadercache','userdata',
@@ -6472,6 +6626,8 @@ def watch_games12(run,force=False):
     except OSError as exc:
         raise MoveSafetyStop('Game manifest · '+str(exc)) from exc
 
+
+import os
 
 def paired12(run,rec):
     extra=run.measure
@@ -6563,6 +6719,14 @@ def repeat_warning12(db,disk,path,size,mtime,identity):
     return (m.get('identity') and m['identity']==identity and m.get('size')==size and m.get('mtime')==str(mtime) and
             classify(m.get('before'),m.get('measured'),m.get('p5'),m.get('limit'),m.get('avg_only')) in ('slow','regressed'))
 
+
+import math
+import os
+import shutil
+import statistics
+import time
+import uuid
+from collections import deque
 
 class XRun:
     def __init__(self,api,cfg,drive):
@@ -6897,6 +7061,10 @@ class XRun:
             self.db.commit()
 
 
+import hashlib
+import json
+import os
+
 def x_manifest(api):
     path=os.path.join(api._data_dir,'sgr20.options.json')
     if not os.path.isfile(path):return dict(X_DEFAULTS)
@@ -6935,6 +7103,7 @@ def x_files(db,rid,limit=500):
     return [dict(row) for row in db.execute('select * from files where run=? order by score desc,id desc limit ?',(rid,limit))]
 
 
+
 def route_move12(method,links,path,policy=None):
     return method in ("move","safe") or (method == "hybrid" and
             (links > 1 or is_system_move_path(policy_path(path,policy))))
@@ -6956,6 +7125,9 @@ def hybrid_report(stats,lang):
     return [(_tr(lang,cs,en),stats.get(c,0),stats.get(b,0)/2**30) for cs,en,c,b in fields
             if stats.get("move_mode")=="V2" or c not in ("replaced_files","fallback_files","waiting_move")]
 
+
+import datetime
+import html
 
 def x_report_html(db,rid,lang):
     r=x_disk_report(db,rid)
@@ -7007,6 +7179,11 @@ def x_report_html(db,rid,lang):
 # Backend API pro pywebview (Edge WebView2)
 # ======================================================================================
 
+
+import math
+import os
+import statistics
+import time
 
 def file_sampler(api,root,volume,depth,threshold,options):
     # A bounded, reproducible sample per age/size stratum. Never feed an Apply queue.
@@ -7104,6 +7281,11 @@ def file_sampler(api,root,volume,depth,threshold,options):
 
 # Read-only file survey. Never feeds the write queue or an APPLY session.
 
+
+import csv
+import os
+import shutil
+import time
 
 def wide_tree(root,check,seen):
     stack=[to_win32_path(root)]
@@ -7280,6 +7462,14 @@ def wide_worker(api,root,volume,threshold,block,thermal):
             api._job_kind=''
             api._pause_event.clear()
 
+
+import math
+import os
+import re
+import threading
+import time
+from contextlib import closing
+from pathlib import Path
 
 class DiagnosticAPI:
     def scan_all_files(self,root,threshold,block,thermal):
@@ -7588,6 +7778,13 @@ class DiagnosticAPI:
         return res
 
 
+import os
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
 class UpdaterAPI:
     def _install_allowed(self):
         if (self._running or self._starting or self._closing or getattr(self,'_probing',False)
@@ -7798,6 +7995,11 @@ class UpdaterAPI:
                 with self._lock:self._starting=False
 
 
+import math
+import os
+import shutil
+from contextlib import closing
+
 """Read-only wizard projections. An archived run can never activate a write queue."""
 def wizard_summary(items, selective, cap):
     """Estimate the entire scan queue, independent of any previous Pro selection."""
@@ -7902,6 +8104,13 @@ class WizardAPI:
                 result['game']=game_guard(meta.get('game_roots') or [meta['game_root']])
         return result
 
+
+import json
+import os
+import sqlite3
+import time
+import uuid
+from contextlib import closing
 
 class AnalyticsAPI:
     def review_result(self, choice='', version=-1, wizard_cap=None):
@@ -8138,6 +8347,12 @@ class AnalyticsAPI:
             return path
         except (ValueError,sqlite3.Error,OSError) as exc:return dict(error=str(exc))
 
+
+import json
+import math
+import os
+import time
+from typing import Any, Dict, List
 
 class QueueAPI:
     def _begin_queue_edit(self):
@@ -8380,6 +8595,14 @@ class QueueAPI:
         self._emit_log(_tr(self._lang, "[FRONTA DRY-RUN] Fronta studených souborů (i soubor na disku) byla vyčištěna.\n", "[DRY-RUN QUEUE] Cold-file queue (including disk file) cleared.\n"), "info")
         return {"ok": True, "dry_queue": q, "dry_queue_ver": ver}
 
+
+import math
+import os
+import re
+import threading
+import time
+from contextlib import closing
+from typing import Any, Dict, List, Optional
 
 class JobAPI:
     def start_job(self, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
@@ -8834,6 +9057,19 @@ class JobAPI:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
 
+
+import csv
+import datetime
+import heapq
+import json
+import math
+import os
+import shutil
+import sqlite3
+import threading
+import time
+from contextlib import closing
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 def _trim_volume1322(current,expected,drive):
     return bool(expected.get('vol_guid') and expected.get('phys_nums') and current.get('is_ready')
@@ -11504,6 +11740,32 @@ class WorkerAPI:
                     self._progress["eta_s"] = None
                 self._pause_event.clear()
 
+
+import atexit
+import base64
+import codecs
+import csv
+import ctypes
+import datetime
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import sqlite3
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from collections import deque
+from contextlib import closing
+from ctypes import wintypes as wt
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 def _recovery_local(path):
     clean=display_path(str(path))
@@ -21214,6 +21476,16 @@ window.addEventListener("pywebviewready", initApp);
 """
 
 
+import ctypes
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
 def main() -> None:
     if os.name != "nt":
         print("Tento program je určen výhradně pro Windows. / This program runs on Windows only.")
@@ -21360,7 +21632,7 @@ def main() -> None:
             shutil.rmtree(wv2_dir, ignore_errors=True)
 
 
-if __name__ == "__main__":
+def entrypoint() -> None:
     if sys.argv[1:2]==['--sgr-apply']:
         try:
             _update_worker(*sys.argv[2:])
@@ -21370,3 +21642,7 @@ if __name__ == "__main__":
             sys.exit(1)
     else:
         main()
+
+
+if __name__ == "__main__":
+    entrypoint()

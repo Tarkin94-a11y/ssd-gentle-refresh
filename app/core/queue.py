@@ -1,3 +1,13 @@
+import json
+import math
+import os
+import time
+from typing import Any, Dict, List
+from app.core.games import game_settings
+from app.core.locks import _atomic_write_json, sort_dry_candidates
+from app.core.paths import _path_key, display_path
+from app.core.windows import _safe_finite_float, _tr
+
 class QueueAPI:
     def _begin_queue_edit(self):
         meta=getattr(self,'_last_dry_meta',None)

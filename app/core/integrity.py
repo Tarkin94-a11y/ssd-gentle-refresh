@@ -1,3 +1,19 @@
+import ctypes
+import hashlib
+from contextlib import contextmanager
+from ctypes import wintypes as wt
+from typing import Optional, Tuple
+from app.core.paths import check_pause_and_stop, display_path
+from app.core.safety import _X, x_throttle
+from app.core.windows import (
+    BY_HANDLE_FILE_INFORMATION, CLOUD_FILE_MASK, DELETE, FILETIME, FILE_ATTRIBUTE_NORMAL,
+    FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_OPEN_NO_RECALL, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_SEQUENTIAL_SCAN,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_ATTRIBUTES,
+    GENERIC_READ, OPEN_EXISTING, PRESERVED_EXTRA_ATTR_MASK, RESTORABLE_ATTR_MASK,
+    ReplaceConflictError, UNSUPPORTED_ATTR_MASK, _tr, is_valid_handle, kernel32,
+)
+
 def get_file_times(win_path: str) -> Tuple[FILETIME, FILETIME, FILETIME]:
     h = kernel32.CreateFileW(
         win_path,

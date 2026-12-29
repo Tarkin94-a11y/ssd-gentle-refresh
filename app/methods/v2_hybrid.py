@@ -1,3 +1,6 @@
+from app.core.paths import is_system_move_path, policy_path
+from app.core.windows import _tr
+
 def route_move12(method,links,path,policy=None):
     return method in ("move","safe") or (method == "hybrid" and
             (links > 1 or is_system_move_path(policy_path(path,policy))))

@@ -1,3 +1,17 @@
+import ctypes
+import json
+import math
+import os
+import re
+import subprocess
+import tempfile
+import threading
+import time
+from ctypes import wintypes as wt
+from app.core.safety import smart_warning, x_health
+from app.core.telemetry import query_drive_telemetry
+from app.core.windows import CREATE_NO_WINDOW, MoveSafetyStop, StopRequested, _tr, kernel32
+
 # Windows integrity checks intentionally have no repair or restore action.
 def system32_113():
     name=ctypes.create_unicode_buffer(32768)

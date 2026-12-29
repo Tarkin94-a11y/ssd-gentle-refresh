@@ -712,6 +712,8 @@ def set_prevent_sleep(prevent: bool) -> None:
 def get_app_dir() -> str:
     if getattr(sys, "frozen", False):
         return os.path.dirname(sys.executable)
+    if __package__ == "app.core":
+        return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "src"))
     return os.path.dirname(os.path.abspath(__file__))
 
 
@@ -834,6 +836,7 @@ def get_physical_drive_number(drive_root: str) -> Optional[int]:
 
 def resolve_volume_info(path: str) -> Dict[str, Any]:
     """Resolve mount point / subst / real volume GUID / filesystem type / drive type safely."""
+    from app.core.paths import display_path, to_win32_path
     out: Dict[str, Any] = {
         "real_root": "",
         "vol_guid": "",

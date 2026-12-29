@@ -1,3 +1,21 @@
+import math
+import os
+import threading
+import time
+from app.core.games import game_options
+from app.core.locking import x_locked
+from app.core.locks import acquire_physical_disk_mutex, release_physical_disk_mutex
+from app.core.safety import (
+    XLoad, queue_volume, selected_exclusions, x_busy, x_excluded, x_fingerprint, x_health,
+)
+from app.core.scanner import _inside_refresh_backup, confirm_slow_zone, iter_eligible_files
+from app.core.windows import (
+    AlignedBuffer, SourceModifiedError, StopRequested, resolve_volume_info,
+)
+from app.diagnostics.calibration import calibrated, link_key
+from app.diagnostics.latency import age_allowed, lat_add
+from app.diagnostics.profiles import device12, profile12
+
 """Short file calibration and strictly read-only physical benchmark."""
 
 BENCH_KIB=(64,128,256,512,1024,2048,4096,8192,16384)

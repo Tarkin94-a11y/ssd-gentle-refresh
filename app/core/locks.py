@@ -1,3 +1,25 @@
+import ctypes
+import json
+import os
+import re
+import shutil
+import sys
+import threading
+import time
+import uuid
+from ctypes import wintypes as wt
+from typing import Any, Dict, List, Optional, Tuple
+from app.core.telemetry import (
+    _DISK_MUTEX_LOCK, _HELD_DISK_MUTEXES, get_pcie_link_map, query_drive_telemetry,
+)
+from app.core.windows import (
+    DRIVE_FIXED, DRIVE_REMOVABLE, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, ERROR_ACCESS_DENIED,
+    ICON_FILENAME, SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, WAIT_ABANDONED,
+    WAIT_OBJECT_0, advapi32, dwmapi, get_physical_drive_number, get_resource_path, kernel32,
+    user32, volume_locked_error,
+)
+
 class _SECURITY_ATTRIBUTES(ctypes.Structure):
     _fields_ = [
         ("nLength", wt.DWORD),

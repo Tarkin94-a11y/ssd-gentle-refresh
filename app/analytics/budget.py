@@ -1,3 +1,8 @@
+import math
+import os
+import statistics
+from app.core.safety import _history_dict132, x_bucket, x_clusters, x_health
+
 def saved_seconds(size,before,after):
     if any(type(n) not in (int,float) or not math.isfinite(n) for n in (size,before,after)) or size<0 or min(before,after)<=0:return None
     value=size/1e6*(1/before-1/after)

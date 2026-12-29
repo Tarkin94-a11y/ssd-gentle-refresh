@@ -1,3 +1,13 @@
+import ctypes
+import hashlib
+import struct
+from ctypes import wintypes as wt
+from app.core.safety import x_json
+from app.core.windows import (
+    FILE_SHARE_READ, FILE_SHARE_WRITE, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, OPEN_EXISTING,
+    is_valid_handle, kernel32, resolve_volume_info,
+)
+
 # Read-only diagnostics. Byte ranges are half-open until displayed as LBAs.
 LAT_MS=(.25,.5,1,2,4,8,16,32,64,128,256)
 MAP_N=512

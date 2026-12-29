@@ -1,3 +1,20 @@
+import csv
+import os
+import shutil
+import time
+from app.backup.windows import x_smart
+from app.core.locks import acquire_physical_disk_mutex, release_physical_disk_mutex
+from app.core.paths import check_pause_and_stop, display_path, to_win32_path
+from app.core.safety import (
+    queue_volume, read_temperature131, warn_read113, x_fingerprint, x_health,
+)
+from app.core.scanner import scan_file_blocks
+from app.core.windows import (
+    AlignedBuffer, CLOUD_FILE_MASK, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT,
+    MoveSafetyStop, SourceModifiedError, StopRequested, _tr, get_local_drive_letter,
+    resolve_volume_info, set_prevent_sleep,
+)
+
 def wide_tree(root,check,seen):
     stack=[to_win32_path(root)]
     while stack:

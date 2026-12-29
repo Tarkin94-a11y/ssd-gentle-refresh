@@ -1,9 +1,21 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 
+from pathlib import Path
+import sys
+
+sys.path.insert(0, SPECPATH)
+from tools.ui_bundle import render_ui
+
+generated = Path(workpath) / "embedded"
+generated.mkdir(parents=True, exist_ok=True)
+(generated / "sgr_embedded_ui.py").write_text(
+    "HTML_UI = " + repr(render_ui()) + "\n", encoding="utf-8"
+)
+
 a = Analysis(
-    ['src/ssd_gentle_refresh_v14.0_webview.py'],
-    pathex=[],
+    ['app/__main__.py'],
+    pathex=[SPECPATH, str(generated)],
     binaries=[],
     datas=[('assets/ssd_felcar.ico', '.')],
     hiddenimports=[],

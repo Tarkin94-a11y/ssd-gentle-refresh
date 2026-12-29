@@ -1,3 +1,27 @@
+import math
+import os
+import re
+import threading
+import time
+from contextlib import closing
+from typing import Any, Dict, List, Optional
+from app.analytics.budget import GAME_SCOPE_KEYS, GAME_VETO
+from app.backup.windows import telemetry_fault, telemetry_message, x_smart
+from app.core.games import game_options, game_settings
+from app.core.locks import acquire_physical_disk_mutexes, release_physical_disk_mutex
+from app.core.paths import _path_key, blocked_area, policy_path, system_area
+from app.core.safety import (
+    EXCLUSION_GROUPS, METHOD_SWITCHES, queue_identity, queue_volume, selected_exclusions,
+    smart_warning, write_gate113, x_cluster_size, x_db, x_disk_id, x_health, x_unsafe,
+)
+from app.core.scanner import _inside_refresh_backup
+from app.core.windows import (
+    MAX_BLOCK_MB, METHOD_LABELS, MoveSafetyStop, THERMAL_DEFAULT_MAX_C, _tr,
+    get_local_drive_letter, parse_float_field, resolve_volume_info, set_prevent_sleep,
+)
+from app.diagnostics.profiles import profile12
+from app.methods.v4_system import active_hold, v4_age, v4_hold, v4_maintenance, x_preflight
+
 class JobAPI:
     def start_job(self, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(raw_cfg, dict):

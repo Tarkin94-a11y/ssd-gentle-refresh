@@ -1,3 +1,25 @@
+import ctypes
+import hashlib
+import os
+import threading
+import time
+from ctypes import wintypes as wt
+from typing import Dict, Iterator, List, Optional, Set, Tuple
+from app.core.paths import (
+    _path_key, check_pause_and_stop, compute_p5, display_path, get_onedrive_env_paths,
+    is_cloud_entry, is_onedrive_dir, to_win32_path,
+)
+from app.core.windows import (
+    ALWAYS_SKIP_DIR_NAMES, AlignedBuffer, DEFAULT_LANG, ERROR_HANDLE_EOF,
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_BEGIN, FILE_FLAG_BACKUP_SEMANTICS,
+    FILE_FLAG_NO_BUFFERING, FILE_FLAG_OPEN_NO_RECALL, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_FLAG_SEQUENTIAL_SCAN, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    GENERIC_READ, MIN_P5_BLOCK_BYTES, NON_SYSTEM_SKIP_DIR_NAMES, OPEN_EXISTING,
+    SKIP_FILE_NAMES, SourceModifiedError, UNSUPPORTED_ATTR_MASK, _tr, is_valid_handle,
+    kernel32,
+)
+from app.methods.v3_move import _REFRESH_BACKUP_DIR, check_move_handle, get_file_extents
+
 def _inside_refresh_backup(path: str) -> bool:
     parts = os.path.normpath(display_path(path)).split(os.sep)
     return any(_REFRESH_BACKUP_DIR.fullmatch(part) for part in parts)
@@ -181,6 +203,8 @@ def scan_file_blocks(
     pre_bins=None,
     wide_read=False,
 ) -> Tuple[float, float, int, int, Optional[str]]:
+    from app.core.safety import _X, x_throttle
+    from app.diagnostics.latency import lat_add
     flags = FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_OPEN_NO_RECALL
     if wide_read:flags |= FILE_FLAG_OPEN_REPARSE_POINT
     if use_backup_semantics:
@@ -293,6 +317,7 @@ def confirm_slow_zone(
     block_size: int,
     use_backup_semantics: bool = False,
 ) -> float:
+    from app.core.safety import x_throttle
     time.sleep(0.05)
     flags = FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_NO_BUFFERING | FILE_FLAG_OPEN_NO_RECALL
     if use_backup_semantics:

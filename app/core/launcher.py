@@ -1,3 +1,11 @@
+import os
+import time
+from pathlib import Path
+from app.core.games import game_guard
+from app.core.windows import (
+    CLOUD_FILE_MASK, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT, MoveSafetyStop,
+)
+
 def game_sensitive12(path):
     parts=set(Path(os.path.normcase(path)).parts)
     return bool(parts & {'downloading','depotcache','appcache','compatdata','shadercache','userdata',

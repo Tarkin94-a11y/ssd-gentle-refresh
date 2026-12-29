@@ -1,3 +1,14 @@
+import ctypes
+import os
+from contextlib import contextmanager
+from app.core.safety import x_fingerprint, x_phase
+from app.core.windows import (
+    CLOUD_FILE_MASK, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_SHARE_READ, GENERIC_READ, OPEN_EXISTING, SourceModifiedError,
+    UNSUPPORTED_ATTR_MASK, is_valid_handle, kernel32,
+)
+
 def x_blocks_to_map(rows,extent,cs,capacity):
     if not rows or not cs or not capacity:return []
     cells={}

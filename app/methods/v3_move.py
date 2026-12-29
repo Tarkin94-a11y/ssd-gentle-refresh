@@ -1,3 +1,23 @@
+import ctypes
+import re
+import struct
+import threading
+import time
+from ctypes import wintypes as wt
+from typing import List, Optional, Tuple
+from app.core.paths import check_pause_and_stop
+from app.core.windows import (
+    BITMAP_WINDOW_BYTES, BY_HANDLE_FILE_INFORMATION, DEFAULT_LANG, ERROR_ACCESS_DENIED,
+    ERROR_ALREADY_EXISTS, ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL, ERROR_HANDLE_EOF,
+    ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_LOCK_VIOLATION, ERROR_MORE_DATA,
+    ERROR_NOT_SUPPORTED, ERROR_SHARING_VIOLATION, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL, FILE_READ_ATTRIBUTES,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FSCTL_GET_RETRIEVAL_POINTERS,
+    FSCTL_GET_VOLUME_BITMAP, FSCTL_MOVE_FILE, GENERIC_READ, INVALID_HANDLE_VALUE,
+    ImmovableFileError, MOVE_FILE_DATA, MoveSafetyStop, OPEN_EXISTING, SYNCHRONIZE,
+    SourceModifiedError, _tr, is_valid_handle, kernel32, normalize_lang,
+)
+
 class VolumeMoveContext:
     def __init__(self, drive: str, chunk_bytes: int, lang: str = DEFAULT_LANG):
         self.drive = drive.rstrip("\\")
@@ -434,6 +454,7 @@ def move_file_via_ntfs(
     chunk_cb=None,
     spans=None, *, locked_handle=None, budget_bytes=None, audit=None,
 ) -> Tuple[int, bool]:
+    from app.core.safety import x_clip, x_throttle
     h_file = locked_handle if locked_handle is not None else kernel32.CreateFileW(
         win_path,
         FILE_READ_ATTRIBUTES | SYNCHRONIZE,

@@ -39,6 +39,8 @@
 
 **[v14.0 Preview · Windows notification area](docs/TRAY_14.md)** · [Baseline and tests](docs/BASELINE_14.md) · [UI development](docs/UI_14.md)
 
+[Python modules and build instructions](docs/BUILD_12.md)
+
 **[v13.2.5 · Retention history validation](docs/GUIDE_13_2_5_EN.md)**
 
 When calculating how long a refresh helped, the app skips and counts records whose timestamps produce an overflowing interval. Valid measurements still contribute to the median. The original database records are unchanged.

@@ -1,3 +1,9 @@
+import json
+import os
+import re
+from pathlib import Path
+from app.core.windows import FILE_ATTRIBUTE_REPARSE_POINT, VERSION, kernel32
+
 RELEASE_REPO = "Tarkin94-a11y/ssd-gentle-refresh"
 
 import urllib.request

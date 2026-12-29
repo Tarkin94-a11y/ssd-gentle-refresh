@@ -1,3 +1,23 @@
+import ctypes
+import json
+import time
+from contextlib import closing
+from ctypes import wintypes as wt
+from app.backup.windows import x_smart
+from app.core.games import survey_plan
+from app.core.locks import acquire_physical_disk_mutex, release_physical_disk_mutex
+from app.core.paths import check_pause_and_stop
+from app.core.safety import read_temperature131, warn_read113, x_db, x_health, x_json
+from app.core.windows import (
+    AlignedBuffer, FILE_BEGIN, FILE_FLAG_NO_BUFFERING, GENERIC_READ, StopRequested,
+    kernel32, set_prevent_sleep,
+)
+from app.diagnostics.latency import (
+    MAP_N, diag_block, diag_geometry, diag_info, diag_layout, diag_mark, diag_new,
+    diag_open, diag_slots, lat_add,
+)
+from app.diagnostics.performance import bench_pass
+
 def survey_key(d):
     return x_json([d.get(k) for k in ('disk','guid','base','length','sector','total','vol_serial','layout_id')])
 

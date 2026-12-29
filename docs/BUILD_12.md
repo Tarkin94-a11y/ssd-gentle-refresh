@@ -1,10 +1,24 @@
-# Building and testing v13
+# Building and testing v14.0 Preview
 
-Windows 10/11 x64, Python 3.13 x64 and WebView2. Use a clean virtual environment and run build.bat from the repository root. The build checks the generated script, runs the Python suite, builds one portable executable with version resources and generates inventory and checksum files. The v13.2.1 executable is unsigned.
+Use Windows 10/11 x64, Python 3.13 x64 and WebView2. Run `build.bat` from the repository root in a clean virtual environment. It checks the generated script, runs both Python suites, builds a portable executable and generates inventory and checksum files. The local preview is unsigned.
 
 ## Source layout
 
-Edit the 41 units in app/. core houses scanning, telemetry, queues and job orchestration. methods groups V1 replacement, V2 routing, V3 moves and V4 gates. diagnostics, analytics, backup, updater and ui contain the corresponding implementation. Several APIs are separate mixins. The Win32 engine retains a shared namespace for compatibility. Source units are assembled at build time, not imported independently or fetched at runtime.
+Run `python -m app` from the repository root. Both this command and the EXE start at [app/__main__.py](../app/__main__.py). The entry point dispatches normal launches, hidden probes and the update worker through [app/main.py](../app/main.py). In development, settings use the same directory as the standalone script. In a packaged build they continue to use the executable directory subject to the existing fallback rules.
+
+Edit the modules under `app/`. The `core` package handles scanning, telemetry, queues and job orchestration. The `methods` package contains V1 replacement, V2 routing, V3 moves and V4 gates. Diagnostics, analytics, backup, updater and UI each have their own package. Import shared types and state directly from their defining modules. A few function-local imports defer circular dependencies. Keep package initializers free of startup work.
+
+PyInstaller embeds the output of [the UI builder](../tools/ui_bundle.py) in a private module during packaging. The development entry point renders the same document from the UI sources. No loose HTML files are needed beside the EXE.
+
+The optional standalone export still combines modules in dependency order. Register new units in `UNITS` in [assemble.py](../tools/assemble.py). Use explicit `from app.package.module import name` imports without aliases. The exporter removes those imports, so keep top-level names unique and ensure definitions used during import precede their callers.
+
+## Checking the package
+
+Run `python tools/check_package.py` to import each unit in a fresh process. To inspect and start a trusted local build, run `python tools/check_package.py dist/SSDGentleRefresh_v14.0.exe` in a desktop session. This checks embedded modules and HTML, then launches a temporary copy in hidden update-probe mode. It expects the version acknowledgement and a clean exit.
+
+Run `python tools/regression.py --modules` for the package and `python tools/regression.py` for the standalone export. The modular test fixture forwards legacy test patches to all import sites. Only tests use the fixture. Add new tests directly against the relevant modules where possible.
+
+## Updating the standalone export
 
 Run python tools/assemble.py after edits. Review the generated diff, then update the source fingerprint in tests/test_v100.py only after verifying test isolation. The standalone script under src runs with Python and the listed dependencies. Run python tools/assemble.py --check before packaging.
 
