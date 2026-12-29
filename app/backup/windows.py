@@ -1,6 +1,5 @@
 import ctypes
 import json
-import math
 import os
 import re
 import subprocess
@@ -8,7 +7,6 @@ import tempfile
 import threading
 import time
 from ctypes import wintypes as wt
-from app.core.safety import smart_warning, x_health
 from app.core.telemetry import query_drive_telemetry
 from app.core.windows import CREATE_NO_WINDOW, MoveSafetyStop, StopRequested, _tr, kernel32
 
@@ -297,13 +295,3 @@ def x_smart(letter):
         return {k:d.get(k) for k in ('model','serial','temp_c','crit_warning','avail_spare','avail_spare_thresh','pct_used',
               'health_pct','wear_uncertain','tb_read','tb_written','power_on_hours','media_errors','unsafe_shutdowns','nand_writes')}
     except Exception:return {}
-
-def telemetry_fault(sample):
-    # Missing readings alone must not create a persistent hardware alarm.
-    valid={k:v for k,v in sample.items() if type(v) in (float,int) and math.isfinite(v)}
-    return x_health(valid)
-
-def telemetry_message(sample,lang):
-    if telemetry_fault(sample):return smart_warning(lang)
-    return _tr(lang,'SMART nebo teplota nejsou dostupné. Chráněná operace zastavena. Ověř podporu telemetrie.',
-                    'SMART or temperature unavailable. Protected operation stopped. Check telemetry support.')

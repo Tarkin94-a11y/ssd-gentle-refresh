@@ -2,6 +2,10 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v14.0 Preview · Phase 5 · Shared refresh safeguards (local build)
+
+The four methods share one policy for protected paths, method settings and queue identity. The worker checks SMART through the same gate at startup, after Windows checks, during periodic polling and while cooling. A critical SMART reading after a Windows check now reaches the V4 alarm handler immediately. Missing readings alone do not set a persistent hardware alarm. [Verification results](docs/BASELINE_14.md)
+
 ## v14.0 Preview · Phase 4 · Backend split (local build)
 
 The WebView bridge now delegates settings, scheduling, recovery, progress, lifecycle controls, desktop actions, drive diagnostics, report files, Windows protection and TRIM to separate components. Existing UI calls still use the same backend instance and locks.

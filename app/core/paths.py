@@ -1,4 +1,3 @@
-import ctypes
 import json
 import math
 import os
@@ -7,10 +6,10 @@ import threading
 from typing import Any, Dict, List, Set, Tuple
 from app.core.windows import (
     CLOUD_FILE_MASK, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_REPARSE_POINT,
-    IO_REPARSE_TAG_CLOUD, IO_REPARSE_TAG_CLOUD_MASK, MAX_GRAPH_ERRORS, MoveSafetyStop,
-    SYSTEM_DRIVE_PREFIX, SYSTEM_MOVE_PATH_PREFIXES, StopRequested, kernel32,
-    resolve_volume_info,
+    IO_REPARSE_TAG_CLOUD, IO_REPARSE_TAG_CLOUD_MASK, MAX_GRAPH_ERRORS, StopRequested,
+    kernel32, resolve_volume_info,
 )
+
 
 def to_win32_path(path: str) -> str:
     if path.startswith("\\\\.\\"):
@@ -106,63 +105,6 @@ def is_path_under_onedrive(clean_path: str, base_target: str, env_roots: Set[str
         if is_onedrive_dir(part.lower(), acc, env_roots):
             return True
     return False
-
-
-def is_system_move_path(clean_path: str) -> bool:
-    return system_area(clean_path) != 'data'
-
-
-def system_area(path):
-    """Classify a canonical Windows path, including the directory itself."""
-    p = _path_key(path)
-    if not p.startswith(SYSTEM_DRIVE_PREFIX):
-        return 'data'
-    parts = p[len(SYSTEM_DRIVE_PREFIX):].split('\\')
-    top = parts[0]
-    if top in ('boot','efi','bootmgr','bootmgr.efi','bootnxt','bootsect.bak','ntldr','ntdetect.com','boot.ini'):
-        return 'boot'
-    if top == 'recovery':
-        return 'recovery'
-    if top == 'users' and len(parts) >= 3 and parts[2] == 'appdata':
-        return 'move'
-    if (p+'\\').startswith(SYSTEM_MOVE_PATH_PREFIXES):
-        return 'move'
-    return 'data'
-
-
-def policy_path(path, policy):
-    """Project a SUBST or mounted target onto the resolved system volume."""
-    if not policy:
-        return path
-    if not policy['system']:
-        return path
-    p = _path_key(path)
-    root = policy['root'].rstrip('\\')
-    if p == root or p.startswith(root+'\\'):
-        return os.path.join(SYSTEM_DRIVE_PREFIX,policy['relative'],p[len(root):].lstrip('\\'))
-    return p
-
-
-def blocked_area(area, method):
-    return (area == 'boot' or (area == 'recovery' and method != 'safe')
-            or (area == 'move' and method == 'replace'))
-
-
-def check_write_location(handle, policy, replacing):
-    """Use the opened file's normalized volume-relative name, independent of drive letters."""
-    from app.core.safety import x_excluded
-    if not policy:
-        return
-    buf = ctypes.create_unicode_buffer(32768)
-    n = kernel32.GetFinalPathNameByHandleW(handle,buf,len(buf),1)  # VOLUME_NAME_GUID
-    prefix = policy['guid'].rstrip('\\').lower()+'\\'
-    if not 0 < n < len(buf) or not buf.value.lower().startswith(prefix):
-        raise MoveSafetyStop('Cannot verify file volume / Nelze ověřit svazek souboru')
-    if policy['system']:
-        actual = SYSTEM_DRIVE_PREFIX + buf.value[len(prefix):]
-        area = system_area(actual)
-        if blocked_area(area,'replace' if replacing else policy['method']) or x_excluded(actual,policy['filters']):
-            raise MoveSafetyStop('Protected system path / Chráněná systémová cesta')
 
 
 def compute_p5(speeds: List[float]) -> float:

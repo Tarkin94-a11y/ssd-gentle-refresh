@@ -33,3 +33,13 @@ Two hidden WebView2 windows used the same mock backend and a 1390 × 900 window.
 Reference commit `dcf04e8`. All 43 source units imported separately in fresh Python processes. The same 603 regression tests passed on the package and the standalone export. The 480 WebView2 checks passed against the exported document. The tray smoke test passed using the modular backend.
 
 The local preview EXE contained all 43 units and the exact HTML generated from the UI sources. A temporary copy acknowledged v14.0 in hidden startup mode and exited successfully. This probe does not install an update. No live system refresh or destructive disk test was performed.
+
+## Phase 4 - Backend components
+
+Reference commit `bd158c5`. The 68 function and method bodies from the former backend matched their original syntax trees after extraction. Both builds passed 603 Python tests. The 480 WebView checks and tray smoke test passed.
+
+## Phase 5 - Shared policy
+
+Both the Python package and standalone script passed 611 tests each, including eight new backend and safety tests. All 54 source units imported independently. The 480 WebView checks and native tray smoke passed. The local EXE included all units and the expected HTML. A temporary copy passed the hidden startup probe.
+
+A separate comparison against `bd158c5` matched 176 synthetic routing and exclusion cases across four methods, eleven directory types, two link counts and two path forms. Another 768 synthetic cases matched the earlier guard decisions for remaining life, temperature, critical alerts, mandatory monitoring, read/write mode and confirmation. These comparisons cover the decisions themselves. They do not simulate device firmware, live Windows maintenance or interruption of real disk writes. No live system refresh was run.

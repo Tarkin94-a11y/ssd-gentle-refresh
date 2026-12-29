@@ -46,3 +46,24 @@ The GitHub workflow builds a candidate artifact under read-only permissions. The
 GitHub Actions uses a simulated 37 °C reading for the temporary-folder integration and calibration runs. Other SMART fields come from the original telemetry provider. The disposable VHD tests use their own fixtures. Ordinary local runs and the released executable do not use this CI override.
 
 Run `python -X utf8 tools/calibration_scan.py --thermal-test` to exercise the read-only worker with a temporary file and simulated readings. The test checks that the worker pauses at 70 °C, stays paused at 61 °C and resumes at 60 °C before scanning the file. It does not validate physical sensor accuracy.
+
+## Backend and safety rules
+
+[RefreshBackendAPI](../app/core/backend.py) owns the shared state and combines the API classes. Add each new WebView method to one component only. The regression suite checks that the components have no conflicting names.
+
+| Responsibility | Module |
+|---|---|
+| Settings, profiles and saved layout | core/preferences.py |
+| Scheduling and estimates | core/scheduler.py |
+| Recovery journal and verified copies | backup/recovery.py |
+| Progress, graphs and logging | core/progress.py |
+| Shutdown, pause and stop | core/lifecycle.py |
+| Tray, clipboard and folder actions | ui/desktop.py |
+| Threshold probes and drive information | diagnostics/drives.py |
+| History, comparison and export | analytics/files.py |
+| Windows checks and restore point decisions | backup/protection.py |
+| Manual TRIM and its worker | core/trim.py |
+
+[Refresh policy](../app/core/policy.py) normalizes job-local settings, binds exclusions to a volume, validates queue identity and checks protected names. A method selected in the interface can differ from the effective operation. V4 uses Move and retains its own protection policy. Check the opened handle again before writing, even if a path passed earlier checks.
+
+[SMART guards](../app/core/safety.py) distinguish mandatory telemetry from optional monitoring. Wear restrictions apply to writes even when monitoring is optional. [V4](../app/methods/v4_system.py) handles persistent incidents. The worker retains timing, cooldown, cancellation and I/O responsibilities.

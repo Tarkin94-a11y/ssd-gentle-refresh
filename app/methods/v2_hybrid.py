@@ -1,4 +1,4 @@
-from app.core.paths import is_system_move_path, policy_path
+from app.core.policy import is_system_move_path, policy_path
 from app.core.windows import _tr
 
 def route_move12(method,links,path,policy=None):

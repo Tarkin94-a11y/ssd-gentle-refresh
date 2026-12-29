@@ -18,6 +18,7 @@ core/scanner
 core/integrity
 methods/v1_replace
 core/safety
+core/policy
 backup/windows
 methods/v4_system
 core/locking

@@ -6,21 +6,22 @@ import time
 from contextlib import closing
 from typing import Any, Dict, List, Optional
 from app.analytics.budget import GAME_SCOPE_KEYS, GAME_VETO
-from app.backup.windows import telemetry_fault, telemetry_message, x_smart
+from app.backup.windows import x_smart
 from app.core.games import game_options, game_settings
 from app.core.locks import acquire_physical_disk_mutexes, release_physical_disk_mutex
-from app.core.paths import _path_key, blocked_area, policy_path, system_area
+from app.core.policy import configure_method, target_policy, validate_queue, x_preflight
 from app.core.safety import (
-    EXCLUSION_GROUPS, METHOD_SWITCHES, queue_identity, queue_volume, selected_exclusions,
-    smart_warning, write_gate113, x_cluster_size, x_db, x_disk_id, x_health, x_unsafe,
+    guard_sample, telemetry_fault, queue_volume, smart_warning, x_cluster_size, x_db,
+    x_disk_id, x_health,
 )
 from app.core.scanner import _inside_refresh_backup
 from app.core.windows import (
-    MAX_BLOCK_MB, METHOD_LABELS, MoveSafetyStop, THERMAL_DEFAULT_MAX_C, _tr,
-    get_local_drive_letter, parse_float_field, resolve_volume_info, set_prevent_sleep,
+    MAX_BLOCK_MB, MoveSafetyStop, THERMAL_DEFAULT_MAX_C, _tr, get_local_drive_letter,
+    parse_float_field, resolve_volume_info, set_prevent_sleep,
 )
 from app.diagnostics.profiles import profile12
-from app.methods.v4_system import active_hold, v4_age, v4_hold, v4_maintenance, x_preflight
+from app.methods.v4_system import active_hold, v4_age, v4_hold, v4_maintenance
+
 
 class JobAPI:
     def start_job(self, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
@@ -50,33 +51,13 @@ class JobAPI:
 
         raw_cfg=dict(raw_cfg)
         opts=dict(self._opt20)
-        req_method = str(raw_cfg.get("method", "" if raw_cfg.get('apply') else "hybrid"))
-        full4=bool(raw_cfg.get('full4'))
-        measure4=bool(raw_cfg.get('measure4',True))
-        if full4:
-            if req_method!='safe' or opts['selective'] or xmode or raw_cfg.get('ez_defaults') or raw_cfg.get('full_refresh') or raw_cfg.get('data_only4'):
-                return dict(ok=False,error=_tr(self._lang,'V4 Full vyžaduje V4 bez výběru bloků v SSD Lab.','V4 Full requires V4 without SSD Lab selective blocks.'))
-            if not self._admin_mode:
-                return dict(ok=False,error=_tr(self._lang,'Pro V4 Full spusť aplikaci jako správce.','Run as administrator for V4 Full.'))
-            raw_cfg['threshold']=1000  # Full never selects by speed.
-        if req_method not in METHOD_LABELS:
-            return dict(ok=False,error=_tr(self._lang,'Neznámá metoda. Vyber V1–V4.','Unknown method. Select V1–V4.'))
-        if xmode=='VERIFY':
-            opts.update(selective=False,safe=False,history=True)
-        else:
-            opts['safe'] = (req_method == 'safe')
-            if opts['safe']:
-                raw_cfg.update(METHOD_SWITCHES['safe'],thermal_max_c=70)
-            opts['system_exclusions']=bool(raw_cfg.get('system_exclusions'))
-            opts['excluded_groups']=selected_exclusions(raw_cfg, opts['safe'])
-            opts['smart_guard']=bool(raw_cfg.get('smart_guard')) or opts['selective']
-            if opts['selective'] or opts['safe']:
-                raw_cfg.update(auto_trim=opts['auto'] and not opts['safe'],method='move',anti_jitter=True,verify_move_sha=True,thermal_guard=True,skip_onedrive=True)
-        if raw_cfg.get('apply') and opts['diagnostic']:
-            return {'ok':False,'error':_tr(self._lang,'Jen diagnostika','Diagnostics only')}
+        try:
+            req_method = configure_method(raw_cfg, opts, xmode, self._admin_mode, self._lang)
+        except ValueError as exc:
+            return dict(ok=False, error=str(exc))
         method = str(raw_cfg.get("method", "hybrid"))
-        if method not in METHOD_LABELS:
-            return dict(ok=False,error=_tr(self._lang,'Neznámá metoda.','Unknown method.'))
+        full4 = bool(raw_cfg.get('full4'))
+        measure4 = bool(raw_cfg.get('measure4', True))
         apply_mode = bool(raw_cfg.get("apply", False))
         use_dry_queue = bool(apply_mode and raw_cfg.get("use_dry_queue", False))
 
@@ -190,25 +171,10 @@ class JobAPI:
                  or not re.fullmatch(r'[A-Za-z]:\\',vol_info['real_root']))):
             return dict(ok=False,error=_tr(self._lang,'Nelze ověřit cílový svazek.','Cannot verify target volume.'))
         detected = self._ez_volume_info(vol_info)
-        if apply_mode and 'system' not in detected:
-            return dict(ok=False,error=_tr(self._lang,'Nelze určit systémový svazek. Zápis zastaven.','Cannot identify the Windows volume. Write blocked.'))
-        system = detected.get('system') is not False
-        final = _path_key(vol_info.get('final_path') or abs_target)
-        policy = dict(system=system,root=_path_key(abs_target),guid=vol_info.get('vol_guid') or '',
-                      relative=os.path.splitdrive(final)[1].lstrip('\\'),
-                      method='safe' if opts.get('safe') else method)
-        if system and xmode!='VERIFY':
-            # Always protect the live registry and servicing files, even for saved profiles.
-            groups = set(opts.get('excluded_groups',[]))
-            groups.update(('registry','updates'))
-            if raw_cfg.get('system_groups_reviewed') is not True:
-                groups.update(EXCLUSION_GROUPS)
-            opts['excluded_groups'] = [k for k in EXCLUSION_GROUPS if k in groups]
-            if apply_mode and blocked_area(system_area(policy_path(abs_target,policy)),policy['method']):
-                return dict(ok=False,error=_tr(self._lang,'Chráněná cesta. Pro systémové složky spusť nový Scan V4. Boot a EFI se neobnovují.',
-                    'Protected path. Start a new V4 scan for system folders. Boot and EFI are excluded.'))
-        policy['filters'] = dict(safe=bool(opts.get('safe')),exclude=opts.get('exclude',''),
-                                 excluded_groups=opts.get('excluded_groups',[]))
+        try:
+            policy = target_policy(abs_target, vol_info, detected, raw_cfg, opts, xmode, self._lang)
+        except ValueError as exc:
+            return dict(ok=False, error=str(exc))
         if raw_cfg.get('ez_defaults') and not xmode:
             if not apply_mode and raw_cfg.get('live131'):
                 opts['adaptive']=False
@@ -230,10 +196,10 @@ class JobAPI:
         is_remote = (vol_info.get("drive_type") == 4)  # DRIVE_REMOTE
 
         if use_dry_queue:
-            if not queue_volume(vol_info) or dry_meta_snapshot.get('disk')!=queue_volume(vol_info):
-                return dict(ok=False,error=_tr(self._lang,'Svazek se změnil nebo chybí jeho ID. Zopakuj Scan.','Volume changed or ID missing. Repeat Scan.'))
-            if any(not queue_identity(c) for _,c in enabled_pairs):
-                return dict(ok=False,error=_tr(self._lang,'Výběr obsahuje položku bez ověřitelného ID. Zopakuj Scan.','A selected file has no verifiable ID. Repeat Scan.'))
+            try:
+                validate_queue(vol_info, dry_meta_snapshot, enabled_pairs, self._lang)
+            except ValueError as exc:
+                return dict(ok=False, error=str(exc))
         if xmode and raw_cfg.get('planned_volume')!=x_disk_id(vol_info):
             return {'ok':False,'error':_tr(self._lang,'Změna svazku','Volume changed')}
         try:x_preflight(opts,raw_cfg,dry_meta_snapshot,vol_info,self._lang)
@@ -292,12 +258,16 @@ class JobAPI:
             except ValueError as exc:return dict(ok=False,error=str(exc))
             retest4=age>=86400
             smart=x_smart(drive_letter)
-            if x_unsafe(smart):
-                if telemetry_fault(smart):
-                    with closing(x_db(self)) as db:v4_hold(db,x_disk_id(vol_info),smart,'SMART')
-                return dict(ok=False,error=telemetry_message(smart,self._lang))
-            try:write_gate113(smart,raw_cfg.get('wearConfirmed'),self._lang)
-            except MoveSafetyStop as exc:return dict(ok=False,error=str(exc))
+            def hold_fault(sample):
+                if telemetry_fault(sample):
+                    with closing(x_db(self)) as db:
+                        v4_hold(db, x_disk_id(vol_info), sample, 'SMART')
+
+            try:
+                guard_sample(smart, self._lang, writing=True, required=True,
+                             confirmed=raw_cfg.get('wearConfirmed'), on_unsafe=hold_fault)
+            except MoveSafetyStop as exc:
+                return dict(ok=False, error=str(exc))
             if smart['temp_c']>=70:
                 return dict(ok=False,error=smart_warning(self._lang) if x_health(smart) else _tr(self._lang,'Ověř SMART a teplotu pod 70 °C.','Check SMART and temperature below 70 °C.'))
             extra4={}

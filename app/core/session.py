@@ -7,15 +7,14 @@ import uuid
 from collections import deque
 from app.analytics.budget import detail_map, saved_seconds
 from app.analytics.outcomes import low_gain_history, outcome, region_details
-from app.backup.windows import telemetry_message, x_bitlocker, x_smart
+from app.backup.windows import x_bitlocker, x_smart
 from app.core.locking import x_blocks_to_map, x_locked
-from app.core.paths import (
-    blocked_area, check_pause_and_stop, compute_p5, is_cloud_entry, policy_path,
-    system_area, to_win32_path,
-)
+from app.core.policy import policy_path, protected_location
+from app.core.paths import check_pause_and_stop, compute_p5, is_cloud_entry, to_win32_path
 from app.core.safety import (
-    XLoad, _X, _db_object1322, x_boot, x_bucket, x_busy, x_cluster_size, x_db, x_disk_id,
-    x_excluded, x_fingerprint, x_json, x_reference, x_score, x_thread_priority, x_unsafe,
+    telemetry_message, XLoad, _X, _db_object1322, x_boot, x_bucket, x_busy, x_cluster_size,
+    x_db, x_disk_id, x_excluded, x_fingerprint, x_json, x_reference, x_score,
+    x_thread_priority, x_unsafe,
 )
 from app.core.scanner import scan_file_blocks
 from app.core.selection import x_disk_report
@@ -30,6 +29,7 @@ from app.diagnostics.profiles import learn12
 from app.diagnostics.verification import paired12, repeat_warning12
 from app.methods.v2_hybrid import hybrid_report
 from app.methods.v4_system import v4_alarm, v4_excluded, v4_hold, v4_peak, v4_summary
+
 
 class XRun:
     def __init__(self,api,cfg,drive):
@@ -157,8 +157,7 @@ class XRun:
         protected=False
         if policy and policy['system'] and self.cfg.get('xmode')!='VERIFY':
             actual=policy_path(p,policy)
-            protected=(blocked_area(system_area(actual),policy['method'])
-                       or x_excluded(actual,policy['filters']))
+            protected = protected_location(actual, policy)
         if protected:
             self.data['protected_paths']=self.data.get('protected_paths',0)+1
         if protected or x_excluded(p,self.opt):

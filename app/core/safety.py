@@ -270,6 +270,27 @@ def x_unsafe(d):
             return True
     return x_health(d) or not 1 <= (d.get('temp_c') or 0) <= 115 or all(d.get(k) is None for k in ('pct_used','health_pct'))
 
+def telemetry_fault(sample):
+    # Missing readings alone must not create a persistent hardware alarm.
+    valid={k:v for k,v in sample.items() if type(v) in (float,int) and math.isfinite(v)}
+    return x_health(valid)
+
+def telemetry_message(sample,lang):
+    if telemetry_fault(sample):return smart_warning(lang)
+    return _tr(lang,'SMART nebo teplota nejsou dostupné. Chráněná operace zastavena. Ověř podporu telemetrie.',
+                    'SMART or temperature unavailable. Protected operation stopped. Check telemetry support.')
+
+
+def guard_sample(sample, lang, *, writing, required, confirmed=None, on_unsafe=None):
+    """Missing telemetry blocks protected operations. Wear limits apply only to writes."""
+    if required and x_unsafe(sample):
+        if on_unsafe is not None:
+            on_unsafe(sample)
+        raise MoveSafetyStop(telemetry_message(sample, lang))
+    if writing:
+        write_gate113(sample, confirmed, lang)
+
+
 def x_power():
     data=ctypes.create_string_buffer(12)
     return bool(kernel32.GetSystemPowerStatus(data) and data.raw[0]==0)

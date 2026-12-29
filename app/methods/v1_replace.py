@@ -13,7 +13,8 @@ from app.core.integrity import (
 )
 from app.core.launcher import watch_games12
 from app.core.locking import x_guard, x_locked, x_stage_paths
-from app.core.paths import check_pause_and_stop, check_write_location, display_path
+from app.core.paths import check_pause_and_stop, display_path
+from app.core.policy import check_write_location
 from app.core.safety import _X, x_fingerprint, x_phase, x_throttle
 from app.core.windows import (
     AlignedBuffer, CLOUD_FILE_MASK, CREATE_NEW, DEFAULT_LANG, ERROR_ACCESS_DENIED,

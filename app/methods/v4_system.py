@@ -2,13 +2,12 @@ import datetime
 import json
 import math
 import os
-import re
-from app.backup.windows import system32_113, telemetry_fault
-from app.core.paths import (
-    display_path, get_onedrive_env_paths, is_path_under_onedrive, is_system_move_path,
-)
-from app.core.safety import wear113, x_disk_id, x_excluded, x_json, x_unsafe
+from app.backup.windows import system32_113
+from app.core.policy import is_system_move_path
+from app.core.paths import display_path, get_onedrive_env_paths, is_path_under_onedrive
+from app.core.safety import telemetry_fault, wear113, x_excluded, x_json, x_unsafe
 from app.core.windows import _tr
+
 
 def active_hold(db,disk):
     incident=db.execute('select * from integrity131 where disk=? order by stamp limit 1',(disk,)).fetchone()
@@ -102,22 +101,3 @@ def v4_summary(data,lang):
                     ['Move + SHA files / bytes','Matched clusters / map failures','Peak sampled °C','Media errors','Health %','Pending SHA / integrity failures','Partial moves / waiting for Move','Fast on retest / deferred for maintenance'])
     def pair(a,b):return f"{st.get(a,0)} / {st.get(b,0)}"
     return list(zip(labels,[pair('verified_moves','verified_move_bytes'),pair('verified_clusters','map_errors'),data.get('peak_c','—'),change('media_errors'),change('health_pct'),pair('pending_verify','integrity_errors'),pair('partial_moves','waiting_move'),pair('fast4','deferred4')],strict=True))
-
-def x_preflight(opt,raw,meta,vol,lang):
-    apply=bool(raw.get('apply'))
-    if apply and bool((meta or {}).get('full4'))!=bool(raw.get('full4')):
-        raise ValueError(_tr(lang,'Rozsah V4 nesouhlasí s frontou. Opakuj analýzu.','V4 scope differs from queue. Repeat analysis.'))
-    if apply and opt['diagnostic']:raise ValueError(_tr(lang,'Jen diagnostika. APPLY je vypnuté.','Diagnostics only. APPLY disabled.'))
-    strict=opt['safe'] or opt['selective']
-    if apply and meta and not strict and (meta.get('protected') or meta.get('safe') or meta.get('selective')):
-        raise ValueError(_tr(lang,'Chráněná fronta vyžaduje původní režim.','Protected queue requires its original mode.'))
-    if not strict:return
-    if raw.get('full_refresh'):raise ValueError(_tr(lang,'Vypni Full Refresh.','Turn off Full Refresh.'))
-    if apply and (not raw.get('use_dry_queue') or not meta or meta.get('stopped') or not meta.get('protected')
-                 or meta.get('disk')!=x_disk_id(vol) or bool(meta.get('selective'))!=opt['selective']
-                 or meta.get('block_mb')!=int(raw.get('block_mb',16)) or bool(meta.get('safe'))!=opt['safe']):
-        raise ValueError(_tr(lang,'Je nutná dokončená fronta Scanu stejného disku a režimu.','Complete a Scan on this volume with the same protection settings.'))
-    if vol.get('fs_type','').upper()!='NTFS' or vol.get('drive_type')!=3 or not vol.get('vol_guid') or len(vol.get('phys_nums',[]))!=1 or not re.fullmatch(r'[A-Za-z]:\\',vol.get('real_root','')):
-        raise ValueError(_tr(lang,'Vyžadován místní NTFS s písmenem a jediným identifikovaným diskem.','Requires local NTFS with a drive letter and one identified physical disk.'))
-    if apply and opt['safe'] and not meta.get('safe'):raise ValueError(_tr(lang,'Je nutný dokončený Scan v režimu v4 System Safe.','Complete a Scan in v4 System Safe mode first.'))
-    raw.update(method='move',anti_jitter=True,verify_move_sha=True,thermal_guard=True,full_refresh=False,skip_onedrive=True)

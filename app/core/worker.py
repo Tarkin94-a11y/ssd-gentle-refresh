@@ -12,18 +12,18 @@ from contextlib import closing
 from typing import Any, Dict, List, Optional, Set, Tuple
 from app.analytics.budget import GAME_VETO
 from app.analytics.outcomes import region_details
-from app.backup.windows import telemetry_message, windows113, x_smart
+from app.backup.windows import windows113, x_smart
 from app.core.games import game_settings
 from app.core.launcher import watch_games12
 from app.core.locking import x_guard, x_locked
+from app.core.policy import check_write_location
 from app.core.paths import (
-    _path_key, check_pause_and_stop, check_write_location, display_path,
-    get_onedrive_env_paths, is_cloud_entry, is_onedrive_dir, is_path_under_onedrive,
-    load_done_log,
+    _path_key, check_pause_and_stop, display_path, get_onedrive_env_paths, is_cloud_entry,
+    is_onedrive_dir, is_path_under_onedrive, load_done_log,
 )
 from app.core.safety import (
-    _db_object1322, queue_volume, smart_warning, warn_read113, write_gate113, x_clusters,
-    x_db, x_disk_id, x_excluded, x_fingerprint, x_health, x_json, x_phase, x_unsafe,
+    guard_sample, _db_object1322, queue_volume, smart_warning, warn_read113, x_clusters,
+    x_db, x_disk_id, x_excluded, x_fingerprint, x_health, x_json, x_phase,
 )
 from app.core.scanner import (
     _inside_refresh_backup, confirm_slow_zone, iter_eligible_files, scan_file_blocks,
@@ -52,6 +52,7 @@ from app.methods.v4_system import (
     V4Fast, active_hold, v4_age, v4_alarm, v4_data, v4_excluded, v4_hold, v4_maintenance,
     v4_peak,
 )
+
 
 def _trim_volume1322(current,expected,drive):
     return bool(expected.get('vol_guid') and expected.get('phys_nums') and current.get('is_ready')
@@ -274,6 +275,12 @@ class WorkerAPI:
             return _cb
 
         next_maintenance_check=0
+        def check_sample(sample):
+            required = bool(session and (session.strict or (apply_mode and session.opt.get('smart_guard'))))
+            guard_sample(sample, lang, writing=apply_mode, required=required,
+                         confirmed=cfg.get('wearConfirmed'),
+                         on_unsafe=lambda value: v4_alarm(session, value, 'SMART / temperature'))
+
         def check_thermal_guard(cur_file: str, force_now: bool = False, sample=None) -> None:
             nonlocal last_thermal_check_t
             if not target_drive_letter or (not apply_mode and not thermal_guard):
@@ -292,10 +299,7 @@ class WorkerAPI:
             stats["current_c"]=temp_c
             if temp_c:stats["peak_c"]=max(stats.get("peak_c") or 0,temp_c)
             v4_peak(session,tel)
-            if session and (session.strict or (apply_mode and session.opt.get('smart_guard'))) and x_unsafe(tel):
-                v4_alarm(session,tel,'SMART / temperature')
-                raise MoveSafetyStop(telemetry_message(tel,lang))
-            if apply_mode:write_gate113(tel,cfg.get('wearConfirmed'),lang)
+            check_sample(tel)
             if not thermal_guard:return
             if temp_c is None or temp_c < thermal_max_c:
                 return
@@ -326,10 +330,7 @@ class WorkerAPI:
                     v4_peak(session,tel2)
                     t2 = tel2.get("temp_c")
                     stats["current_c"]=t2
-                    if session and (session.strict or (apply_mode and session.opt.get("smart_guard"))) and x_unsafe(tel2):
-                        v4_alarm(session,tel2,'SMART / temperature')
-                        raise MoveSafetyStop(telemetry_message(tel2,lang))
-                    if apply_mode:write_gate113(tel2,cfg.get('wearConfirmed'),lang)
+                    check_sample(tel2)
                     if t2 is None:
                         none_streak += 1
                         if none_streak < 3:
@@ -546,19 +547,11 @@ class WorkerAPI:
                 if apply_mode and active_hold(session.db,session.disk):
                     raise RuntimeError('SMART · Scan V4')
                 warn_read113(self,sm,session.data)
-                if session.opt['safe'] and x_unsafe(sm):
-                    v4_alarm(session,sm,'SMART / temperature')
-                    raise MoveSafetyStop(telemetry_message(sm,lang))
+                check_sample(sm)
                 if not apply_mode and thermal_guard:
-                    check_thermal_guard(target_path,force_now=True,sample=sm)
-                if apply_mode:write_gate113(sm,cfg.get('wearConfirmed'),lang)
+                    check_thermal_guard(target_path, force_now=True, sample=sm)
                 if x_health(sm):
-                    if apply_mode and (session.strict or session.opt.get('smart_guard')):
-                        raise RuntimeError(smart_warning(lang))
                     emit(smart_warning(lang)+'\n','warn')
-                if apply_mode and (session.strict or session.opt.get('smart_guard')) and x_unsafe(sm):
-
-                    raise RuntimeError(_tr(lang,'SMART nebo teplota chybí, případně disk hlásí problém. Zápis zablokován.','SMART or temperature unavailable or drive warning. Writes blocked.'))
                 if win_plan:
                     if (sm.get('temp_c') or 0)>=thermal_max_c:raise MoveSafetyStop('Windows · '+str(thermal_max_c)+' °C')
                     if x_disk_id(resolve_volume_info(target_path))!=win_plan['guid']:raise MoveSafetyStop('Windows · volume')
@@ -566,9 +559,7 @@ class WorkerAPI:
                     check_pause_and_stop(self._stop_event,self._pause_event)
                     if x_disk_id(resolve_volume_info(target_path))!=win_plan['guid']:raise MoveSafetyStop('Windows · volume')
                     fresh=x_smart(target_drive_letter)
-                    write_gate113(fresh,cfg.get('wearConfirmed'),lang)
-                    if (session.strict or session.opt.get('smart_guard')) and x_unsafe(fresh):
-                        raise MoveSafetyStop(telemetry_message(fresh,lang))
+                    check_sample(fresh)
                     if (fresh.get('temp_c') or 0)>=thermal_max_c:raise MoveSafetyStop('Windows · '+str(thermal_max_c)+' °C')
                     if session.opt['safe'] and not cfg.get('data_only4') and v4_maintenance():
                         raise MoveSafetyStop(_tr(lang,'Po kontrole probíhá údržba Windows. Vyčkej a zopakuj kontrolu.','Windows maintenance after check. Wait and review again.'))
