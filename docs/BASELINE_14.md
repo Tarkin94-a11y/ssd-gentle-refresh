@@ -19,3 +19,9 @@ python -X utf8 tools/tray_smoke.py
 The smoke test exercised a real WebView2 window and Windows Forms notification icon with simulated task state. It checked hiding, progress, pause/resume, restoring, reopening, idle exit and disposal. Separate tests check Explorer absence, busy locks, TRIM, stopping and a single completion notification. No live system refresh was run. The preview EXE was built locally. The UI tests ran from source.
 
 Phase 1 retains the assembled single-file build. The new tray unit has no disk I/O or refresh logic. Subsequent architecture changes can be tested against the reference before replacing the assembler.
+
+## Phase 2 · UI split
+
+The UI reference is local commit `1b761c4`. 603 Python tests and 480 WebView2 checks passed. All 325 original entries in each language retained their values. The assembled UI has 1,027 entries per language, including the help page.
+
+Two hidden WebView2 windows used the same mock backend and a 1390 × 900 window. Visible text, titles, element positions, dimensions and foreground and background colors matched for Wizard and Pro, light and dark themes, and Czech and English. This comparison covered the initial views. It did not compare animated canvas pixels or simulate a live refresh. The embedded HTML in the local EXE matched the tested document.

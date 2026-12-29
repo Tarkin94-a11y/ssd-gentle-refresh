@@ -2,6 +2,10 @@
 import hashlib
 from pathlib import Path
 import sys
+if __package__:
+    from .ui_bundle import render_ui
+else:
+    from ui_bundle import render_ui
 ROOT=Path(__file__).resolve().parents[1]
 UNITS="""\
 core/windows
@@ -46,11 +50,15 @@ core/jobs
 core/worker
 core/backend
 ui/tray
-ui/webview
 main
 """.split()
 def build():
-    source='\n\n'.join((ROOT/'app'/(name+'.py')).read_text('utf8') for name in UNITS)
+    units=[(ROOT/'app'/(name+'.py')).read_text('utf8') for name in UNITS]
+    html=render_ui()
+    # Keep one literal for the portable script and the isolated WebView test harness.
+    literal = 'r"""'+html+'"""' if '"""' not in html else repr(html)
+    units.insert(UNITS.index('main'), 'HTML_UI = '+literal+'\n')
+    source='\n\n'.join(units)
     p=ROOT/'src/ssd_gentle_refresh_v14.0_webview.py'
     compile(source,str(p),'exec')
     raw=source.encode()

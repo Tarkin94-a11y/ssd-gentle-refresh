@@ -54,7 +54,7 @@ def test():
         if result:break
     if not result:print(w.evaluate_js("window.whereTest"))
     print(len(result) if isinstance(result,list) else result)
-    done=isinstance(result,list) and len(result)==474
+    done=isinstance(result,list) and len(result)==480
  except Exception:traceback.print_exc()
  finally:w.destroy()
 with tempfile.TemporaryDirectory() as d:webview.start(test,gui='edgechromium',storage_path=d)

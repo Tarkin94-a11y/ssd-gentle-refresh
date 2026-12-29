@@ -1,0 +1,26 @@
+/* Pro sidebar */
+#methodSelect,.pro-hidden{display:none!important}
+body:not(.ui-ez) .workspace{grid-template-columns:clamp(314px,26vw,366px) minmax(0,1fr)}
+body:not(.ui-ez) .sidebar-scroll{padding:10px 12px;gap:7px;overflow-x:hidden}
+body:not(.ui-ez) .sec-title{font-size:10.5px;margin-bottom:4px}
+body:not(.ui-ez) .toggle-row{background:transparent;padding:5px 2px}
+body:not(.ui-ez) .toggle-text,.fold11 summary{font-size:12px}
+body:not(.ui-ez) .toggle-row:hover{background:var(--surface-2)}
+body:not(.ui-ez) .top-actions{flex-wrap:wrap;gap:5px}
+body:not(.ui-ez) .method-choices button{text-transform:uppercase;padding:6px}
+#methodCard{border-left:3px solid var(--accent);padding:7px 10px;background:var(--surface-2);border-radius:5px;font-size:12px;line-height:1.45}
+#methodCard .mini-link{float:right;font-size:11px;margin-left:6px}
+#methodNotice,#methodDesc,#profile11{font-size:11px;color:var(--text-muted);line-height:1.45}
+#profile11:not(:empty){margin-top:4px;color:var(--accent)}
+.fold11{border-top:1px solid var(--border)}
+.fold11>summary{cursor:pointer;font-weight:600;padding:7px 0 2px}
+.fold11[open]>summary{color:var(--accent);padding-bottom:8px}
+.fold11 output{float:right;color:var(--text-muted);font:11px var(--font-mono)}
+.lock11 .toggle-text:after{content:" 🔒";font-size:10px}
+
+.num-grid{align-items:end;grid-template-columns:repeat(2,minmax(0,1fr))}
+.num-grid label{flex-wrap:wrap;gap:2px;align-items:center}
+#foldrefresh.warn11>summary{color:var(--amber)}
+body.writing11:not(.ui-ez) #btnStart{background:#ffb454;color:#291805;border-color:transparent}
+body.writing11 #methodCard{border-left-color:var(--amber)}
+@media(max-width:1180px){.top-actions .btn-sm{padding-inline:6px}.top-actions{min-width:0}}

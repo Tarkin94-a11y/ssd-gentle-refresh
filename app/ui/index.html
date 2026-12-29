@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="cs" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SSD Gentle Refresh v14.0 Preview</title>
+<style>
+/* @include css/theme.css */
+/* @include css/controls.css */
+/* @include css/sidebar.css */
+/* @include css/results.css */
+/* @include css/wizard.css */
+/* @include css/seasonal.css */
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Top Bar -->
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 15h4"/><circle cx="16.5" cy="12" r="2"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v14.0</span></div>
+        <div id="brandSub" class="brand-sub" data-i18n="brandSub">{{brandSub}}</div>
+      </div>
+    </div>
+    <div id="holidayStage" aria-hidden="true"><canvas id="sky131"></canvas><div id="garland13"></div></div><div class="top-actions">
+<button class="btn btn-sm" id="resetDefaults" onclick="resetDefaults()" data-i18n="resetLabel">{{resetLabel}}</button>
+<button class="btn btn-sm" id="updateNow11" onclick="updateNow11()">{{language.updates}}</button>
+<button class="btn btn-sm" id="labBtn" onclick="labOpen()" style="color:var(--accent)">SSD Lab</button>
+      <span id="adminBadge" class="badge"><span class="dot"></span><span id="adminBadgeText" data-i18n="checkingRights">{{checkingRights}}</span></span>
+      <span id="privBadge" class="badge" style="display:none;"></span>
+      <div class="lang-switch ui-mode-switch" role="group" aria-label="Mode">
+        <button id="modeEz" class="lang-btn" onclick="setUiMode('ez')" data-i18n="modeEz" data-i18n-title="modeEzTitle" title="{{initial.modeEzTitle}}">{{initial.modeEz}}</button>
+        <button id="modeAdv" class="lang-btn active" onclick="setUiMode('advanced')" data-i18n="modeAdv" data-i18n-title="modeAdvTitle" title="{{initial.modeAdvTitle}}">{{modeAdv}}</button>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button id="langCs" class="lang-btn active" onclick="setLanguage('cs')" title="Čeština">CS</button>
+        <button id="langEn" class="lang-btn" onclick="setLanguage('en')" title="English">EN</button>
+      </div>
+      <button type="button" class="btn btn-icon" id="holiday13" aria-pressed="false" onclick="holiday13Toggle()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 2L5 10H8L3 16H7L2 20H22L17 16H21L16 10H19Z M12 20V23"/></svg></button>
+      <button id="btnTray" type="button" class="btn btn-icon" data-i18n-title="trayTitle" aria-label="{{trayTitle}}" onclick="hideTray14()"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m-5-5 5 5 5-5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg></button>
+      <button id="btnTheme"   class="btn btn-icon" data-i18n-title="themeTitle" title="{{themeTitle}}" onclick="toggleTheme()"></button>
+      <button id="btnDiag" class="btn btn-sm" data-i18n="btnDiag" data-i18n-title="btnDiagTitle" title="{{initial.btnDiagTitle}}" onclick="openDiagnostics()">{{btnDiag}}</button>
+      <button id="btnRefreshDrives" class="btn btn-sm" data-i18n="btnDrives" data-i18n-title="btnDrivesTitle" title="{{btnDrivesTitle}}" onclick="refreshDrives()">{{btnDrives}}</button>
+    </div>
+  </header>
+
+  <!-- Live NVMe Drive Cards -->
+  <section id="drivesStrip" class="drives-strip"></section>
+
+  <!-- Main Workspace -->
+  <section id="guide13"></section>
+  <div class="workspace">
+    <!-- Left Sidebar: Controls -->
+    <aside class="panel">
+      <div class="sidebar-scroll">
+        <div>
+          <div class="sec-title"><span data-i18n="secTarget">{{secTarget}}</span></div>
+          <div class="row-inline">
+            <select id="ezDrive" class="select ez-only" aria-label="Disk" onchange="if(this.value)selectDrive(this.value)"></select>
+            <input id="targetInput" class="input input-mono" value="C:\" data-i18n-placeholder="targetPlaceholder" placeholder="{{targetPlaceholder}}"
+              data-i18n-hint="hintTarget" data-hint="">
+            <button id="btnBrowse" class="btn btn-sm" onclick="browseFolder()" data-i18n="btnBrowse" data-i18n-hint="hintBrowse" data-hint="">{{btnBrowse}}</button>
+          </div>
+        <div id="gameBar" style="min-width:0;margin-top:5px">
+          <div class="row-inline">
+            <button type="button" class="btn btn-sm" id="gameEdit" onclick="openGames()">{{games.game_mode}}</button>
+            <label style="display:flex;align-items:center;gap:4px;cursor:pointer;font-size:12px"><input type="checkbox" id="gameOnly" onchange="toggleArchives(this.checked)"><span id="gameOnlyLabel">{{games.archives_only}}</span></label>
+            <button type="button" class="btn btn-sm" id="gameOff" onclick="clearGames()">×</button>
+          </div>
+          <div id="gameInfo" aria-live="polite" style="font-size:11px;color:var(--accent);overflow-wrap:anywhere"></div>
+        </div>
+        </div>
+
+        <div>
+          <div class="sec-title"><span data-i18n="secMode">{{secMode}}</span></div>
+          <div class="segmented">
+            <button id="segDry" class="seg-btn active" onclick="setMode(false)" data-i18n="segDry" data-i18n-hint="hintSegDry" data-hint="">{{segDry}}</button>
+            <button id="segApply" class="seg-btn apply" onclick="setMode(true)" data-i18n="segApply" data-i18n-hint="hintSegApply" data-hint="">{{segApply}}</button>
+          </div>
+          <button type="button" class="btn btn-sm adv-only" style="width:100%;margin-top:5px;color:var(--accent)" id="scanAllFiles" onclick="scanAllAvailable()">{{initial.scan_all_files}}</button>
+          <div id="queueCard"  class="queue-card" data-i18n-hint="hintQueueCard" data-hint="">
+            <label class="queue-main">
+              <input id="chkUseDryQueue" type="checkbox" onchange="onQueueToggle()">
+              <div class="queue-info">
+                <div id="queueTitle" class="queue-title">{{initial.from_scan_only_files}}</div>
+                <div id="queueSub" class="queue-sub"></div>
+              </div>
+            </label>
+            <button id="btnClearQueue" class="queue-clear" data-i18n-title="btnClearQueueTitle" title="{{btnClearQueueTitle}}" onclick="clearDryQueue()">×</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title adv-only"><span data-i18n="secPresets">{{secPresets}}</span><button id="btnSaveProfile" class="mini-link adv-only" onclick="saveCurrentProfile()" data-i18n="btnSaveProf" data-i18n-hint="hintSaveProf" data-hint="">{{btnSaveProf}}</button></div>
+          <div class="preset-grid adv-only">
+            <button class="preset-chip" id="preG5" onclick="applyPreset(3500,8,'replace',false,false,null,null)" data-i18n-hint="hintPreG5" data-hint="">Gen5</button>
+            <button class="preset-chip" id="preG4" onclick="applyPreset(2500,8,'replace',false,false,null,null)" data-i18n-hint="hintPreG4" data-hint="">Gen4</button>
+            <button class="preset-chip" id="preG3" onclick="applyPreset(1500,8,'replace',false,false,null,null)" data-i18n-hint="hintPreG3" data-hint="">Gen3</button>
+            <button class="preset-chip" id="preSata" onclick="applyPreset(250,4,'replace',false,false,null,null)" data-i18n-hint="hintPreSata" data-hint="">SATA</button>
+            <button class="preset-chip" id="preOS" onclick="applyPreset(1000,4,'safe',true,false,'C:\\',true)" data-i18n-hint="hintPreOS" data-hint="">OS C:</button>
+            <button class="preset-chip" id="preFull" onclick="applyPreset(1000,0,'move',true,true,'C:\\',true)" data-i18n-hint="hintPreFull" data-hint="">Full C:</button>
+          </div>
+          <div id="customProfBar" class="prof-bar adv-only" style="display:none;">
+            <select id="customProfSelect" class="select" onchange="loadSelectedCustomProfile()"></select>
+            <button id="btnDelProfile" class="prof-mini-btn" data-i18n-title="btnDelProfTitle" title="{{btnDelProfTitle}}" onclick="deleteSelectedCustomProfile()">×</button>
+          </div>
+        </div>
+
+        <div class="adv-only">
+          <div class="sec-title"><span data-i18n="secMethod">{{secMethod}}</span></div>
+          <select id="methodSelect" class="select" data-i18n-hint="hintMethod" data-hint="">
+            <option value="replace" data-i18n="optReplace">{{optReplace}}</option>
+            <option value="hybrid" data-i18n="optHybrid">{{optHybrid}}</option>
+            <option value="move" data-i18n="optMove">{{optMove}}</option>
+            <option value="safe" data-i18n="optSafe">{{optSafe}}</option>
+          </select>
+<div class="method-choices"><button class="btn" type="button" data-method-choice="replace" onclick="chooseMethod('replace')" aria-pressed="false">v1</button><button class="btn" type="button" data-method-choice="hybrid" onclick="chooseMethod('hybrid')" aria-pressed="false">v2</button><button class="btn" type="button" data-method-choice="move" onclick="chooseMethod('move')" aria-pressed="false">v3</button><button class="btn" type="button" data-method-choice="safe" onclick="chooseMethod('safe')" aria-pressed="false">v4</button></div><div id="methodNotice"></div>
+        </div>
+
+        <div class="num-grid">
+          <div class="field">
+            <label><span data-i18n="lblThresh">{{lblThresh}}</span> <span style="display:inline-flex;gap:5px;align-items:center;"><span id="p5Preview" class="p5-hint">P5: 600</span><button id="btnProbeThresh" class="mini-link" onclick="auto131()" data-i18n-hint="hintProbe" data-hint="">Auto</button></span></label>
+            <input id="thresholdInput" class="input input-mono" value="1000" oninput="updateP5();scheduleSaveConfig()" data-i18n-hint="hintThresh" data-hint="">
+          </div>
+          <div class="field adv-only">
+            <label data-i18n="lblMinSize">{{lblMinSize}}</label>
+            <input id="minSizeInput" class="input input-mono" value="4" data-i18n-hint="hintMinSize" data-hint="">
+          </div>
+          <div class="field adv-only">
+            <label data-i18n="lblTbw">{{lblTbw}}</label>
+            <input id="maxWriteInput" class="input input-mono" value="120" data-i18n-hint="hintTbw" data-hint="">
+          </div>
+          <div class="field adv-only">
+            <label data-i18n="lblBlock">{{lblBlock}}</label>
+            <input id="blockMbInput" class="input input-mono" value="16" data-i18n-hint="hintBlock" data-hint="">
+          </div>
+        </div>
+
+        <button class="btn ez-only" id="quick12" onclick="quickOpen()">Quick Scan</button>
+        <div class="adv-only" id="scope12" style="font-size:11px;color:var(--accent);overflow-wrap:anywhere"></div>
+        <div id="ezMethod"  class="ez-only" aria-live="polite"></div>
+
+
+
+
+
+
+
+
+
+
+
+
+        <div class="adv-only">
+          <div class="sec-title"><span data-i18n="secWhat">{{secWhat}}</span></div>
+          <div class="toggles">
+            <label class="toggle-row" data-i18n-hint="hintSystem" data-hint="">
+              <div><div class="toggle-text" data-i18n="togSystem">{{togSystem}}</div></div>
+              <span class="switch"><input id="chkSystem" type="checkbox" checked><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintFull" data-hint="">
+              <div><div class="toggle-text" data-i18n="togFull">{{togFull}}</div></div>
+              <span class="switch"><input id="chkFull" type="checkbox"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintVerifySha" data-hint="">
+              <div><div class="toggle-text" data-i18n="togVerifySha">{{togVerifySha}}</div></div>
+              <span class="switch"><input id="chkVerifySha" type="checkbox" checked><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintAvgOnly" data-hint="">
+              <div><div class="toggle-text" data-i18n="togAvgOnly">{{togAvgOnly}}</div></div>
+              <span class="switch"><input id="chkAvgOnly" type="checkbox" onchange="updateP5();scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintAutoTrim" data-hint="">
+              <div><div class="toggle-text" data-i18n="togAutoTrim">{{togAutoTrim}}</div></div>
+              <span class="switch"><input id="chkAutoTrim" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="adv-only">
+          <div class="sec-title"><span data-i18n="secFilters">{{secFilters}}</span></div>
+          <div class="toggles">
+
+            <label class="toggle-row" data-i18n-hint="hintMapping">
+              <span class="toggle-text" data-i18n="togMapping"></span>
+              <span class="switch"><input id="chkMapping" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintContiguous">
+              <span class="toggle-text" data-i18n="togContiguous"></span>
+              <span class="switch"><input id="chkContiguous" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintRetryLocked">
+          <span class="toggle-text" data-i18n="togRetryLocked"></span>
+          <span class="switch"><input id="chkRetryLocked" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+        </label>
+        <label class="toggle-row" data-i18n-hint="hintFallback">
+              <span class="toggle-text" data-i18n="togFallback"></span>
+              <span class="switch"><input id="chkFallback" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintExclude">
+              <span class="toggle-text" data-i18n="togExclude"></span>
+              <span class="switch"><input id="chkExclude" type="checkbox" onchange="selectAllGroups(this.checked);scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <details id="groupDetails">
+              <summary><span data-i18n="groupTitle"></span> <b id="groupCount"></b></summary>
+              <div class="toggles">              <label class="toggle-row"><span class="toggle-text" data-i18n="group_db"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="db" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label>
+              <label class="toggle-row"><span class="toggle-text" data-i18n="group_vhd"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="vhd" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label>
+              <label class="toggle-row"><span class="toggle-text" data-i18n="group_vm"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="vm" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label>
+              <label class="toggle-row"><span class="toggle-text" data-i18n="group_mail"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="mail" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label>
+              <label class="toggle-row"><span class="toggle-text" data-i18n="group_browser"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="browser" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label>
+              <label class="toggle-row"><span class="toggle-text" data-i18n="group_registry"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="registry" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label>
+              <label class="toggle-row"><span class="toggle-text" data-i18n="group_updates"></span>
+                <span class="switch"><input type="checkbox" data-exclusion="updates" onchange="syncGroupCount();scheduleSaveConfig()"><span class="slider"></span></span>
+              </label></div>
+              <p class="toggle-sub" data-i18n="groupNote"></p>
+            </details>
+            <label class="toggle-row" data-i18n-hint="hintSmart">
+              <span class="toggle-text" data-i18n="togSmart"></span>
+              <span class="switch"><input id="chkSmart" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintJitter" data-hint="">
+              <div><div class="toggle-text" data-i18n="togJitter">{{togJitter}}</div></div>
+              <span class="switch"><input id="chkJitter" type="checkbox" checked onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <div class="toggle-row" data-i18n-hint="hintThermal" data-hint="">
+              <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;"><label class="toggle-text" for="chkThermal" data-i18n="togThermal" style="cursor:pointer;">{{togThermal}}</label><input id="thermalMaxInput" class="inline-temp" value="70" data-i18n-title="thermalInputTitle" title="{{thermalInputTitle}}" onchange="scheduleSaveConfig()"><label for="chkThermal" style="flex:1;font-size:10px;color:var(--text-dim);cursor:pointer;">°C</label></div>
+              <label class="switch" for="chkThermal" style="cursor:pointer;"><input id="chkThermal" type="checkbox" checked onchange="scheduleSaveConfig()"><span class="slider"></span></label>
+            </div>
+            <label class="toggle-row" data-i18n-hint="hintOneDrive" data-hint="">
+              <div><div class="toggle-text" data-i18n="togOneDrive">{{togOneDrive}}</div></div>
+              <span class="switch"><input id="chkOneDrive" type="checkbox" checked onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row" data-i18n-hint="hintIgnoreLog" data-hint="">
+              <div><div class="toggle-text" data-i18n="togIgnoreLog">{{togIgnoreLog}}</div></div>
+              <span class="switch"><input id="chkIgnoreLog" type="checkbox" onchange="scheduleSaveConfig()"><span class="slider"></span></span>
+            </label>
+          </div>
+        </div>
+
+        <div id="hintBox" class="hint-box"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="action-main">
+          <button id="btnStart" class="btn btn-primary" onclick="onStartClick()">{{initial.start}}</button>
+          <button id="btnPause" class="btn" disabled onclick="togglePause()">{{btnPause}}</button>
+          <button id="btnStop" class="btn btn-danger" disabled onclick="stopJob()" data-i18n="btnStop">{{btnStop}}</button>
+        </div>
+        <div class="action-sec">
+          <button id="btnTrim" class="btn btn-accent btn-sm" onclick="runTrim()">TRIM (defrag /L)</button>
+          <button id="btnOpenFolder" class="btn btn-sm" onclick="openAppFolder()" data-i18n="btnFolder" data-i18n-title="btnFolderTitle" title="{{btnFolderTitle}}">{{btnFolder}}</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Right Content -->
+    <main class="right-col">
+      <!-- KPI + Progress -->
+      <section class="panel kpi-panel">
+        <div class="kpi-grid">
+          <div class="kpi acc">
+            <div class="kpi-lbl" data-i18n="kpiScanned">{{kpiScanned}}</div>
+            <div id="kpiScanned" class="kpi-val">0</div>
+            <div id="kpiScannedBytes" class="kpi-sub">0.00 GiB</div>
+          </div>
+          <div class="kpi cold">
+            <div class="kpi-lbl" data-i18n="kpiCold">{{kpiCold}}</div>
+            <div id="kpiCold" class="kpi-val">0</div>
+            <div id="kpiColdBytes" class="kpi-sub">0.00 GiB</div>
+          </div>
+          <div class="kpi ok">
+            <div class="kpi-lbl" data-i18n="kpiRefreshed">{{kpiRefreshed}}</div>
+            <div id="kpiRefreshed" class="kpi-val">0</div>
+            <div id="kpiRefreshedSub" class="kpi-sub">0.00 GiB · Move 0</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-lbl" data-i18n="kpiJitter">{{kpiJitter}}</div>
+            <div id="kpiJitter" class="kpi-val">0</div>
+            <div id="kpiJitterBytes" class="kpi-sub">0.00 GiB</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-lbl" data-i18n="kpiSkipped">{{kpiSkipped}}</div>
+            <div id="kpiSkipped" class="kpi-val">0</div>
+            <div id="kpiSkippedSub" class="kpi-sub">TBW 0 · Cloud 0</div>
+          </div>
+          <div id="kpiErrCard" class="kpi">
+            <div class="kpi-lbl" data-i18n="kpiErrors">{{kpiErrors}}</div>
+            <div id="kpiErrors" class="kpi-val">0</div>
+            <div id="kpiErrSub" class="kpi-sub">SHA ok</div>
+          </div>
+        </div>
+
+        <div class="status-bar">
+          <span id="statusMsg" class="status-msg">{{readyDot}}</span>
+          <span id="statusFile" class="status-file"></span>
+        </div>
+        <div id="progMeta" class="prog-meta">
+          <span id="progLeft">{{readyToRun}}</span>
+          <span id="progRight"></span>
+        </div>
+        <div id="progTrack" class="prog-track"><div id="progBar" class="prog-bar"></div></div>
+        <div id="tbwTrack" class="tbw-track"><div id="tbwBar" class="tbw-bar"></div></div>
+      </section>
+
+      <!-- Tabs Panel -->
+      <section class="panel" style="flex:1;">
+        <div class="tab-header">
+          <div class="tabs">
+            <button class="tab-btn active" data-tab="graph" onclick="switchTab('graph')" data-i18n="tabGraph">{{tabGraph}}</button>
+            <button id="tabBtnHeatmap" class="tab-btn" data-tab="heatmap" onclick="switchTab('heatmap')" data-i18n="tabHeatmap">{{tabHeatmap}}</button>
+            <button id="tabBtnQueue" class="tab-btn" data-tab="queue" onclick="switchTab('queue')">{{initial.queue}}</button>
+            <button class="tab-btn" data-tab="console" onclick="switchTab('console')" data-i18n="tabConsole">{{tabConsole}}</button>
+            <button class="tab-btn" data-tab="history" onclick="switchTab('history')" data-i18n="tabHistory">{{tabHistory}}</button>
+            <button class="tab-btn" data-tab="help" onclick="switchTab('help')" data-i18n="tabHelp">{{tabHelp}}</button>
+          </div>
+          <div id="tabRightInfo" style="font-size:11px;color:var(--text-dim);font-family:var(--font-mono);"></div>
+        </div>
+
+        <!-- TAB: GRAPH -->
+        <div id="tab-graph" class="tab-body active">
+          <div class="graph-toolbar">
+            <div class="graph-controls">
+              <label class="chk-pill"><input type="radio" name="xAxis" value="gib" checked onchange="drawGraph()"> <span data-i18n="gAxisGib">{{gAxisGib}}</span></label>
+              <label class="chk-pill"><input type="radio" name="xAxis" value="idx" onchange="drawGraph()"> <span data-i18n="gAxisIdx">{{gAxisIdx}}</span></label>
+              <span style="width:1px;height:14px;background:var(--border-strong);"></span>
+              <label class="chk-pill"><input id="gAvg" type="checkbox" checked onchange="drawGraph()"> Avg</label>
+              <label class="chk-pill"><input id="gP5" type="checkbox" checked onchange="drawGraph()"> P5</label>
+              <label class="chk-pill"><input id="gAfter" type="checkbox" checked onchange="drawGraph()"> <span data-i18n="gAfter">{{gAfter}}</span></label>
+              <label class="chk-pill"><input id="gThresh" type="checkbox" checked onchange="drawGraph()"> <span data-i18n="gThresh">{{gThresh}}</span></label>
+              <label class="chk-pill"><input id="gOnlyCold" type="checkbox" onchange="drawGraph()"> <span data-i18n="gOnlyCold">{{gOnlyCold}}</span></label>
+            </div>
+            <div class="row-inline">
+              <button id="btnResetZoom" class="btn btn-sm" style="display:none;" onclick="resetGraphZoom()" data-i18n="btnResetZoom">{{btnResetZoom}}</button>
+              <button id="btnCompareCsv" class="btn btn-sm" onclick="loadCompareCsv()" data-i18n="btnCompareCsv" data-i18n-title="btnCompareCsvTitle" title="{{btnCompareCsvTitle}}">{{btnCompareCsv}}</button>
+              <button id="btnClearCompare" class="btn btn-sm" style="display:none;" data-i18n-title="btnClearCompareTitle" title="{{btnClearCompareTitle}}" onclick="clearCompareCsv()">×</button>
+              <button class="btn btn-sm" onclick="exportCsv()" data-i18n="btnExportCsv">{{btnExportCsv}}</button>
+              <button class="btn btn-sm" onclick="exportPng()" data-i18n="btnSavePng">{{btnSavePng}}</button>
+            </div>
+          </div>
+          <div id="graphSummary" class="summary-line"></div>
+          <div id="compareSummary" class="compare-line"></div>
+          <div class="canvas-wrap">
+            <canvas id="speedCanvas"></canvas>
+            <div id="chartTip" class="chart-tip"></div>
+          </div>
+        </div>
+
+        <!-- TAB: HEATMAP (moved from SSD Lab) -->
+        <div id="tab-heatmap" class="tab-body">
+          <div id="hmBody" class="hm-body"></div>
+          <div id="hmNote" class="hm-note" role="status"></div>
+        </div>
+
+        <!-- TAB: QUEUE -->
+        <div id="tab-queue" class="tab-body">
+          <div class="hist-toolbar" style="flex-wrap:wrap;">
+            <div class="row-inline" style="flex:1;min-width:200px;max-width:340px;">
+              <input id="queueSearch" class="input" data-i18n-placeholder="queueSearchPh" placeholder="{{queueSearchPh}}" oninput="renderQueueTable()">
+            </div>
+            <div class="row-inline" style="flex-wrap:wrap;">
+              <select id="queueSortSelect" class="select" style="width:auto;padding:4px 8px;font-size:11.5px;" onchange="onQueueSortChange()">
+                <option value="avg_asc" data-i18n="qSortAvg">{{qSortAvg}}</option>
+                <option value="p5_asc" data-i18n="qSortP5">{{qSortP5}}</option>
+                <option value="size_desc" data-i18n="qSortSizeDesc">{{qSortSizeDesc}}</option>
+                <option value="size_asc" data-i18n="qSortSizeAsc">{{qSortSizeAsc}}</option>
+                <option value="path_asc" data-i18n="qSortPath">{{qSortPath}}</option>
+              </select>
+              <button id="btnQAll" class="btn btn-sm" onclick="queueSelectAll(true)" data-i18n="qBtnAll">{{qBtnAll}}</button>
+              <button id="btnQNone" class="btn btn-sm" onclick="queueSelectAll(false)" data-i18n="qBtnNone">{{qBtnNone}}</button>
+              <button id="btnQInv" class="btn btn-sm" onclick="queueInvertSelection()" data-i18n="qBtnInvert">{{qBtnInvert}}</button>
+              <button id="btnQRem" class="btn btn-sm btn-danger" onclick="queueRemoveUnchecked()" data-i18n="qBtnRemoveUnchecked">{{qBtnRemoveUnchecked}}</button>
+            </div>
+          </div>
+          <div id="queueMetaLine" class="summary-line"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:34px;">✓</th>
+                  <th>Avg</th>
+                  <th>P5</th>
+                  <th data-i18n="qColTrigger">{{qColTrigger}}</th>
+                  <th data-i18n="qColSize">{{qColSize}}</th>
+                  <th data-i18n="qColPath">{{qColPath}}</th>
+                </tr>
+              </thead>
+              <tbody id="queueBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB: CONSOLE -->
+        <div id="tab-console" class="tab-body">
+          <div class="ez-only" id="ezStats"></div>
+          <div class="console-toolbar">
+            <div class="filter-pills">
+              <button class="pill active" data-filter="all" onclick="setLogFilter('all')" data-i18n="logAll">{{logAll}}</button>
+              <button class="pill" data-filter="ok" onclick="setLogFilter('ok')" data-i18n="logOk">{{logOk}}</button>
+              <button class="pill" data-filter="warn" onclick="setLogFilter('warn')" data-i18n="logWarn">{{logWarn}}</button>
+              <button class="pill" data-filter="err" onclick="setLogFilter('err')" data-i18n="logErr">{{logErr}}</button>
+            </div>
+            <div class="row-inline">
+              <label class="chk-pill" style="font-size:11px;"><input id="chkAutoScroll" type="checkbox" checked> Auto-scroll</label>
+              <button class="btn btn-sm" onclick="copyConsole()" data-i18n="btnCopy">{{btnCopy}}</button>
+              <button class="btn btn-sm" onclick="clearConsole()" data-i18n="btnClear">{{btnClear}}</button>
+            </div>
+          </div>
+          <div id="consoleBox" class="console-box"></div>
+        </div>
+
+        <!-- TAB: HISTORY -->
+        <div id="tab-history" class="tab-body">
+          <div class="hist-toolbar">
+            <div class="row-inline" style="flex:1;max-width:440px;">
+              <input id="histSearch" class="input" data-i18n-placeholder="histSearchPh" placeholder="{{histSearchPh}}" oninput="renderHistory()">
+            </div>
+            <div class="row-inline">
+              <span id="histCount" style="font-size:11px;color:var(--text-dim);font-family:var(--font-mono);"></span>
+              <button class="btn btn-sm" onclick="loadHistory()" data-i18n="btnHistRefresh">{{btnHistRefresh}}</button>
+              <button id="btnDelHistory" class="btn btn-sm" onclick="confirmDeleteHistory()" data-i18n="btnHistDelete">{{btnHistDelete}}</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th data-i18n="hColTime">{{hColTime}}</th>
+                  <th data-i18n="hColStatus">{{hColStatus}}</th>
+                  <th>Engine</th>
+                  <th data-i18n="hColSize">{{hColSize}}</th>
+                  <th data-i18n="hColSpeed">{{hColSpeed}}</th>
+                  <th>SHA-256</th>
+                  <th data-i18n="hColPath">{{hColPath}}</th>
+                </tr>
+              </thead>
+              <tbody id="histBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB: HELP -->
+        <div id="tab-help" class="tab-body">
+          <div id="helpContent" class="help-scroll"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<style>
+/* @include css/lab.css */
+/* @include css/pro.css */
+</style>
+<dialog id="review6" style="max-height:85vh;overflow:auto;color:var(--text);background:var(--surface);margin:auto;width:min(640px,92vw);border:1px solid var(--border);padding:24px;border-radius:16px;line-height:1.75"></dialog><dialog id="lab20" aria-label="SSD Lab"><div class="xline"><strong style="font-size:20px">SSD Lab</strong><span id="xstate" style="flex:1"></span><button class="btn" onclick="$('lab20').close()" aria-label="Close">✕</button></div><nav id="xnav"></nav><div id="xbody"></div><div id="xnote" role="status"></div><div id="xfoot" class="xline"></div></dialog>
+<!-- Confirm Modal -->
+<div id="modalBg" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalBody">
+  <div class="modal">
+    <h2 id="modalTitle">{{initial.confirmation}}</h2>
+    <div id="modalBody" class="modal-body"></div>
+    <input id="modalInput" class="input" style="display:none;margin-bottom:14px;" placeholder="">
+    <div class="modal-actions">
+      <button id="modalCancelBtn" class="btn" onclick="closeModal(false)" data-i18n="modalCancel">{{modalCancel}}</button>
+      <button id="modalConfirmBtn" class="btn btn-primary" onclick="closeModal(true)">{{modalContinue}}</button>
+    </div>
+  </div>
+</div>
+
+<div id="driveTip" class="drive-tip" aria-hidden="true"></div>
+<div id="toast" class="toast"></div>
+
+<script>
+/* @translations */
+/* @include js/state.js */
+/* @include js/wizard.js */
+/* @include js/target.js */
+/* @include js/fireworks.js */
+/* @include js/benchmark.js */
+/* @include js/appearance.js */
+/* @include js/language.js */
+/* @include js/dialogs.js */
+/* @include js/theme.js */
+/* @include js/queue.js */
+/* @include js/progress.js */
+/* @include js/drives.js */
+/* @include js/settings.js */
+/* @include js/operations.js */
+/* @include js/console.js */
+/* @include js/graph.js */
+/* @include js/history.js */
+/* @include js/app.js */
+/* @include js/methods.js */
+/* @include js/lab.js */
+/* @include js/heatmap.js */
+/* @include js/review.js */
+/* @include js/updates.js */
+/* @include js/lab-settings.js */
+/* @include js/games.js */
+/* @include js/profiles.js */
+/* @include js/insights.js */
+/* @include js/library.js */
+/* @include js/diagnostics.js */
+/* @include js/reports.js */
+/* @include js/help.js */
+/* @include js/keyboard.js */
+/* @include js/layout.js */
+/* @include js/windows.js */
+/* @include js/system-refresh.js */
+/* @include js/pro.js */
+/* @include js/startup.js */
+</script>
+</body>
+</html>

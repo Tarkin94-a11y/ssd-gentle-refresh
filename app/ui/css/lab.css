@@ -1,0 +1,54 @@
+#lab20{width:min(1060px,95vw);height:86vh;margin:auto;border:1px solid var(--border);border-radius:16px;background:var(--surface,var(--bg));color:var(--text);padding:20px;box-shadow:0 12px 64px #0005;font-size:13px;line-height:1.55}
+#lab20::backdrop{background:#0714259c}
+#lab20[open]{display:flex;flex-direction:column;gap:14px}
+#lab20 nav,.xline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#lab20 button{cursor:pointer}
+.preset-chip.picked12{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);color:var(--accent)}
+.preset-chip.picked12::before{content:'✓ '}
+#lab20 nav{max-height:22vh;overflow:auto}
+#lab20 nav .chosen{color:var(--accent);border-color:currentColor}
+#xbody{overflow:auto;flex:1;padding-right:6px;overflow-wrap:anywhere}
+#lab20 pre,#xnote{white-space:pre-wrap;overflow-wrap:anywhere;max-height:24vh;overflow:auto}
+#lab20 pre{padding:10px;background:var(--bg)}
+#lab20 table{width:100%;font-size:12px;border-collapse:collapse;table-layout:auto;margin:10px 0}
+#lab20 td,#lab20 th{text-align:left;padding:7px;border-bottom:1px solid var(--border);white-space:normal;max-width:380px;overflow-wrap:anywhere}
+#lab20 h3{margin:16px 0 6px;color:var(--accent)}
+#lab20 .input{width:auto;max-width:100%;color:inherit;background:var(--bg)}
+#lab20 textarea.input{width:100%;height:64px}
+#xfields{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:9px}
+#xfields label{border:1px solid var(--border);border-radius:9px;padding:10px;display:block;cursor:pointer}
+#xfields input{vertical-align:middle;accent-color:var(--accent);margin-right:7px}
+#xfields small{display:block;opacity:.82;font-size:12px;margin:4px 0 0 20px}
+.hm-body{flex:1;min-height:0;overflow:auto;padding:10px 12px;font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
+.hm-body .xline{margin-bottom:8px}
+.hm-body .input{width:auto;max-width:100%;color:inherit;background:var(--input-bg)}
+.hm-body #xquery{width:240px;min-width:140px}
+.hm-body .hm-legend{font-size:11.5px;color:var(--text-muted);margin:6px 0}
+.hm-body .hm-status{font-size:11.5px;color:var(--text-muted);margin:2px 0 8px;font-family:var(--font-mono)}
+.hm-body table{width:100%;font-size:12px;border-collapse:collapse;table-layout:auto;margin:8px 0}
+.hm-body td,.hm-body th{text-align:left;padding:6px 7px;border-bottom:1px solid var(--border);white-space:normal;max-width:420px;overflow-wrap:anywhere}
+.hm-body th{position:sticky;top:-10px;background:var(--surface-2);color:var(--text-muted);font-size:11px;font-weight:600;z-index:2}
+.hm-body .xlink,#lab20 .xlink{border:none;background:none;text-align:left;color:var(--accent);word-break:break-all;font:inherit;cursor:pointer;padding:0}
+.hm-body .xlink:hover,#lab20 .xlink:hover{text-decoration:underline}
+.hm-note{padding:6px 12px;border-top:1px solid var(--border);background:var(--surface-2);color:var(--accent);font-size:11.5px;font-family:var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:12vh;overflow:auto}
+.hm-note:empty{display:none}
+.hm-empty{padding:24px 12px;color:var(--text-dim);text-align:center;font-size:12.5px}
+.hm-legend-dots{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:8px}
+.hm-dot{display:inline-flex;align-items:center;gap:4px}
+.hm-dot i{display:inline-block;width:10px;height:10px;border-radius:2px}
+#xgrid{display:grid;grid-template-columns:repeat(32,1fr);gap:2px;margin:8px 0 10px}
+#xgrid button{height:10px;border:none;border-radius:2px;cursor:pointer}
+#xgrid button:disabled{cursor:default}
+#xgrid button:enabled:hover{outline:2px solid var(--text)}
+#xtrend{margin-bottom:6px}
+#xnote{color:var(--accent)}
+.upOpt{display:flex;align-items:center;gap:8px;margin:9px 0;font-size:13px}
+.upOpt input{accent-color:var(--accent)}
+#stable111{border-top:1px solid var(--border);margin-top:16px}
+#releaseResult:not(:empty){border:1px solid var(--accent);border-radius:10px;padding:12px;margin:2px 2px 16px}
+#lab20 #releaseResult h3{margin:0 0 6px}
+#releaseResult summary{cursor:pointer;color:var(--accent);padding:7px 0}
+#releaseResult button{margin:6px 6px 2px 0}
+#setup111::backdrop{background:#071425ad}
+#setup111 .xline{margin-top:16px}
+#setup111 p,#upHint111,#setupMsg{margin:9px 0;color:var(--text-muted)}

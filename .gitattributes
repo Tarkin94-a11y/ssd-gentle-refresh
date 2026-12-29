@@ -3,3 +3,7 @@ tests/*.py text eol=lf
 
 app/**/*.py text eol=lf
 tools/*.py text eol=lf
+app/ui/**/*.js text eol=lf
+app/ui/**/*.css text eol=lf
+app/ui/**/*.html text eol=lf
+app/ui/**/*.json text eol=lf

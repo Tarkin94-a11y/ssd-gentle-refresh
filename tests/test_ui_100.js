@@ -3,6 +3,9 @@ const tests=[];
 function ok(c,label){if(!c)throw Error(label);window.whereTest=label;tests.push(label)}
 for (const lang of ['cs','en']){
  state.lang=lang;applyStaticI18n();
+ ok($('foldprotect').querySelector('summary span').textContent===(lang==='cs'?'Bezpečnost a ochrana':'Safeguards'),'localized Pro section '+lang);
+ ok($('chkFallback').closest('details').id==='foldrefresh' && $('chkMapping').closest('details').id==='foldprotect','stable Pro control IDs '+lang);
+ ok(t('operations.filesystem_note_drive_uses_fs_ntfs_move',{drive:'Z:',fs:'exFAT'}).includes('exFAT'),'translated filesystem warning '+lang);
  ok($('btnTray').title.includes(lang==='cs'?'oznamovací':'notification')&&$('btnTray').getAttribute('aria-label')===$('btnTray').title,'tray title '+lang);
  window.pywebview.api.minimize_to_tray=async()=>({ok:false});
  await hideTray14();

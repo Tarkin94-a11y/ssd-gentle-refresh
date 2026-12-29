@@ -2,6 +2,10 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v14.0 Preview · Etapa 2 · Rozdělení rozhraní (místní sestavení)
+
+Rozložení, styly, funkce, překlady a nápověda mají samostatné zdrojové soubory. Přenosné EXE nadále obsahuje celé rozhraní. Sestavení kontroluje překlady, zástupné značky a pořadí načítání slovníků. [Návod pro vývoj](UI_14_CS.md)
+
 ## v14.0 Preview · Oznamovací oblast Windows (místní sestavení)
 
 Šipka vedle přepínače motivu skryje okno i během úlohy. [Nabídka u hodin](TRAY_14_CS.md) ukazuje průběh, umožní pozastavit Scan nebo Refresh a po skončení aplikaci ukončit. Běžná minimalizace a zavření okna fungují jako dřív.
