@@ -2,6 +2,10 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v14.0 Preview · Windows notification area (local build)
+
+Use the down arrow beside the theme button to hide the window during a task. The [tray menu](docs/TRAY_14.md) shows progress, provides pause and resume for Scan and Refresh, and allows exit when idle. Standard minimize and close are unchanged.
+
 ## v13.2.6 · Windows volume safeguards (local build)
 
 - V1 keeps regular data eligible on the running Windows volume. It excludes Windows, Program Files, ProgramData, user AppData, Config.Msi, PerfLogs, MSOCache and WindowsApps. This includes games installed under Program Files. Choose V4 and repeat Scan for protected folders. Switching from the Windows confirmation dialog cancels the pending write.

@@ -37,7 +37,7 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Místní v13.2.6 · Ochrana systémového svazku](docs/RELEASES_CS.md)** · [Výsledky testů](docs/TESTS_13_2_6.md)
+**[v14.0 Preview · Oznamovací oblast Windows](docs/TRAY_14_CS.md)** · Místní vývojová verze vychází z [v13.2.6](docs/TESTS_13_2_6.md).
 
 **[v13.2.5 · Kontrola časů v historii měření](docs/GUIDE_13_2_5_CS.md)**
 
@@ -189,10 +189,10 @@ V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v13.2.6_webview.py
+pythonw .\src\ssd_gentle_refresh_v14.0_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v13.2.6.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v14.0.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Spuštění testů
 

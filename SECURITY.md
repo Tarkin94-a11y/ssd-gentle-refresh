@@ -1,6 +1,6 @@
 # Security Policy
 
-The v13.2.6 build is unsigned. [Signing policy](CODE_SIGNING.md) · [Privacy](PRIVACY.md) · [Test scope](docs/TESTS_13_2_6.md).
+The v14.0 preview is unsigned. [Signing policy](CODE_SIGNING.md) · [Privacy](PRIVACY.md) · [Test scope](docs/BASELINE_14.md).
 
 ## Self Update in v13.2.6
 

@@ -140,6 +140,7 @@ def _recover_copy131(p,d,which=None,fragment=False,opt=None):
 class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, QueueAPI, JobAPI, WorkerAPI):
     def __init__(self):
         self._window = None
+        self._tray = None
         self._win_title = ""
         self._admin_mode = is_admin()
         self._privs = (
@@ -696,6 +697,17 @@ class RefreshBackendAPI(WizardAPI, DiagnosticAPI, UpdaterAPI, AnalyticsAPI, Queu
         return can_finalize
 
     # ---------------- Veřejné JS API metody ----------------
+
+    def minimize_to_tray(self):
+        if self._closing or self._checking_start or '--sgr-probe' in sys.argv:
+            return dict(ok=False)
+        try:
+            icon=get_resource_path(ICON_FILENAME)
+            if not os.path.isfile(icon):
+                icon=Path(get_app_dir()).parent/'assets'/ICON_FILENAME
+            return hide_in_tray(self,self._window.native,str(icon) if os.path.isfile(icon) else None)
+        except Exception:
+            return dict(ok=False)
 
     def get_init_info(self) -> Dict[str, Any]:
         drives = get_local_drives_info()

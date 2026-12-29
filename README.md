@@ -37,7 +37,7 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[Local v13.2.6 · Windows volume safeguards](CHANGELOG.md)** · [Local test results](docs/TESTS_13_2_6.md)
+**[v14.0 Preview · Windows notification area](docs/TRAY_14.md)** · [Baseline and test results](docs/BASELINE_14.md)
 
 **[v13.2.5 · Retention history validation](docs/GUIDE_13_2_5_EN.md)**
 

@@ -2,6 +2,10 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v14.0 Preview · Oznamovací oblast Windows (místní sestavení)
+
+Šipka vedle přepínače motivu skryje okno i během úlohy. [Nabídka u hodin](TRAY_14_CS.md) ukazuje průběh, umožní pozastavit Scan nebo Refresh a po skončení aplikaci ukončit. Běžná minimalizace a zavření okna fungují jako dřív.
+
 ## v13.2.6 · Ochrana systémového svazku (místní sestavení)
 
 - **V1** nadále obnovuje běžná data i na systémovém svazku. Vynechá Windows, Program Files včetně her v této složce, ProgramData, AppData v uživatelských profilech, WindowsApps, Config.Msi, PerfLogs a MSOCache. Před obnovou lze přepnout na V4. Tím se zruší aktuální požadavek na zápis. Spusť nový Scan V4, zkontroluj frontu a teprve poté potvrď obnovu.
