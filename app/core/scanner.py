@@ -18,7 +18,7 @@ from app.core.windows import (
     SKIP_FILE_NAMES, SourceModifiedError, UNSUPPORTED_ATTR_MASK, _tr, is_valid_handle,
     kernel32,
 )
-from app.methods.v3_move import _REFRESH_BACKUP_DIR, check_move_handle, get_file_extents
+from app.core.ntfs import _REFRESH_BACKUP_DIR, check_move_handle, get_file_extents
 
 def _inside_refresh_backup(path: str) -> bool:
     parts = os.path.normpath(display_path(path)).split(os.sep)

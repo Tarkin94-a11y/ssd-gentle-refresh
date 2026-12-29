@@ -100,3 +100,16 @@ python tools/calibration_scan.py --modules --thermal-test
 ```
 
 The V2 data test exercises replacement. Physical cluster moves and live system refresh require separate validation.
+
+## Method dispatch
+
+[dispatch.py](../app/methods/dispatch.py) receives the internal settings after JobAPI normalization. Scan and queue processing ask the same strategy which engine to use. The dispatcher rejects an unknown method and refuses a protected job configured for replacement.
+
+| UI | Internal settings | Execution |
+|---|---|---|
+| V1 | replace | [V1](../app/methods/v1_replace.py) copies and verifies the file. The finally block charges bytes even after partial failure. |
+| V2 | hybrid | [V2](../app/methods/v2_hybrid.py) routes hardlinks and protected locations to Move. Eligible data uses V1 with optional fallback for specific file errors and insufficient space. |
+| V3 | move | [V3](../app/methods/v3_move.py) uses the guarded NTFS path. Selective mode also uses this path with strict checks. |
+| V4 | move with the safe flag | [V4](../app/methods/v4_system.py) requires a protected queue and checks safeguards again before Move. Full mode compares the analysis hash. Older selective-by-speed scans may require a retest. |
+
+[NTFS primitives](../app/core/ntfs.py) are shared with scanning and recovery. The [Move worker](../app/worker/move.py) checks file identity, locks, cluster mapping and verification. The [write stage](../app/worker/apply.py) handles common admission checks and reporting. Reporting runs outside the V2 fallback handler to avoid another write after a successful replacement.

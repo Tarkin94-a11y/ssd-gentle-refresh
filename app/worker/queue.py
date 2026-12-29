@@ -9,7 +9,6 @@ from app.core.windows import (
     FILE_ATTRIBUTE_REPARSE_POINT, MoveSafetyStop, SKIP_FILE_NAMES, SourceModifiedError,
     UNSUPPORTED_ATTR_MASK, _tr, resolve_volume_info,
 )
-from app.methods.v2_hybrid import route_move12
 
 
 class WorkerQueue:
@@ -212,7 +211,7 @@ class WorkerQueue:
 
         self.queued_cum_bytes += file.file_size
         file.cum_gib = self.queued_cum_bytes / (1024 ** 3)
-        file.prefer_move = route_move12(self.method,file.nlink,file.clean_path,self.cfg.get('write_policy'))
+        file.prefer_move = self.strategy.prefers_move(file.nlink, file.clean_path, self.cfg.get('write_policy'))
         now = time.perf_counter()
         if now - self.last_ui_push >= 0.12:
             self.set_status(

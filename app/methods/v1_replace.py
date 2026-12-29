@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from ctypes import wintypes as wt
-from typing import List, Optional, Tuple
+from typing import NamedTuple, List, Optional, Tuple
 from app.core.integrity import (
     _restore_verified_metadata, _verified_refresh_handle, get_file_times,
     recover_verified_copy, set_file_times,
@@ -15,9 +15,9 @@ from app.core.launcher import watch_games12
 from app.core.locking import x_guard, x_locked, x_stage_paths
 from app.core.paths import check_pause_and_stop, display_path
 from app.core.policy import check_write_location
-from app.core.safety import _X, x_fingerprint, x_phase, x_throttle
+from app.core.safety import queue_volume, _X, x_fingerprint, x_phase, x_throttle
 from app.core.windows import (
-    AlignedBuffer, CLOUD_FILE_MASK, CREATE_NEW, DEFAULT_LANG, ERROR_ACCESS_DENIED,
+    MoveSafetyStop, resolve_volume_info, AlignedBuffer, CLOUD_FILE_MASK, CREATE_NEW, DEFAULT_LANG, ERROR_ACCESS_DENIED,
     ERROR_ALREADY_EXISTS, ERROR_DISK_FULL, ERROR_FILE_EXISTS, ERROR_HANDLE_DISK_FULL,
     ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, ERROR_UNABLE_TO_MOVE_REPLACEMENT,
     ERROR_UNABLE_TO_MOVE_REPLACEMENT_2, ERROR_UNABLE_TO_REMOVE_REPLACED,
@@ -31,7 +31,7 @@ from app.core.windows import (
     _win32_path_state, is_valid_handle, kernel32, restore_file_attrs_preserving_extra,
 )
 from app.diagnostics.latency import lat_add
-from app.methods.v3_move import check_move_handle
+from app.core.ntfs import check_move_handle
 
 def refresh_single_file_replace(
     win_orig: str,
@@ -535,3 +535,49 @@ def refresh_single_file_replace(
         except OSError:
             pass
         raise
+
+
+class ReplaceOutcome(NamedTuple):
+    after_mb: float
+    sha_hex: str
+    warning: Optional[str]
+
+
+class V1Replace:
+    label = 'V1'
+    supports_move = False
+    hybrid = False
+
+    @staticmethod
+    def prefers_move(links, path, policy=None):
+        return False
+
+    @staticmethod
+    def apply(run, progress):
+        file = run.current_file
+        run.set_status(_tr(run.lang, "Přepisuji + SHA-256 (V1)", "Rewriting + SHA-256 (V1)"),
+                       file.clean_path, run.stats)
+        written = [0]
+        chunks = [0]
+        complete = False
+        try:
+            expected = run.cfg.get('queue_volume')
+            if expected and queue_volume(resolve_volume_info(file.clean_path)) != expected:
+                raise MoveSafetyStop('Volume ID')
+            result = refresh_single_file_replace(
+                file.win_path, file.file_size, file.attrs, run.buf, run.block_size,
+                run.api._stop_event, run.api._pause_event,
+                use_backup_semantics=run.use_backup_semantics, progress_cb=progress,
+                lang=run.lang, fs_type=run.cfg.get('fs_type', ''),
+                expected_mtime_ns=file.mtime_ns, expected_identity=file.identity,
+                written_out=written, write_policy=run.cfg.get('write_policy'),
+                chunk_cb=run.make_write_chunk_cb(file.clean_path, chunks),
+            )
+            complete = True
+            return ReplaceOutcome(*result)
+        finally:
+            # Charge partial copies before V2 considers a fallback.
+            charged = file.file_size if complete else written[0]
+            if charged > 0:
+                run.stats['refreshed_bytes'] += charged
+                run.bytes_since_cooldown += max(0, charged - chunks[0])

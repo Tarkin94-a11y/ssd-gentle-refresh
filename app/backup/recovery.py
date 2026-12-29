@@ -25,7 +25,7 @@ from app.core.windows import (
     OPEN_EXISTING, SourceModifiedError, UNSUPPORTED_ATTR_MASK, _tr, is_valid_handle,
     kernel32, resolve_volume_info,
 )
-from app.methods.v3_move import _REFRESH_BACKUP_DIR, check_move_handle
+from app.core.ntfs import _REFRESH_BACKUP_DIR, check_move_handle
 from app.methods.v4_system import v4_data, v4_excluded, v4_hold
 
 

@@ -11,8 +11,7 @@ from app.core.windows import (
     SourceModifiedError, StopRequested, _tr,
 )
 from app.diagnostics.latency import age_allowed
-from app.methods.v2_hybrid import route_move12
-from app.methods.v3_move import format_trigger_tag
+from app.core.ntfs import format_trigger_tag
 
 
 class WorkerScan:
@@ -22,7 +21,7 @@ class WorkerScan:
         file.win_path, file.file_size, file.mtime_ns, file.attrs, file.reparse_tag, file.nlink = file.item
         file.clean_path = display_path(file.win_path)
 
-        if route_move12(self.method,file.nlink,file.clean_path,self.cfg.get('write_policy')):
+        if self.strategy.prefers_move(file.nlink, file.clean_path, self.cfg.get('write_policy')):
             try:
                 live = os.lstat(file.win_path)
                 file.identity=x_fingerprint(live)
@@ -81,7 +80,7 @@ class WorkerScan:
             self.set_status(_tr(self.lang, "Skenuji a měřím..." if not self.full_refresh else "Zpracovávám soubory...", "Scanning & measuring..." if not self.full_refresh else "Processing files..."), file.clean_path, self.stats)
             self.last_ui_push = now
 
-        file.prefer_move = route_move12(self.method,file.nlink,file.clean_path,self.cfg.get('write_policy'))
+        file.prefer_move = self.strategy.prefers_move(file.nlink, file.clean_path, self.cfg.get('write_policy'))
         file.avg_mb = None
         file.p5_mb = None
         file.cur_pt_id = None
@@ -452,7 +451,7 @@ class WorkerScan:
                     file.cur_pt_id, file.cum_gib, file.size_mib,
                     file.avg_mb, file.p5_mb, None, "cold", "", file.clean_path,
                 )
-                preset = 'V4' if self.cfg.get('x20',{}).get('safe') else {'replace':'V1','hybrid':'V2','move':'V3'}.get(self.method,'')
+                preset = self.strategy.label
                 eng_hint = preset + (' NTFS Move' if file.prefer_move else ' Replace')
                 trig_part = f" | {dry_trig_lbl}" if dry_trig_lbl else ""
                 self.emit(

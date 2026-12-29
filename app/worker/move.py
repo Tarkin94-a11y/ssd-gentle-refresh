@@ -1,5 +1,4 @@
 import datetime
-import math
 import os
 import time
 from typing import Any, Dict, Optional
@@ -12,8 +11,8 @@ from app.core.scanner import confirm_slow_zone, scan_file_blocks
 from app.core.windows import (
     MoveSafetyStop, SourceModifiedError, StopRequested, _tr, resolve_volume_info,
 )
-from app.methods.v3_move import check_move_handle, format_trigger_tag, move_file_via_ntfs
-from app.methods.v4_system import V4Fast, v4_age, v4_data, v4_hold
+from app.core.ntfs import check_move_handle, format_trigger_tag, move_file_via_ntfs
+from app.methods.v4_system import v4_data, v4_hold
 
 
 class WorkerMove:
@@ -82,6 +81,13 @@ class WorkerMove:
                 self.emit(f"[NTFS SHA] {file.clean_path} · {err}\n","warn")
         return True
 
+    def move_candidate(self, progress):
+        file = self.current_file
+        return self.guarded_move(
+            file.win_path, file.clean_path, file.file_size, file.mtime_ns, file.avg_mb,
+            file.p5_mb, file.cur_pt_id, file.cum_gib, progress_cb=progress,
+        )
+
     def guarded_move(self, win_p, clean_p, fsize, orig_mtime_ns, *args, **kwargs):
         file = self.current_file
         if self.cfg.get('queue_volume') and queue_volume(resolve_volume_info(clean_p))!=self.cfg['queue_volume']:
@@ -148,20 +154,10 @@ class WorkerMove:
         if self.session and self.session.strict:
             if not pre_sha:raise SourceModifiedError(_tr(self.lang,'Chybí SHA před přesunem','Missing pre-move SHA'))
             x_guard(win_p,file.identity)
-            if self.cfg.get('full4'):
-                if file.cand.get('metrics',{}).get('analysis_sha')!=pre_sha:
-                    raise SourceModifiedError(_tr(self.lang,'Obsah se od analýzy změnil.','Content changed since analysis.'))
-                before_avg,before_p5=(pre_avg,pre_p5) if self.cfg.get('measure4') else (None,None)
-            expired_day=self.cfg.get('retest4')
-            if self.session.opt['safe'] and self.dry_meta_in.get('ts'):
-                try:expired_day=v4_age(self.dry_meta_in,self.lang)>=86400
-                except ValueError as exc:raise MoveSafetyStop(str(exc)) from exc
-            if expired_day and not self.cfg.get('full4') and not self.session.opt['selective'] and not self.partial.get((_path_key(clean_p),fsize,orig_mtime_ns)):
-                if not (math.isfinite(pre_avg) and pre_avg>0 and pre_p5 is not None and math.isfinite(pre_p5) and pre_p5>=0):
-                    raise SourceModifiedError('V4 retest')
-                if pre_avg>=self.threshold and (self.avg_only or pre_p5>=self.threshold*.6):
-                    self.stats['fast4']=self.stats.get('fast4',0)+1
-                    raise V4Fast(_tr(self.lang,'Při přeměření již rychlý.','Fast on retest.'))
+            if self.session.opt['safe']:
+                before_avg, before_p5 = self.strategy.recheck(
+                    self, pre_sha, pre_avg, pre_p5, before_avg, before_p5,
+                )
             if self.session.opt['selective']:
                 # Every selected block must still be slow just before moving.
                 for start,end in file.cand['ranges']:

@@ -20,7 +20,7 @@ from app.core.windows import (
 )
 from app.diagnostics.latency import diag_block
 from app.diagnostics.profiles import profile12
-from app.methods.v3_move import _REFRESH_BACKUP_DIR
+from app.core.ntfs import _REFRESH_BACKUP_DIR
 
 
 class DriveAPI:

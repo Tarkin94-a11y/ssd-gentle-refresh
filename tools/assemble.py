@@ -13,7 +13,7 @@ core/windows
 core/telemetry
 core/locks
 core/paths
-methods/v3_move
+core/ntfs
 core/scanner
 core/integrity
 methods/v1_replace
@@ -40,6 +40,8 @@ diagnostics/verification
 core/session
 core/selection
 methods/v2_hybrid
+methods/v3_move
+methods/dispatch
 analytics/report
 diagnostics/sample
 diagnostics/all_files

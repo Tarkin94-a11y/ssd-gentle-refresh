@@ -2,6 +2,10 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v14.0 Preview · Phase 7 · Refresh methods (local build)
+
+The worker selects a method once per job. Each method now owns its write decisions. V2 checks the remaining budget after a failed copy and includes NTFS cluster rounding. V3 and V4 have no replacement path. Inconsistent protected requests stop before file processing. [Method guide](docs/BUILD_12.md#method-dispatch)
+
 ## v14.0 Preview · Phase 6 · Refresh worker (local build)
 
 Scan, queue validation, writing and completion now run as separate stages. Each job owns its counters and each file gets fresh state, including retries. A second check stops a read-only scan if a stage unexpectedly requests a write. The public WebView API and the V1–V4 selection remain unchanged. [Worker guide](docs/BUILD_12.md#refresh-worker) · [Test results](docs/BASELINE_14.md#phase-6---refresh-worker)

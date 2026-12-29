@@ -1,9 +1,47 @@
+from app.core.ntfs import move_write_bytes
 from app.core.policy import is_system_move_path, policy_path
-from app.core.windows import _tr
+from app.core.windows import (
+    ERROR_ACCESS_DENIED, ERROR_FILENAME_EXCED_RANGE, ERROR_INVALID_NAME, ERROR_LOCK_VIOLATION,
+    ERROR_SHARING_VIOLATION, InsufficientSpaceError, _tr,
+)
+from app.methods.v1_replace import V1Replace
 
-def route_move12(method,links,path,policy=None):
-    return method in ("move","safe") or (method == "hybrid" and
-            (links > 1 or is_system_move_path(policy_path(path,policy))))
+
+class V2Hybrid:
+    label = 'V2'
+    supports_move = True
+    hybrid = True
+
+    @staticmethod
+    def prefers_move(links, path, policy=None):
+        return links > 1 or is_system_move_path(policy_path(path, policy))
+
+    @staticmethod
+    def apply(run, progress):
+        file = run.current_file
+        if file.prefer_move:
+            return run.move_candidate(progress)
+        try:
+            return V1Replace.apply(run, progress)
+        except (OSError, InsufficientSpaceError) as exc:
+            if not run.cfg.get('hybrid_fallback', True) or run.vol_ctx is None:
+                raise
+            if not isinstance(exc, InsufficientSpaceError) and getattr(exc, 'winerror', None) not in (
+                ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION,
+                ERROR_INVALID_NAME, ERROR_FILENAME_EXCED_RANGE,
+            ):
+                raise
+
+        needed = move_write_bytes(file.file_size, run.vol_ctx)
+        remaining = run.max_write_bytes - run.stats['refreshed_bytes']
+        if needed > remaining:
+            run.tbw_limit_reached = True
+            run.stats['tbw_skipped'] += 1
+            run.emit(_tr(run.lang,
+                f"[TBW LIMIT - FALLBACK PŘESKOČEN] {needed / 2**30:.2f} GiB pro NTFS Move se nevejde do zbývajících {max(0, remaining) / 2**30:.2f} GiB (ponecháno ve frontě) | {file.clean_path}\\n",
+                f"[TBW LIMIT - FALLBACK SKIPPED] {needed / 2**30:.2f} GiB for NTFS Move does not fit in remaining {max(0, remaining) / 2**30:.2f} GiB (kept in queue) | {file.clean_path}\\n"), "warn")
+            return False
+        return run.move_candidate(progress)
 
 
 def hybrid_report(stats,lang):

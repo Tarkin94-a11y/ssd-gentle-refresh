@@ -4,9 +4,9 @@ import math
 import os
 from app.backup.windows import system32_113
 from app.core.policy import is_system_move_path
-from app.core.paths import display_path, get_onedrive_env_paths, is_path_under_onedrive
+from app.core.paths import _path_key, display_path, get_onedrive_env_paths, is_path_under_onedrive
 from app.core.safety import telemetry_fault, wear113, x_excluded, x_json, x_unsafe
-from app.core.windows import _tr
+from app.core.windows import MoveSafetyStop, SourceModifiedError, _tr
 
 
 def active_hold(db,disk):
@@ -101,3 +101,44 @@ def v4_summary(data,lang):
                     ['Move + SHA files / bytes','Matched clusters / map failures','Peak sampled °C','Media errors','Health %','Pending SHA / integrity failures','Partial moves / waiting for Move','Fast on retest / deferred for maintenance'])
     def pair(a,b):return f"{st.get(a,0)} / {st.get(b,0)}"
     return list(zip(labels,[pair('verified_moves','verified_move_bytes'),pair('verified_clusters','map_errors'),data.get('peak_c','—'),change('media_errors'),change('health_pct'),pair('pending_verify','integrity_errors'),pair('partial_moves','waiting_move'),pair('fast4','deferred4')],strict=True))
+
+
+class V4System:
+    label = 'V4'
+    supports_move = True
+    hybrid = False
+
+    @staticmethod
+    def prefers_move(links, path, policy=None):
+        return True
+
+    @staticmethod
+    def apply(run, progress):
+        if not (run.use_dry_queue and run.session and run.session.strict
+                and run.session.opt.get('safe') and run.verify_move_sha
+                and run.cfg.get('verify_clusters', True) and run.thermal_guard):
+            raise MoveSafetyStop(_tr(run.lang, 'Chybí ochrany V4.', 'V4 safeguards missing.'))
+        return run.move_candidate(progress)
+
+    @staticmethod
+    def recheck(run, pre_sha, pre_avg, pre_p5, before_avg, before_p5):
+        file = run.current_file
+        if run.cfg.get('full4'):
+            if file.cand.get('metrics', {}).get('analysis_sha') != pre_sha:
+                raise SourceModifiedError(_tr(run.lang, 'Obsah se od analýzy změnil.', 'Content changed since analysis.'))
+            before_avg, before_p5 = (pre_avg, pre_p5) if run.cfg.get('measure4') else (None, None)
+        expired = run.cfg.get('retest4')
+        if run.dry_meta_in.get('ts'):
+            try:
+                expired = v4_age(run.dry_meta_in, run.lang) >= 86400
+            except ValueError as exc:
+                raise MoveSafetyStop(str(exc)) from exc
+        key = (_path_key(file.clean_path), file.file_size, file.mtime_ns)
+        if expired and not run.cfg.get('full4') and not run.session.opt['selective'] and not run.partial.get(key):
+            if not (math.isfinite(pre_avg) and pre_avg > 0 and pre_p5 is not None
+                    and math.isfinite(pre_p5) and pre_p5 >= 0):
+                raise SourceModifiedError('V4 retest')
+            if pre_avg >= run.threshold and (run.avg_only or pre_p5 >= run.threshold * .6):
+                run.stats['fast4'] = run.stats.get('fast4', 0) + 1
+                raise V4Fast(_tr(run.lang, 'Při přeměření již rychlý.', 'Fast on retest.'))
+        return before_avg, before_p5

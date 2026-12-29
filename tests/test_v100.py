@@ -6,7 +6,7 @@ import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
 source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v14.0_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != '8463b05e57269f4c12bd0648ea7a4655a14345af9553544bfb5ed3c8ae37af43':
+if hashlib.sha256(raw).hexdigest() != 'd808fad771363c101f4ed6016239f1d42a9b1b1749fe20a307612d1695e12e9a':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 if '--modules' in sys.argv:
     from modular_fixture import application as m
@@ -978,7 +978,8 @@ class LabWorker(unittest.TestCase):
         self.assertFalse(self.api.run_trim('C:\\')['ok'])
         self.assertFalse(self.api.start_job({'apply':True})['ok'])
     def test_smart_abort(self):
-        cfg=self.setup20(safe=True)
+        # Match the normalized internal method passed by JobAPI for V4.
+        cfg=dict(self.setup20(safe=True), method='move', verify_move_sha=True)
         with patch.object(m,'x_smart',return_value={}):self.worker(**cfg)
         self.assertFalse(self.move.called or self.replace.called)
         self.assertIn('SMART',self.api._status)
@@ -1007,7 +1008,8 @@ class LabWorker(unittest.TestCase):
             return (500,300,0,8*2**20,None)
         self.scan.side_effect=read
         with patch.object(m,'confirm_slow_zone',return_value=300):
-            self.worker(**self.setup20(selective=True),apply=False,full_refresh=False,no_jitter=False)
+            cfg=dict(self.setup20(selective=True), method='move', verify_move_sha=True)
+            self.worker(**cfg,apply=False,full_refresh=False,no_jitter=False)
         self.assertTrue(self.api._last_dry_candidates,self.api._status)
         self.assertEqual(self.api._last_dry_candidates[0]['ranges'],[[0,4*2**20]])
 

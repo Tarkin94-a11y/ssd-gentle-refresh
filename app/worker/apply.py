@@ -2,15 +2,12 @@ import datetime
 from typing import Any, Dict
 from app.core.launcher import watch_games12
 from app.core.paths import _path_key, is_cloud_entry
-from app.core.safety import queue_volume
 from app.core.windows import (
-    COOLDOWN_BYTES, ERROR_ACCESS_DENIED, ERROR_FILENAME_EXCED_RANGE, ERROR_INVALID_NAME,
-    ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, ImmovableFileError,
-    InsufficientSpaceError, MoveSafetyStop, ReplaceConflictError, SourceModifiedError,
-    StopRequested, _tr, resolve_volume_info,
+    COOLDOWN_BYTES, ImmovableFileError, ReplaceConflictError, SourceModifiedError,
+    StopRequested, _tr,
 )
-from app.methods.v1_replace import refresh_single_file_replace
-from app.methods.v3_move import format_trigger_tag
+from app.methods.v1_replace import ReplaceOutcome
+from app.core.ntfs import format_trigger_tag, move_write_bytes
 from app.methods.v4_system import V4Fast, v4_data
 
 
@@ -68,8 +65,7 @@ class WorkerApply:
 
         remaining_tbw = self.max_write_bytes - self.stats["refreshed_bytes"]
         if file.prefer_move and self.vol_ctx is not None:
-            _cl_sz = max(1, int(getattr(self.vol_ctx, "cluster_size", 4096) or 4096))
-            need_tbw_bytes = ((file.file_size + _cl_sz - 1) // _cl_sz) * _cl_sz
+            need_tbw_bytes = move_write_bytes(file.file_size, self.vol_ctx)
         else:
             need_tbw_bytes = file.file_size
         if file.move_spans is not None:
@@ -145,181 +141,14 @@ class WorkerApply:
             if self.session:
                 self.session.begin(file.clean_path,'move' if file.prefer_move else 'replace',file.file_size,file.mtime_ns)
                 attempt_started=True
-            if file.prefer_move:
-                did_write = self.guarded_move(
-                    file.win_path, file.clean_path, file.file_size, file.mtime_ns, file.avg_mb, file.p5_mb, file.cur_pt_id, file.cum_gib,
-                    progress_cb=apply_file_cb,
-                )
+            result = self.strategy.apply(self, apply_file_cb)
+            if isinstance(result, ReplaceOutcome):
+                self.record_replace(result, trig_short, trig_suffix)
+                did_write = True
+            else:
+                did_write = result
                 if self.use_dry_queue and self.stats["errors"] == errors_before_apply and did_write:
                     self.done_dry_indices.add(file.item_idx)
-            else:
-                self.set_status(_tr(self.lang, "Přepisuji + SHA-256 (V1)", "Rewriting + SHA-256 (V1)"), file.clean_path, self.stats)
-                written_acc = [0]
-                rep_chunk_acc = [0]
-                replace_succeeded = False
-                after_mb = 0.0
-                sha_hex = ""
-                rec_warn = None
-                try:
-                    # Account copied bytes in ONE finally block covering every exit path
-                    # (success, ReplaceConflictError, SourceModifiedError, OSError, RuntimeError, StopRequested).
-                    try:
-                        if self.cfg.get('queue_volume') and queue_volume(resolve_volume_info(file.clean_path))!=self.cfg['queue_volume']:
-                            raise MoveSafetyStop('Volume ID')
-                        after_mb, sha_hex, rec_warn = refresh_single_file_replace(
-                            file.win_path,
-                            file.file_size,
-                            file.attrs,
-                            self.buf,
-                            self.block_size,
-                            self.api._stop_event,
-                            self.api._pause_event,
-                            use_backup_semantics=self.use_backup_semantics,
-                            progress_cb=apply_file_cb,
-                            lang=self.lang,
-                            fs_type=self.cfg.get("fs_type", ""),
-                            expected_mtime_ns=file.mtime_ns,
-                            expected_identity=file.identity,
-                            written_out=written_acc,
-                            write_policy=self.cfg.get('write_policy'),
-                            chunk_cb=self.make_write_chunk_cb(file.clean_path, rep_chunk_acc),
-                        )
-                        replace_succeeded = True
-                    finally:
-                        acct_b = file.file_size if replace_succeeded else written_acc[0]
-                        if acct_b > 0:
-                            self.stats["refreshed_bytes"] += acct_b
-                            self.bytes_since_cooldown += max(0, acct_b - rep_chunk_acc[0])
-                except (OSError, RuntimeError, StopRequested) as e:
-                    if isinstance(e, StopRequested):
-                        raise
-                    can_fallback = (
-                        self.method == "hybrid"
-                        and self.cfg.get("hybrid_fallback",True)
-                        and self.vol_ctx is not None
-                        and (
-                            getattr(e, "winerror", None)
-                            in (
-                                ERROR_ACCESS_DENIED,
-                                ERROR_SHARING_VIOLATION,
-                                ERROR_LOCK_VIOLATION,
-                                ERROR_INVALID_NAME,
-                                ERROR_FILENAME_EXCED_RANGE,
-                            )
-                            or isinstance(e, InsufficientSpaceError)
-                        )
-                    )
-                    if can_fallback:
-                        cl_sz = max(1, int(getattr(self.vol_ctx, "cluster_size", 4096) or 4096))
-                        move_need_bytes = ((file.file_size + cl_sz - 1) // cl_sz) * cl_sz
-                        remaining_tbw_fb = self.max_write_bytes - self.stats["refreshed_bytes"]
-                        if move_need_bytes > remaining_tbw_fb:
-                            self.tbw_limit_reached = True
-                            self.stats["tbw_skipped"] += 1
-                            self.emit(
-                                _tr(
-                                    self.lang,
-                                    f"[TBW LIMIT - FALLBACK PŘESKOČEN] {move_need_bytes / (1024**3):.2f} GiB pro NTFS Move se nevejde do zbývajících {max(0, remaining_tbw_fb) / (1024**3):.2f} GiB (ponecháno ve frontě) | {file.clean_path}\n",
-                                    f"[TBW LIMIT - FALLBACK SKIPPED] {move_need_bytes / (1024**3):.2f} GiB for NTFS Move does not fit in remaining {max(0, remaining_tbw_fb) / (1024**3):.2f} GiB (kept in queue) | {file.clean_path}\n",
-                                ),
-                                "warn",
-                            )
-                            did_write = False
-                        else:
-                            did_write = self.guarded_move(
-                                file.win_path, file.clean_path, file.file_size, file.mtime_ns, file.avg_mb, file.p5_mb, file.cur_pt_id, file.cum_gib,
-                                progress_cb=apply_file_cb,
-                            )
-                            if self.use_dry_queue and self.stats["errors"] == errors_before_apply and did_write:
-                                self.done_dry_indices.add(file.item_idx)
-                    else:
-                        raise
-
-                if replace_succeeded:
-                    self.stats["refreshed_files"] += 1
-                    self.stats["replaced_files"] += 1
-                    self.stats["replace_bytes"] += file.file_size
-                    did_write = True
-                    if self.use_dry_queue:
-                        self.done_dry_indices.add(file.item_idx)
-                    if rec_warn:
-                        self.stats["recovered_replace_warnings"] += 1
-
-                    log_rec: Dict[str, Any] = {
-                        "ts": datetime.datetime.now().isoformat(timespec="seconds"),
-                        "status": "refreshed",
-                        "engine": "replace_v1",
-                        "path": file.clean_path,
-                        "size": file.file_size,
-                        "mtime_ns": file.mtime_ns,
-                        "before_avg": round(file.avg_mb, 1) if file.avg_mb is not None else None,
-                        "before_p5": round(file.p5_mb, 1) if file.p5_mb is not None else None,
-                        "after_avg": round(after_mb, 1),
-                        "sha256": sha_hex,
-                        "sha_verified": True,
-                        "sha_status": "ok",
-                    }
-                    if rec_warn:
-                        log_rec["warning"] = rec_warn
-                    if trig_short:
-                        log_rec["trigger"] = trig_short
-                    if self.session:self.session.complete(log_rec)
-                    self.write_jsonl_record(log_rec)
-
-                    replace_csv_status = "refreshed_recovered" if rec_warn else "refreshed"
-                    eng_label = "V1 Replace (recovery)" if rec_warn else "V1 Replace"
-                    if file.cur_pt_id is not None:
-                        self.api._patch_graph_point(file.cur_pt_id, {
-                            "after_avg": after_mb,
-                            "status": "refreshed",
-                            "engine": eng_label,
-                        })
-                        self.write_csv_row(
-                            file.cur_pt_id, file.cum_gib, file.size_mib,
-                            file.avg_mb, file.p5_mb, after_mb, replace_csv_status, "V1 Replace", file.clean_path,
-                        )
-                    else:
-                        pid = self.alloc_pt_id()
-                        self.api._add_graph_point({
-                            "id": pid,
-                            "path": file.clean_path,
-                            "size_mib": file.size_mib,
-                            "cum_gib": file.cum_gib,
-                            "avg": None,
-                            "p5": None,
-                            "after_avg": after_mb,
-                            "status": "refreshed",
-                            "engine": eng_label,
-                        })
-                        self.write_csv_row(
-                            pid, file.cum_gib, file.size_mib,
-                            None, None, after_mb, replace_csv_status, "V1 Replace", file.clean_path,
-                        )
-                    file.file_csv_written = True
-
-                    before_str = f"{file.avg_mb:5.0f}" if file.avg_mb is not None else " Full"
-                    if rec_warn:
-                        self.emit(
-                            _tr(
-                                self.lang,
-                                f"[VAROVÁNÍ OBNOVY V1{trig_suffix}] {before_str} -> {after_mb:5.0f} MB/s "
-                                f"| {file.size_mib:7.1f} MiB | {rec_warn} | {file.clean_path}\n",
-                                f"[REFRESH WARNING V1{trig_suffix}] {before_str} -> {after_mb:5.0f} MB/s "
-                                f"| {file.size_mib:7.1f} MiB | {rec_warn} | {file.clean_path}\n",
-                            ),
-                            "warn",
-                        )
-                    else:
-                        self.emit(
-                            _tr(
-                                self.lang,
-                                f"[OBNOVENO V1{trig_suffix}] {before_str} -> {after_mb:5.0f} MB/s "
-                                f"| {file.size_mib:7.1f} MiB | {file.clean_path}\n",
-                                f"[REFRESHED V1{trig_suffix}] {before_str} -> {after_mb:5.0f} MB/s "
-                                f"| {file.size_mib:7.1f} MiB | {file.clean_path}\n",
-                            ),
-                            "ok",
-                        )
             if did_write and self.retrying:
                 self.stats["retry_success"] += 1
                 self.stats["retry_bytes"] += file.file_size
@@ -401,3 +230,91 @@ class WorkerApply:
                 self.prog_files_done += 1
             self.update_progress(in_flight_bytes=0, cur_file_pct=None, cur_phase="")
         return False
+
+    def record_replace(self, result, trig_short, trig_suffix):
+        # Reporting failures must never trigger a second write through V2.
+        file = self.current_file
+        after_mb, sha_hex, rec_warn = result
+        self.stats["refreshed_files"] += 1
+        self.stats["replaced_files"] += 1
+        self.stats["replace_bytes"] += file.file_size
+        if self.use_dry_queue:
+            self.done_dry_indices.add(file.item_idx)
+        if rec_warn:
+            self.stats["recovered_replace_warnings"] += 1
+
+        log_rec: Dict[str, Any] = {
+            "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+            "status": "refreshed",
+            "engine": "replace_v1",
+            "path": file.clean_path,
+            "size": file.file_size,
+            "mtime_ns": file.mtime_ns,
+            "before_avg": round(file.avg_mb, 1) if file.avg_mb is not None else None,
+            "before_p5": round(file.p5_mb, 1) if file.p5_mb is not None else None,
+            "after_avg": round(after_mb, 1),
+            "sha256": sha_hex,
+            "sha_verified": True,
+            "sha_status": "ok",
+        }
+        if rec_warn:
+            log_rec["warning"] = rec_warn
+        if trig_short:
+            log_rec["trigger"] = trig_short
+        if self.session:self.session.complete(log_rec)
+        self.write_jsonl_record(log_rec)
+
+        replace_csv_status = "refreshed_recovered" if rec_warn else "refreshed"
+        eng_label = "V1 Replace (recovery)" if rec_warn else "V1 Replace"
+        if file.cur_pt_id is not None:
+            self.api._patch_graph_point(file.cur_pt_id, {
+                "after_avg": after_mb,
+                "status": "refreshed",
+                "engine": eng_label,
+            })
+            self.write_csv_row(
+                file.cur_pt_id, file.cum_gib, file.size_mib,
+                file.avg_mb, file.p5_mb, after_mb, replace_csv_status, "V1 Replace", file.clean_path,
+            )
+        else:
+            pid = self.alloc_pt_id()
+            self.api._add_graph_point({
+                "id": pid,
+                "path": file.clean_path,
+                "size_mib": file.size_mib,
+                "cum_gib": file.cum_gib,
+                "avg": None,
+                "p5": None,
+                "after_avg": after_mb,
+                "status": "refreshed",
+                "engine": eng_label,
+            })
+            self.write_csv_row(
+                pid, file.cum_gib, file.size_mib,
+                None, None, after_mb, replace_csv_status, "V1 Replace", file.clean_path,
+            )
+        file.file_csv_written = True
+
+        before_str = f"{file.avg_mb:5.0f}" if file.avg_mb is not None else " Full"
+        if rec_warn:
+            self.emit(
+                _tr(
+                    self.lang,
+                    f"[VAROVÁNÍ OBNOVY V1{trig_suffix}] {before_str} -> {after_mb:5.0f} MB/s "
+                    f"| {file.size_mib:7.1f} MiB | {rec_warn} | {file.clean_path}\n",
+                    f"[REFRESH WARNING V1{trig_suffix}] {before_str} -> {after_mb:5.0f} MB/s "
+                    f"| {file.size_mib:7.1f} MiB | {rec_warn} | {file.clean_path}\n",
+                ),
+                "warn",
+            )
+        else:
+            self.emit(
+                _tr(
+                    self.lang,
+                    f"[OBNOVENO V1{trig_suffix}] {before_str} -> {after_mb:5.0f} MB/s "
+                    f"| {file.size_mib:7.1f} MiB | {file.clean_path}\n",
+                    f"[REFRESHED V1{trig_suffix}] {before_str} -> {after_mb:5.0f} MB/s "
+                    f"| {file.size_mib:7.1f} MiB | {file.clean_path}\n",
+                ),
+                "ok",
+            )

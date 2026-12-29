@@ -12,7 +12,8 @@ from app.core.windows import (
     METHOD_LABELS_I18N, MoveSafetyStop, THERMAL_DEFAULT_MAX_C, THERMAL_HYSTERESIS_C,
     VERSION, _tr, get_local_drive_letter, resolve_volume_info, set_prevent_sleep,
 )
-from app.methods.v3_move import VolumeMoveContext
+from app.core.ntfs import VolumeMoveContext
+from app.methods.dispatch import refresh_strategy
 from app.methods.v4_system import active_hold, v4_maintenance
 
 
@@ -41,6 +42,7 @@ class WorkerStartup:
         else:
             self.target_drive_letter = _drv_cand
         self.method = self.cfg["method"]
+        self.strategy = refresh_strategy(self.cfg)
         self.threshold = self.cfg["threshold"]
         self.p5_threshold = self.threshold * 0.6
         self.min_size_bytes = int(self.cfg["min_size_mb"] * 1024 * 1024)
@@ -54,17 +56,16 @@ class WorkerStartup:
         self.skip_onedrive = self.cfg["skip_onedrive"]
         self.ignore_log = self.cfg["ignore_log"]
 
-        self.allow_hardlinks = self.method in ("hybrid", "move")
+        self.allow_hardlinks = self.strategy.supports_move
         self.use_backup_semantics = bool(self.api._privs.get("SeBackupPrivilege"))
         self.log_thresh = float(self.dry_meta_in.get("threshold", self.threshold)) if self.dry_meta_in else self.threshold
         self.trig_thresh = self.log_thresh if self.use_dry_queue else self.threshold
         self.trig_p5_thresh = self.trig_thresh * 0.6
 
         self.done_set: Set[Tuple[str, int, int]] = set()
-        self.hybrid = self.method == "hybrid" and self.apply_mode
-        self.move_mode = self.apply_mode and self.method in ("move","hybrid")
+        self.hybrid = self.strategy.hybrid and self.apply_mode
+        self.move_mode = self.apply_mode and self.strategy.supports_move
         self.strict_move = bool(self.cfg.get("x20",{}).get("safe") or self.cfg.get("x20",{}).get("selective"))
-        self.v3 = self.method=="move" and not self.strict_move
         self.partial = {}
         self.pending = {}
         self.outside=set()
@@ -244,7 +245,7 @@ class WorkerStartup:
             self.csv_writer = None
 
         if self.move_mode:
-            self.stats["move_mode"] = "V2" if self.hybrid else ("V3" if self.v3 else "NTFS Move")
+            self.stats["move_mode"] = "NTFS Move" if self.strict_move else self.strategy.label
             if self.session:
                 for row in self.session.db.execute("select id,path,data from journal where stage='PARTIAL_MOVE' and closed=0 order by id desc"):
                     meta=_db_object1322(row["data"])
@@ -281,7 +282,7 @@ class WorkerStartup:
         if self.hybrid and (self.cfg.get("move_unavailable") or not self.target_drive_letter):
             self.emit(_tr(self.lang,"[NTFS] Move nedostupný. Pouze běžná data. Pro systémové soubory spusť jako správce na místním NTFS.\n",
                           "[NTFS] Move unavailable. Regular data only. For system files run as administrator on local NTFS.\n"),"warn")
-        elif self.apply_mode and self.method in ("hybrid", "move"):
+        elif self.apply_mode and self.strategy.supports_move:
             drive = self.target_drive_letter
             if not drive:
                 raise RuntimeError(_tr(self.lang, "Metoda NTFS Move vyžaduje lokální oddíl s písmenem jednotky (např. C:\\).", "NTFS Move requires a local volume with a drive letter (e.g. C:\\)."))
@@ -299,7 +300,7 @@ class WorkerStartup:
                     "ok",
                 )
             except (OSError, RuntimeError) as ve:
-                if self.method == "hybrid":
+                if self.strategy.hybrid:
                     self.emit(_tr(self.lang,f"[NTFS] Move nedostupný ({ve}). Obnovím jen běžná data.\n",
                                   f"[NTFS] Move unavailable ({ve}). Regular data only.\n"),"warn")
                     self.vol_ctx = None
