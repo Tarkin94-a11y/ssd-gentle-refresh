@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Verze" src="https://img.shields.io/badge/verze-14.0-0ea5e9" />
+  <img alt="Verze" src="https://img.shields.io/badge/verze-15.0-0ea5e9" />
   <img alt="Platforma" src="https://img.shields.io/badge/platforma-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/síť-offline_by_default-10b981" />
@@ -37,19 +37,15 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Podpořit-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[v14.0 · Modulární jádro, ochrany V1–V4 a oznamovací oblast Windows](docs/TRAY_14_CS.md)** · [Testy v14.0](docs/TESTS_14_0.md) · [Audit V1–V4](docs/AUDIT_14_CS.md) · [Etapy](docs/BASELINE_14.md) · [Úpravy rozhraní](docs/UI_14_CS.md)
+**[v15.0 · Průvodce novým režimem Pro](docs/GUIDE_15_CS.md)**
 
-EXE spouští modulární balíček Pythonu (`python -m app`), přidává oznamovací oblast Windows pro skrytí a pozastavení úlohy, sjednocuje pravidla ochrany systémových cest, fronty, rozpočtu a SMART napříč metodami V1–V4 a uzavírá závěrečné opravy z auditu (vyřazení hotových položek před zápisem reportu, kontrola všech pevných odkazů, připojené systémové svazky, limit souvislých clusterů při retry, SQL filtr plánovače a čistý úklid tray ikony). Samostatný skript v `src/` se dál generuje pro uživatele Pythonu. [Sestavení a kontrola modulů (EN)](docs/BUILD_12.md)
+Vyber disk, proskenuj složku a před zápisem zkontroluj frontu. V benchmarku můžeš vybrat pomalou oblast a dohledat soubory z odpovídajícího skenu NTFS. Průvodce je dál v horní liště.
 
-[![SSD Gentle Refresh v14.0 v režimu Pro na simulovaných datech](assets/screenshots/v14.0/cs/pro.png)](assets/screenshots/v14.0/cs/pro.png)
+[![Přehled disků s ukázkovými daty](assets/screenshots/v15.0/cs/overview.png)](assets/screenshots/v15.0/cs/overview.png)
 
-| Průvodce (v14.0, simulovaná data) | Oznamovací oblast Windows (tray menu) |
-|:---:|:---:|
-| [![SSD Gentle Refresh v14.0 Průvodce](assets/screenshots/v14.0/cs/wizard.png)](assets/screenshots/v14.0/cs/wizard.png) | [![SSD Gentle Refresh v14.0 tray menu](assets/screenshots/v14.0/cs/tray-menu.png)](docs/TRAY_14_CS.md) |
+EXE není digitálně podepsané. Aktualizátor kontroluje SHA-256 staženého souboru. Bez otisku certifikátu vydavatele je instalace aktualizací z aplikace vypnutá. Ochrany Windows ponech zapnuté. [Testy v15.0](docs/TESTS_15_0.md) · [Odinstalování](docs/UNINSTALL.md) · [Soukromí](PRIVACY.md) · [Zásady podepisování](CODE_SIGNING.md) · [Sestavení](docs/BUILD_12.md)
 
-EXE není digitálně podepsané. Aktualizátor kontroluje SHA-256 staženého souboru. Bez otisku certifikátu vydavatele je instalace aktualizací z aplikace vypnutá. Ochrany Windows ponech zapnuté. [Testy v14.0](docs/TESTS_14_0.md) · [Odinstalování](docs/UNINSTALL.md) · [Soukromí](PRIVACY.md) · [Zásady podepisování](CODE_SIGNING.md) · [Sestavení](docs/BUILD_12.md)
-
-**[Stabilní verze pro Windows x64 · v14.0](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v14.0)** · [Ochrany Windows](docs/GUIDE_11_3_CS.md) · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Podrobný changelog](docs/RELEASES_CS.md)
+**[Stabilní verze pro Windows x64 · v15.0](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v15.0)** · [Ochrany Windows](docs/GUIDE_11_3_CS.md) · [Obrázkový návod V4 Full](docs/GUIDE_11_2_CS.md) · [Podrobný changelog](docs/RELEASES_CS.md)
 
 ## České návody
 
@@ -185,10 +181,10 @@ V kořeni projektu spusť v PowerShellu
 
 ~~~powershell
 python -m pip install -r requirements.txt
-pythonw .\src\ssd_gentle_refresh_v14.0_webview.py
+pythonw .\src\ssd_gentle_refresh_v15.0_webview.py
 ~~~
 
-Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v14.0.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
+Soubor **build.bat** sestaví **dist/SSDGentleRefresh_v15.0.exe**. Podrobnosti najdeš v [zásadách zabezpečení](SECURITY.md).
 
 ## Spuštění testů
 

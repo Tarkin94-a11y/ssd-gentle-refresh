@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-14.0-0ea5e9" />
+  <img alt="Version" src="https://img.shields.io/badge/version-15.0-0ea5e9" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_10%2F11_x64-0078d4" />
   <img alt="Python" src="https://img.shields.io/badge/python-3.11%2B-3776ab" />
   <img alt="Offline" src="https://img.shields.io/badge/network-offline_by_default-10b981" />
@@ -37,19 +37,15 @@
   <a href="https://paypal.me/Tarkin94"><img alt="PayPal" src="https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal&logoColor=white" /></a>
 </p>
 
-**[v14.0 · Modular architecture, V1–V4 safeguards & Windows notification area](docs/TRAY_14.md)** · [Test results](docs/TESTS_14_0.md) · [Baseline and phases](docs/BASELINE_14.md) · [UI development](docs/UI_14.md)
+**[v15.0 · Explore the new Pro workspace](docs/GUIDE_15_EN.md)**
 
-The EXE now runs the modular Python package (`python -m app`), adds tray controls for hiding/pausing during tasks, unifies V1–V4 path/SMART/budget safeguards, and fixes post-audit edge cases covering reporting errors, hardlink checks, mounted system roots, contiguous retry guards, scheduler validation, tray rollback, and clean shutdown.
+Choose a drive, scan a folder and review the queue before writing. Select a slow benchmark region to see matching files from your NTFS scan. The Wizard is still available in the header.
 
-[![SSD Gentle Refresh v14.0 Pro workspace with simulated data](assets/screenshots/v14.0/en/pro.png)](assets/screenshots/v14.0/en/pro.png)
+[![Pro overview with simulated data](assets/screenshots/v15.0/en/overview.png)](assets/screenshots/v15.0/en/overview.png)
 
-| Wizard mode (v14.0, simulated data) | Windows notification area (tray menu) |
-|:---:|:---:|
-| [![SSD Gentle Refresh v14.0 Wizard](assets/screenshots/v14.0/en/wizard.png)](assets/screenshots/v14.0/en/wizard.png) | [![SSD Gentle Refresh v14.0 tray menu](assets/screenshots/v14.0/en/tray-menu.png)](docs/TRAY_14.md) |
+The EXE is unsigned. The updater checks the downloaded file against its SHA-256 digest. In-app installation is disabled until a trusted publisher fingerprint is configured. Keep Windows protections enabled. [Test report](docs/TESTS_15_0.md) · [Build](docs/BUILD_12.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING.md) · [Removal](docs/UNINSTALL.md)
 
-The EXE is unsigned. The updater checks the downloaded file against its SHA-256 digest. In-app installation is disabled until a trusted publisher fingerprint is configured. Keep Windows protections enabled. [Test report](docs/TESTS_14_0.md) · [Build](docs/BUILD_12.md) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING.md) · [Removal](docs/UNINSTALL.md)
-
-**[Download v14.0 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v14.0)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Windows safeguards](docs/GUIDE_11_3_EN.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots)
+**[Download v15.0 for Windows x64](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/tag/v15.0)** · [User guide](docs/USER_GUIDE_EN.md) · [Setup and updates](docs/GUIDE_11_1_EN.md) · [Windows safeguards](docs/GUIDE_11_3_EN.md) · [Changelog](CHANGELOG.md) · [Screenshots](#screenshots)
 
 ## Find slow files before you write
 

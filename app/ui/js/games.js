@@ -24,6 +24,7 @@ function showGames(){
 }
 function openGames(){
  if(state.running)return;
+ if(state.uiMode!=='ez')return page15(5);
  if(!$('lab20').open)$('lab20').showModal();
  xrender(11)
 }

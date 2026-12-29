@@ -57,6 +57,7 @@ function applyStaticI18n() {
   if (state.historyLoaded) $("histCount").textContent = t("histCountFmt", { shown: state.historyRows.length, tot: state.historyTotal || 0 });
   drawGraph();
   if ($("tab-heatmap")?.classList.contains("active")) loadHeatmapTab();
+  labels15();
   if ($("lab20")?.open) xrender(xt);
 }
 

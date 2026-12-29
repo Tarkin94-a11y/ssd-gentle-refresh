@@ -305,6 +305,44 @@ class DiagnosticAPI:
                 return dict(ok=False,error=str(exc))
         return dict(ok=True)
 
+    def benchmark_files15(self, stamp, slot):
+        """Intersect the actual read requests with a scan snapshot. Never change selection."""
+        if type(slot) is not int or not 0 <= slot < 512 or type(stamp) is not int:
+            return dict(error='slot')
+        with self._lock:
+            d = getattr(self, '_bench131', {})
+            files = self._diag_files
+            if (self._running or d.get('status') != 'OK' or d.get('stamp') != stamp
+                    or d['curve'][slot] is None):
+                return dict(error='stale')
+        total, block = d['total'], d['block']
+        if d['benchmark'] == 'sample':
+            blocks = total // block
+            count = min(512, blocks)
+            request = (slot * count + 511) // 512
+            start = (blocks-1) * request // max(1, count-1) * block
+            stop = start + block
+        else:
+            # bench_pass assigns each request using its starting byte.
+            step = 512 * block
+            start = (slot * total + step-1) // step * block
+            stop = min(total, ((slot+1) * total + step-1) // step * block)
+        result = dict(first=start // d['sector'], last=(stop-1) // d['sector'], paths=[])
+        keys = ('disk','guid','vol_serial','layout_id','total','base','length','sector')
+        if (files.get('stale15') or not d.get('guid') or not d.get('layout_id') or files.get('fs') != 'NTFS'
+                or any(d.get(k) is None or files.get(k) != d[k] for k in keys)
+                or not files.get('ranges')):
+            return dict(result, error='scan')
+        hits = {}
+        for a,b,path,_ in files['ranges']:
+            overlap = min(b,stop) - max(a,start)
+            if overlap > 0:
+                hits[path] = hits.get(path,0) + overlap
+        result.update(paths=sorted(hits.items(), key=lambda pair:-pair[1])[:100],
+                      truncated=bool(files.get('truncated') or len(hits)>100),
+                      target=files.get('target',''))
+        return result
+
     def diag_view(self,raw=False,slot=-1,lba=''):
         with self._lock:
             if raw=='benchmark':

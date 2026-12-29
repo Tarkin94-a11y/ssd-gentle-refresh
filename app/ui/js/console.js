@@ -1,5 +1,9 @@
 function switchTab(name) {
   hideDriveTip();
+  if(state.uiMode!=='ez'){
+    leave15();
+    mark15(name==='heatmap'?4:name==='history'?6:state.applyMode?3:2);
+  }
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
   document.querySelectorAll(".tab-body").forEach(t => t.classList.toggle("active", t.id === "tab-" + name));
   if (name === "graph") {

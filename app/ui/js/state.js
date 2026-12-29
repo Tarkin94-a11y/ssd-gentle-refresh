@@ -82,8 +82,8 @@ function renderAdminBadge() {
   if (info.admin) {
     adm.className = "badge ok";
     adm.innerHTML = `<span class="dot"></span>${escapeHtml(t("admin"))}`;
-    const bkp = info.privileges.SeBackupPrivilege ? "OK" : t("noShort");
-    const vol = info.privileges.SeManageVolumePrivilege ? "OK" : t("noShort");
+    const bkp = info.privileges?.SeBackupPrivilege ? "OK" : t("noShort");
+    const vol = info.privileges?.SeManageVolumePrivilege ? "OK" : t("noShort");
     const pb = $("privBadge");
     pb.style.display = "inline-flex";
     pb.className = (bkp === "OK" && vol === "OK") ? "badge ok" : "badge warn";

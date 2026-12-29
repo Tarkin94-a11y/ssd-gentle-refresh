@@ -4,9 +4,9 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v14.0_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v15.0_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != '55232e31a7623c6f487d34619a92d2c6bd5db465ea8ed918b54b096e3fad937c':
+if hashlib.sha256(raw).hexdigest() != '3777da1ff0b46e5d90eb61875fb97d94b2e2ac3ed5db62f5c207170a47355bc4':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 if '--modules' in sys.argv:
     from modular_fixture import application as m
@@ -1209,7 +1209,7 @@ class NewFeatures(unittest.TestCase):
     def test_block_download(self):
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(m,'latest_release',side_effect=RuntimeError('invalid')):
-                self.assertRaises(RuntimeError,m.verified_download,'v14.1',folder)
+                self.assertRaises(RuntimeError,m.verified_download,'v15.1',folder)
             self.assertFalse(list(Path(folder).iterdir()))
     def test_gain(self):
         row=dict(avg=50,after=100,size=4096,after_avg=100)

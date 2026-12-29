@@ -350,5 +350,28 @@ for(const decision of [true,false]){
  $('confirm131').querySelector('button').click();await follow;
 }
 ok($('modalBg').getAttribute('role')==='dialog','modal role');
+state.running=false;state.starting=false;xo.diagnostic=false;
+applyUiMode('advanced');setMode(false);
+$('targetInput').value='D:\\';
+renderDrives([{drive:'D:\\',model:'Demo',health_pct:98,temp_c:35,used_pct:50,used_gb:12,free_gb:12}]);
+const visible15=id=>!!$(id)?.getClientRects().length;
+const api15=window.pywebview.api;
+api15.diag_view=async()=>({active:false,data:{benchmark:'sample',target:'D:\\',disk:0,status:'OK',total:2**40,block:8388608,done:2**32,goal:2**32,minimum:12,maximum:4000,avg:2000,latency:1,max_ms:3,requests:512,curve:Array.from({length:512},(_,i)=>i===88?12:4000),stamp:55}});
+api15.benchmark_files15=async()=>({first:1,last:9,target:'D:\\',paths:[['<test>.pak',4096]]});
+for(const lang of ['cs','en']){
+ state.lang=lang;applyStaticI18n();
+ page15(0);ok(visible15('home15')&&visible15('drivesStrip')&&!visible15('btnStart'),'overview15');
+ await page15(1);ok(visible15('bmChart')&&visible15('bmGo')&&!visible15('btnStart'),'benchmark15');
+ ok($('bmPaths15').textContent.includes('<test>.pak')&&!$('bmPaths15').querySelector('test'),'mapping15');
+ ok($('bmRegions15').querySelector('.chosen')?.dataset.slot==='88','slowest15');
+ page15(2);ok(visible15('speedCanvas')&&!state.applyMode&&visible15('btnStart'),'scan15');
+ page15(3);ok(visible15('queueSearch')&&state.applyMode&&visible15('btnStart'),'refresh15');
+ page15(4);ok(visible15('hmBody')&&!visible15('btnStart'),'map15');
+ await page15(5);ok(visible15('packs12')&&xt===11,'games15');
+ await page15(6);ok(visible15('xbody')&&xt===1,'history15');
+ await page15(7);ok(visible15('xxdiagnostic')&&xt===0,'settings15');
+ applyUiMode('ez');ok(!$('lab20').open&&!visible15('pro15')&&visible15('guide13'),'wizard15');
+ applyUiMode('advanced');page15(2);xo.diagnostic=true;page15(3);ok(!state.applyMode,'diagnostic15');xo.diagnostic=false;
+}
 return tests
 })()

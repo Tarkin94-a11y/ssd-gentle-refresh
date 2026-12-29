@@ -22,9 +22,9 @@ async function auto131(){
  }
  }catch(e){showToast(String(e),'err')}finally{btn.disabled=state.running||full4Active();btn.textContent='Auto'}
 }
-function plot131(c,d,prev){
+function plot131(c,d,prev,slot=-1){
  const g=c.getContext('2d'), w=c.width,h=c.height,X=i=>72+i*(w-100)/511;
- g.fillStyle='#0c1625';g.fillRect(0,0,w,h);
+ g.textAlign='left';g.fillStyle='#0c1625';g.fillRect(0,0,w,h);
  const peak=Math.max(1,...d.curve,...(prev?.curve||[])),top=Math.ceil(peak/100)*100;
  const Y=v=>h-46-v/top*(h-110);
  g.font='15px Segoe UI';g.fillStyle='#eef6ff';
@@ -45,7 +45,11 @@ function plot131(c,d,prev){
   });g.stroke()
  }
  if(prev)line(prev,'#f9b951',t('wizard.before')+' · '+Math.round(prev.avg)+' MB/s',310);
- line(d,'#51dac5',t('benchmark.current')+' · MB/s',72)
+ line(d,prev?'#51dac5':'#57c6ff',t('benchmark.current')+' · MB/s',72);
+ if(slot>=0&&Number.isFinite(d.curve[slot])){
+  g.fillStyle='#ffbd4928';g.fillRect(X(slot)-9,64,18,h-110);
+  g.fillStyle='#ffc264';g.beginPath();g.arc(X(slot),Y(d.curve[slot]),5,0,Math.PI*2);g.fill()
+ }
 }
 let previous131=null;
 function benchKey131(d){return JSON.stringify([d.guid,d.layout_id,d.vol_serial,d.total,d.sector,d.block,d.benchmark])}
@@ -59,7 +63,83 @@ async function benchmark131(b,gen){
  '<button id="bmGo" class="btn btn-primary">Start</button><button id="bmPause" class="btn">'+t('benchmark.pause_resume')+'</button><button id="bmStop" class="btn">Stop</button></div>'+
  '<p id="bmStatus" role="status"></p><canvas id="bmChart" width="1000" height="340" style="width:100%;border-radius:10px;background:#0c1625"></canvas><p id="bmStats"></p><div class="xline"><button class="btn" id="bmPin" disabled>'+t('benchmark.save_as_before')+'</button><button class="btn" id="bmPng" disabled>PNG</button><span id="bmDelta"></span></div><p>'+
  t('benchmark.comparison_lasts_session_matching_device_mode_block')+'</p>';
- let current=null,pending=false;
+ const canvas=$('bmChart'),regions=document.createElement('div'),layout=document.createElement('div');
+ layout.id='bmLayout15';regions.id='bmRegions15';
+ const graph=document.createElement('div'),paths=document.createElement('div');
+ paths.id='bmPaths15';paths.setAttribute('aria-live','polite');
+ canvas.before(layout);layout.append(graph,regions);graph.append(canvas,$('bmStats'));layout.after(paths);
+ const hint=cs15('Po dokončení měření vyberte bod v grafu.','Select a point on the completed chart.');
+ const heading=cs15('Nejpomalejší oblasti','Slowest regions');
+ regions.innerHTML='<b>'+heading+'</b><small>'+hint+'</small>';
+ const ctx=canvas.getContext('2d');
+ ctx.fillStyle='#a5b8d0';ctx.font='18px Segoe UI';ctx.textAlign='center';
+ ctx.fillText(cs15('Po spuštění se zde zobrazí průběh čtení','Start a test to display read speeds'),500,170);
+ let current=null,pending=false,selected=-1,request=0;
+ const base=d=>previous131&&benchKey131(previous131)===benchKey131(d)?previous131:null;
+ async function inspect(slot){
+  const d=current,seq=++request;
+  if(!valid()||!d||d.status!=='OK'||!Number.isFinite(d.curve[slot]))return;
+  selected=slot;
+  plot131(canvas,d,base(d),slot);
+  regions.querySelectorAll('button').forEach(el=>el.classList.toggle('chosen',+el.dataset.slot===slot));
+  paths.textContent='…';
+  try{
+   const r=await api.benchmark_files15(d.stamp,slot);
+   if(!valid()||seq!==request||current!==d)return;
+   const note=cs15('Průnik s posledním skenem NTFS. Výběr ve frontě se nemění.','Overlap with the last NTFS scan. Queue selection is unchanged.');
+   const missing=cs15('Chybí odpovídající mapa. Spusťte sken souborů se zapnutou historií na stejném svazku.','No matching map. Run a file scan with history enabled on this volume.');
+   paths.innerHTML='<div class="xline"><b>'+xe(d.curve[slot])+' MB/s '+(r.first!=null?' · LBA '+xe(r.first)+' – '+xe(r.last):'')+'</b><div class="xline">'+
+    xbtn(cs15('Sken souborů','File scan'),'page15(2)')+xbtn(t('tabQueueFmt',{n:state.dryQueue.count||0}),'switchTab(&quot;queue&quot;)')+'</div></div><small>'+
+    (r.error?missing:note+' '+xe(r.target)+(r.truncated?cs15(' · Částečný seznam',' · Partial list'):''))+'</small>';
+   if(!r.error)paths.innerHTML+=r.paths.length?xtable([t('heatmap.file'),cs15('Překryv (KiB)','Overlap (KiB)')],r.paths.map(([p,n])=>[xe(p),xn(n/1024)])):cs15('V oblasti nejsou žádné soubory z mapy.','No indexed files in this region.');
+   if(!r.error&&r.paths.length&&ezQueueMatches(root)&&!state.running){
+    const pathsInRegion=new Set(r.paths.map(([p])=>normDriveVal(p)));
+    const btn=document.createElement('button');
+    btn.className='btn btn-primary';
+    btn.textContent=cs15('Vybrat ve frontě jen soubory z oblasti','Select only matching queued files');
+    btn.onclick=async()=>{
+     btn.disabled=true;
+     try{
+      const version=state.dryQueueVer;
+      await loadQueueTab();
+      const ready=()=>seq===request&&valid()&&!state.running&&!queueWrites&&version===state.dryQueueVer&&itemVersion===version&&ezQueueMatches(root);
+      if(!ready())return xnote(t('queue.review_updated_queue'));
+      const hits=state.queueItems.filter(it=>pathsInRegion.has(normDriveVal(it.path)));
+      if(!hits.length)return xnote(cs15('V této oblasti není žádný soubor z fronty.','No queued file in this region.'));
+      if(!await confirm131(cs15('Nahradit výběr ve frontě? Počet souborů: ','Replace the current queue selection? Files: ')+hits.length+' / '+state.queueItems.length+' · '+gib12(hits.reduce((n,f)=>n+f.size,0))+' GiB'))return;
+      if(!ready())return xnote(t('queue.review_updated_queue'));
+      state.queueItems.forEach(it=>it.enabled=pathsInRegion.has(normDriveVal(it.path)));
+      renderQueueTable();
+      await persistQueueSelection();
+      if(valid()&&seq===request){$('queueSearch').value='';switchTab('queue')}
+     }catch(e){xnote(String(e))}finally{btn.disabled=false}
+    };
+    paths.append(btn)
+   }
+  }catch(e){if(valid()&&seq===request)paths.textContent=String(e)}
+ }
+ canvas.onclick=e=>{
+  const x=e.offsetX*canvas.width/canvas.clientWidth;
+  if(x>=72&&x<=972)inspect(Math.round((x-72)*511/900))
+ };
+ function listRegions(d){
+  regions.innerHTML='<b>'+heading+'</b><small>'+hint+'</small>';
+  const used=[];
+  for(const [i,v] of Array.from(d.curve.entries()).filter(pair=>Number.isFinite(pair[1])).sort((a,b)=>a[1]-b[1])){
+   if(used.some(k=>Math.abs(k-i)<6))continue;
+   used.push(i);
+   const button=document.createElement('button');
+   button.dataset.slot=i;button.onclick=()=>inspect(i);
+   button.innerHTML='<span>≈ '+(i*d.total/512/2**30).toFixed(1)+' GiB</span><strong>'+Math.round(v)+' MB/s</strong>';
+   regions.append(button);
+   if(used.length===3)break;
+  }
+  if(used.length)inspect(selected>=0?selected:used[0]);
+ }
+ if(!/^[a-z]:\\$/i.test(root)){
+  $('bmGo').hidden=true;
+  $('bmStatus').textContent=cs15('V horní liště vyberte kořen disku.','Select a drive root in the top bar.');
+ }
  $('bmPause').onclick=()=>api.toggle_pause('benchmark');
  $('bmStop').onclick=()=>api.stop_job('benchmark');
  $('bmPng').onclick=async()=>{const r=await api.save_png_data($('bmChart').toDataURL('image/png'));if(valid())xnote(r.error||r.path||'')};
@@ -70,7 +150,8 @@ async function benchmark131(b,gen){
   }
   current=d;
   const prev=previous131&&benchKey131(previous131)===benchKey131(d)?previous131:null;
-  plot131($('bmChart'),d,prev);
+  plot131(canvas,d,prev,selected);
+  if(d.status==='OK')listRegions(d);
   $('bmPin').disabled=d.status!=='OK';$('bmPng').disabled=false;
   $('bmStats').textContent='Min '+d.minimum.toFixed(1)+'   ·   AVG '+d.avg.toFixed(1)+'   ·   Max '+d.maximum.toFixed(1)+'   ·   P5 '+(d.p5??'–')+' MB/s   |   '+t('benchmark.latency')+' Ø '+d.latency.toFixed(3)+' / max '+d.max_ms.toFixed(2)+' ms';
   $('bmDelta').textContent=prev&&prev.stamp===d.stamp?t('benchmark.baseline_saved'):prev&&d.status==='OK'&&prev.avg>0&&Number.isFinite(d.avg/prev.avg)?'Δ AVG '+((d.avg/prev.avg-1)*100).toFixed(1)+' %':previous131&&!prev?t('benchmark.device_settings_differ'):''
@@ -81,13 +162,15 @@ async function benchmark131(b,gen){
   if(!valid())return;
   const running=active&&!!d.benchmark;
   $('bmPause').disabled=$('bmStop').disabled=!running;
-  $('bmGo').disabled=active||pending;
-  if(d.benchmark){
+  $('bmGo').disabled=active||pending||state.running;
+  $('bmSize').disabled=$('bmMode').disabled=active||pending;
+  if(d.benchmark&&normDriveVal(d.target)===normDriveVal(root)){
+   if(!current&&d.block){$('bmSize').value=String(d.block/1024);$('bmMode').value=d.benchmark}
    $('bmStatus').textContent=d.target+' · Disk '+d.disk+' · '+d.status+' · '+percent131(d.done,d.goal||d.total,1)+' % · '+(d.done/2**30).toFixed(3)+' GiB'+(d.temp?' · '+d.temp+' °C':'');
    if(d.requests)paint(d)
    else if(!current){$('bmChart').getContext('2d').clearRect(0,0,1000,340)}
   }
-  if(active)setTimeout(()=>refresh().catch(e=>xnote(String(e))),550)
+  if(active||state.running)setTimeout(()=>refresh().catch(e=>xnote(String(e))),550)
  }
  $('bmGo').onclick=async()=>{
   if(pending)return;
@@ -98,10 +181,11 @@ async function benchmark131(b,gen){
    if(!v.ok)return xnote(v.error);
    const k=+$('bmSize').value,m=$('bmMode').value;
    if(!await confirm131(t('benchmark.read_only_physical_disk')+v.info.disk+' · '+root+' · '+(v.info.total/2**30).toFixed(2)+' GiB · '+$('bmMode').selectedOptions[0].text+' · '+k+' KiB'))return;
+   if(!valid()||normDriveVal($('targetInput').value)!==normDriveVal(root))return;
    const r=await api.diag_start(root,v.info,0,20,false,10000,0,false,m,k);
    if(!valid())return;
    if(!r.ok)return xnote(r.error);
-   current=null;$('bmPin').disabled=$('bmPng').disabled=true;
+   current=null;selected=-1;request++;regions.textContent=hint;paths.textContent='';$('bmPin').disabled=$('bmPng').disabled=true;
    $('bmStatus').textContent='…';$('bmStats').textContent=$('bmDelta').textContent='';
    $('bmChart').width=1000;
   }catch(e){xnote(String(e))}finally{pending=false;if(valid())await refresh()}

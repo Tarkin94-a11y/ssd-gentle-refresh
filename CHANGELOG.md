@@ -2,6 +2,22 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v15.0 · Eight panels for Pro
+
+Start with **Overview**, scan a folder and review its slow files in **Refresh**. The drive selector stays in view across Overview, Benchmark, Scan, Refresh, Heatmap, Games, History and Settings. New installations open in Pro. Saved mode preferences and the Wizard remain available.
+
+- **Benchmark** highlights the slowest regions. Save a reference in the current session to compare compatible runs. Select a region to inspect overlapping files from a matching NTFS scan.
+- **Queue selection** can narrow the existing queue to matching files after confirmation. The app checks that the target matches the queue before applying it. Selecting a region never starts a write.
+- **Navigation** brings SSD Lab tools into the relevant panels and keeps a shortcut back to the running task.
+
+The benchmark reads the physical disk, including other partitions. File matches depend on available scan coverage. A slow sample alone does not establish data degradation. Back up important files before refresh.
+
+**Windows 10/11 x64** · Download `SSDGentleRefresh_v15.0.exe` and compare its SHA-256 with the accompanying checksum. This build is unsigned. In-app installation remains disabled without a trusted publisher fingerprint. Keep Windows protections enabled.
+
+[English guide](docs/GUIDE_15_EN.md) · [Czech guide](docs/GUIDE_15_CS.md) · [Checks](docs/TESTS_15_0.md)
+
+![Benchmark with simulated data](assets/screenshots/v15.0/en/benchmark.png)
+
 ## v14.0 · Stable release
 
 Promotes the modular v14.0 architecture (Phases 1–8 below plus v13.2.6 Windows volume safeguards) to a stable release with final audit fixes:

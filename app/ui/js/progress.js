@@ -24,6 +24,7 @@ function setMode(apply) {
   if (state.running) return;
   if (apply && xo.diagnostic) { showToast(t('progress.diagnostics_only_refresh_blocked'), 'err'); return; }
   state.applyMode = !!apply;
+  if(state.uiMode!=='ez'&&[2,3].includes(current15))mark15(apply?3:2);
   $("segDry").classList.toggle("active", !state.applyMode);
   $("segApply").classList.toggle("active", state.applyMode);
   renderDryQueue(state.dryQueue);

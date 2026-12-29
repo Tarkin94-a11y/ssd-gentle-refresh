@@ -82,6 +82,7 @@ function applyUiMode(mode, notifyBackend = false) {
   const m = mode === "ez" ? "ez" : "advanced";
   if (state.proTab && m==='ez' && state.uiMode==='ez') return;
   if(m!==state.uiMode){wiz.approved=false;wiz.stamp=''}
+  if(m==='ez')leave15();
   state.uiMode = m;
   if(m==='advanced'&&state.ready&&xo.auto_profile&&!manualProfile)autoProfile();
   document.body.classList.toggle("ui-ez", m === "ez");

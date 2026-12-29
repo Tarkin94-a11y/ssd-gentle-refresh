@@ -1,5 +1,6 @@
 function renderDrives(drives) {
   state.lastDrives = drives || [];
+  drive15();
   if(!manualProfile&&!state.running)autoProfile();
   if (state.uiMode==='ez') {updateEzDrives();updateEzSummary()}
   const strip = $("drivesStrip");
@@ -189,6 +190,7 @@ function normDriveVal(v) {
 }
 
 function highlightActiveDrive() {
+  drive15();
   if(normDriveVal(gameRoot)!==normDriveVal($('targetInput').value))restoreGames();
   updateStartButton();
   $('scope12').textContent=xo.min_age?t('drives.min_age')+xo.min_age+' d':'';

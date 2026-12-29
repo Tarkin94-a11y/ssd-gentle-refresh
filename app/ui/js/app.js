@@ -58,6 +58,7 @@ async function pollLoop() {
         }
       }
       state.prevJobKind = data.job_kind || "";
+      status15();
     }
     wPaint();
     state.pollErrCount = 0;
@@ -87,7 +88,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((t('app.init_error')) + e, "err");
-    info = { version: "14.0", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "15.0", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   restore11(info.layout11);
@@ -132,6 +133,7 @@ async function initApp() {
   for(const id of ['thresholdInput','minSizeInput'])$(id).addEventListener('input',()=>{manualProfile=true;showProfile()});
   $('targetInput').addEventListener('change',()=>{manualProfile=false;autoProfile(true)});
   $('blockMbInput').addEventListener('change',calibratedHint12);
+  if(state.uiMode!=="ez"&&!state.running&&!$("lab20").open)page15(0);
   pollLoop();
   state.telemetryTimer = setInterval(refreshDrives, 6000);
 }

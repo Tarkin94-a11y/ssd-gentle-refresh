@@ -88,7 +88,7 @@ class PreferencesAPI:
             "version": 1,
             "lang": DEFAULT_LANG,
             "theme": "dark",
-            "ui_mode": "ez",
+            "ui_mode": "advanced",
             "last": {
                 "manual_profile": False,
                 "target": "C:\\",

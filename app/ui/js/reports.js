@@ -2,6 +2,7 @@ async function xrender(tab){
  const gen=++xgen;xt=tab;xnote('');
  const tabs=[t('reports.settings'),t('reports.history_smart'),t('reports.schedule'),t('reports.recovery'),t('reports.help'),t('language.updates'),t('wizard.latency_lba'),t('wizard.age_files'),t('wizard.coverage'),t('reports.budget'),t('wizard.results_v1_v4'),t('queue.games'),t('wizard.connection'),'Quick Scan','Benchmark'];
  $('xnav').innerHTML=tabs.map((v,i)=>xbtn(v,'xrender('+i+')','btn btn-sm '+(tab===i?'chosen':''))).join('');
+ if($('lab20').classList.contains('inline15'))subnav15(tab);
  $('xstate').textContent=t('reports.save_changes_before_switching_tabs');
  $('xfoot').innerHTML=[0,2].includes(tab)?xbtn(t('reports.save_settings'),'xsave()','btn btn-primary'):'';
  const b=$('xbody');b.scrollTop=0;b.textContent='…';

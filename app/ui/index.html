@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v14.0</title>
+<title>SSD Gentle Refresh v15.0</title>
 <style>
 /* @include css/theme.css */
 /* @include css/controls.css */
@@ -25,14 +25,14 @@
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v14.0</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v15.0</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">{{brandSub}}</div>
       </div>
     </div>
     <div id="holidayStage" aria-hidden="true"><canvas id="sky131"></canvas><div id="garland13"></div></div><div class="top-actions">
 <button class="btn btn-sm" id="resetDefaults" onclick="resetDefaults()" data-i18n="resetLabel">{{resetLabel}}</button>
 <button class="btn btn-sm" id="updateNow11" onclick="updateNow11()">{{language.updates}}</button>
-<button class="btn btn-sm" id="labBtn" onclick="labOpen()" style="color:var(--accent)">SSD Lab</button>
+<button class="btn btn-sm" id="labBtn" onclick="page15(7)" style="color:var(--accent)">SSD Lab</button>
       <span id="adminBadge" class="badge"><span class="dot"></span><span id="adminBadgeText" data-i18n="checkingRights">{{checkingRights}}</span></span>
       <span id="privBadge" class="badge" style="display:none;"></span>
       <div class="lang-switch ui-mode-switch" role="group" aria-label="Mode">
@@ -54,12 +54,21 @@
   <!-- Live NVMe Drive Cards -->
   <section id="drivesStrip" class="drives-strip"></section>
 
+  <section id="pro15">
+    <div id="drive15"><select class="select" id="pick15" onchange="pickDrive15(this.value)"></select>
+      <div id="capacity15"></div><div id="health15"></div>
+      <button class="btn btn-sm" id="job15" hidden onclick="jobView15()"></button>
+    </div>
+    <nav id="nav15"></nav>
+  </section>
+  <section id="home15"></section>
   <!-- Main Workspace -->
   <section id="guide13"></section>
   <div class="workspace">
     <!-- Left Sidebar: Controls -->
     <aside class="panel">
       <div class="sidebar-scroll">
+        <strong class="adv-only" id="mode15"></strong>
         <div>
           <div class="sec-title"><span data-i18n="secTarget">{{secTarget}}</span></div>
           <div class="row-inline">
@@ -81,8 +90,8 @@
         <div>
           <div class="sec-title"><span data-i18n="secMode">{{secMode}}</span></div>
           <div class="segmented">
-            <button id="segDry" class="seg-btn active" onclick="setMode(false)" data-i18n="segDry" data-i18n-hint="hintSegDry" data-hint="">{{segDry}}</button>
-            <button id="segApply" class="seg-btn apply" onclick="setMode(true)" data-i18n="segApply" data-i18n-hint="hintSegApply" data-hint="">{{segApply}}</button>
+            <button id="segDry" class="seg-btn active" onclick="page15(2)" data-i18n="segDry" data-i18n-hint="hintSegDry" data-hint="">{{segDry}}</button>
+            <button id="segApply" class="seg-btn apply" onclick="page15(3)" data-i18n="segApply" data-i18n-hint="hintSegApply" data-hint="">{{segApply}}</button>
           </div>
           <button type="button" class="btn btn-sm adv-only" style="width:100%;margin-top:5px;color:var(--accent)" id="scanAllFiles" onclick="scanAllAvailable()">{{initial.scan_all_files}}</button>
           <div id="queueCard"  class="queue-card" data-i18n-hint="hintQueueCard" data-hint="">
@@ -469,6 +478,7 @@
 <style>
 /* @include css/lab.css */
 /* @include css/pro.css */
+/* @include css/navigation.css */
 </style>
 <dialog id="review6" style="max-height:85vh;overflow:auto;color:var(--text);background:var(--surface);margin:auto;width:min(640px,92vw);border:1px solid var(--border);padding:24px;border-radius:16px;line-height:1.75"></dialog><dialog id="lab20" aria-label="SSD Lab"><div class="xline"><strong style="font-size:20px">SSD Lab</strong><span id="xstate" style="flex:1"></span><button class="btn" onclick="$('lab20').close()" aria-label="Close">✕</button></div><nav id="xnav"></nav><div id="xbody"></div><div id="xnote" role="status"></div><div id="xfoot" class="xline"></div></dialog>
 <!-- Confirm Modal -->
@@ -525,6 +535,7 @@
 /* @include js/windows.js */
 /* @include js/system-refresh.js */
 /* @include js/pro.js */
+/* @include js/navigation.js */
 /* @include js/startup.js */
 </script>
 </body>

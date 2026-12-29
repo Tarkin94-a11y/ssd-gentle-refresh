@@ -58,7 +58,8 @@ async function games12(b,gen){
    gameRoot=r.game_root;gameRoots=r.game_roots;gameArchives=$('packs12').checked;
    gameSaves=$('gameSaves').checked;gameMods=$('gameMods').checked;gameCheck=$('gameCheck').checked;
    $('lab20').close();$('targetInput').value=gameRoot;setMode(false);manualProfile=false;
-   autoProfile(true);highlightActiveDrive();scheduleSaveConfig()
+   autoProfile(true);highlightActiveDrive();scheduleSaveConfig();
+   if(state.uiMode!=='ez')page15(2)
   }catch(e){xnote(String(e))}finally{draw()}
  };
  draw()

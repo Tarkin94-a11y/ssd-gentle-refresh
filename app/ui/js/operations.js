@@ -26,6 +26,9 @@ async function onStartClickReserved() {
     let modalBody = "";
     let btnText = t("applyBtn");
     const effTarget = (cfg.use_dry_queue && state.dryQueue?.target) ? state.dryQueue.target : cfg.target;
+    if(cfg.use_dry_queue && state.uiMode!=='ez'&&!ezQueueMatches(cfg.target)){
+      showToast(t('operations.queue_target_differs_run_scan'),'err');return
+    }
     if(cfg.use_dry_queue){
       const q=state.dryQueue;
       if((q.include_system!=null&&q.include_system!==cfg.include_system) ||

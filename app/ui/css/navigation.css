@@ -1,0 +1,57 @@
+/* Pro navigation. Wizard retains its independent layout. */
+#home15,.app>#drivesStrip,body.ui-ez #pro15,body.lab15 .workspace,body[data-page15="0"] .workspace,
+#pro15 [hidden],#lab20.inline15 [hidden],#lab20.inline15>.xline:first-child{display:none!important}
+body:not(.ui-ez):not(.lab15)[data-page15="0"] #home15{display:block!important;min-height:0;overflow:auto;padding:6px 6px 20px}
+#pro15{flex:none}
+#mode15{color:var(--accent);font-size:15px}
+.writing11 #mode15{color:var(--amber)}
+#drive15,#health15,#nav15,#nav15 button,.cards15,.homeCard15{display:flex;align-items:center}
+#drive15{gap:20px;padding:5px 4px 8px}
+#drive15 select{width:clamp(245px,27vw,400px);font-size:14px;padding:8px 11px;font-weight:600}
+#capacity15{flex:1;max-width:375px;color:var(--text-muted);font-size:12px;white-space:nowrap;overflow:hidden}
+#capacity15>div{height:5px;background:var(--border-strong);border-radius:8px;margin-top:5px;overflow:hidden}
+#capacity15 i{background:var(--accent);height:100%;display:block}
+#health15{margin-left:auto;gap:19px;color:var(--text-muted);white-space:nowrap}
+#job15{color:var(--accent)}
+#nav15{border-bottom:1px solid var(--border-strong);overflow:auto;gap:5px}
+#nav15 button{background:none;color:var(--text-muted);border:0;border-bottom:3px solid transparent;gap:8px;font:600 14px var(--font-ui);padding:11px clamp(8px,1.3vw,23px);cursor:pointer;white-space:nowrap}
+#nav15 button:hover,.homeCard15:hover{background:var(--surface-hover);color:var(--text);border-color:var(--accent)}
+#nav15 button[aria-pressed=true]{color:var(--accent);border-color:var(--accent);background:linear-gradient(transparent,var(--accent-soft))}
+body:not(.ui-ez) .workspace{grid-template-columns:minmax(0,1fr) clamp(315px,26vw,375px);margin-top:5px}
+body:not(.ui-ez) .workspace>aside{grid-column:2;grid-row:1}
+body:not(.ui-ez) .right-col{grid-column:1;grid-row:1;min-width:0}
+body:not(.ui-ez)[data-page15="4"] .workspace,body:not(.ui-ez)[data-page15="6"] .workspace{grid-template-columns:100%}
+body:not(.ui-ez):is([data-page15="4"],[data-page15="6"]) .workspace>aside{display:none}
+body:not(.ui-ez) .sidebar-scroll .segmented,body:not(.ui-ez) .sidebar-scroll [data-i18n="secMode"]{display:none}
+#lab20 #bmGo[hidden]{display:none!important}
+body:not(.ui-ez) .topbar{padding:7px 10px}
+body:not(.ui-ez) .brand-title{font-size:16px}
+#home15 h2,#lab20.inline15 h3{margin:8px 0 15px;font-size:20px;letter-spacing:-.3px}
+#home15 .drive-card{max-width:470px;padding:15px;gap:6px}
+.cards15{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:18px 0}
+.homeCard15{align-items:flex-start;text-align:left;flex-direction:column;gap:9px;padding:18px;background:var(--surface);color:var(--text);border-radius:14px;border:1px solid var(--border);height:100%;font:14px var(--font-ui);cursor:pointer}
+.homeCard15 svg{color:var(--accent);width:23px;height:23px}
+.homeCard15 b{font-size:16px}
+.homeCard15 span{color:var(--text-muted);line-height:1.55;overflow-wrap:anywhere}
+#lab20.inline15{position:static;outline:0;flex:1;min-height:0;width:100%;max-width:none;max-height:none;height:auto;margin:3px 0 0;padding:12px 16px;box-shadow:none;gap:10px}
+#lab20.inline15 #xnav{flex-shrink:0}
+#lab20.inline15 :is(#xnote,#xfoot):empty{display:none}
+#lab20.inline15 #xbody{min-height:0;padding:0 6px 10px 0}
+#lab20.inline15 #xbody>p{color:var(--text-muted);margin:7px 0}
+#lab20.inline15 #xnav .chosen{background:var(--accent-soft)}
+#bmLayout15{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,23%);gap:14px;margin:12px 0}
+#bmLayout15>div,#bmPaths15{border:1px solid var(--border-strong);border-radius:13px;padding:14px;background:var(--bg);min-width:0}
+#bmChart{display:block;cursor:crosshair}
+#bmLayout15 b,#bmPaths15 b{font-size:15px}
+#bmRegions15 button{display:flex;justify-content:space-between;align-items:center;width:100%;background:var(--surface-2);color:var(--text);margin-top:10px;padding:12px;border:1px solid var(--border-strong);border-radius:8px}
+#bmRegions15 button.chosen{border-color:var(--amber);background:var(--amber-soft)}
+#bmRegions15 small,#bmPaths15 small{display:block;color:var(--text-muted);margin:8px 0;font-size:12px}
+#bmStats{font:13px var(--font-mono);line-height:1.9;margin:10px 0 0}
+#bmStatus{color:var(--accent);font-weight:600}
+#bmDelta{color:var(--green)}
+#bmPaths15:empty{display:none}
+#bmPaths15 .xline{justify-content:space-between}
+#bmPaths15 td{overflow-wrap:anywhere}
+@media(max-width:1120px){#nav15 button{padding:8px 9px;font-size:13px;gap:5px}#health15{gap:9px}#capacity15{font-size:11px}#drive15{gap:10px}.homeCard15{padding:12px}.cards15{gap:9px}}
+@media(max-height:780px){#nav15 button{padding-block:6px}#drive15{padding:1px 3px}#drive15 select{padding-block:4px}body:not(.ui-ez) .app{gap:4px}#home15 .drive-card{padding:9px}.homeCard15{gap:4px;padding:12px}}
+@media(max-width:900px){.cards15{grid-template-columns:repeat(2,minmax(0,1fr))}#capacity15{display:none}#bmLayout15{grid-template-columns:1fr}}
