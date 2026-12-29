@@ -70,6 +70,16 @@ class MethodBoundaries(unittest.TestCase):
         self.assertEqual(self.run.stats['refreshed_bytes'], 1)
         self.assertEqual(self.run.stats['tbw_skipped'], 1)
         self.assertEqual(self.run.bytes_since_cooldown, 1)
+        self.assertTrue(self.run.emit.call_args.args[0].endswith('\n'))
+        self.run.move_candidate.assert_not_called()
+
+    def test_hybrid_volume_check_error_cannot_trigger_move(self):
+        self.run.cfg['queue_volume'] = 'DISK'
+        with patch.object(m, 'resolve_volume_info', side_effect=ctypes.WinError(5)), \
+                patch.object(m, 'refresh_single_file_replace') as copy:
+            with self.assertRaises(OSError):
+                m.V2Hybrid.apply(self.run, None)
+            copy.assert_not_called()
         self.run.move_candidate.assert_not_called()
 
     def test_hybrid_exact_budget_and_no_reverse_fallback(self):

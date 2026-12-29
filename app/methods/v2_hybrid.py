@@ -21,8 +21,10 @@ class V2Hybrid:
         file = run.current_file
         if file.prefer_move:
             return run.move_candidate(progress)
+        # A failed volume check must not qualify as a failed copy.
+        V1Replace.prepare_copy(run)
         try:
-            return V1Replace.apply(run, progress)
+            return V1Replace.copy(run, progress)
         except (OSError, InsufficientSpaceError) as exc:
             if not run.cfg.get('hybrid_fallback', True) or run.vol_ctx is None:
                 raise
@@ -38,8 +40,8 @@ class V2Hybrid:
             run.tbw_limit_reached = True
             run.stats['tbw_skipped'] += 1
             run.emit(_tr(run.lang,
-                f"[TBW LIMIT - FALLBACK PŘESKOČEN] {needed / 2**30:.2f} GiB pro NTFS Move se nevejde do zbývajících {max(0, remaining) / 2**30:.2f} GiB (ponecháno ve frontě) | {file.clean_path}\\n",
-                f"[TBW LIMIT - FALLBACK SKIPPED] {needed / 2**30:.2f} GiB for NTFS Move does not fit in remaining {max(0, remaining) / 2**30:.2f} GiB (kept in queue) | {file.clean_path}\\n"), "warn")
+                f"[TBW LIMIT - FALLBACK PŘESKOČEN] {needed / 2**30:.2f} GiB pro NTFS Move se nevejde do zbývajících {max(0, remaining) / 2**30:.2f} GiB (ponecháno ve frontě) | {file.clean_path}\n",
+                f"[TBW LIMIT - FALLBACK SKIPPED] {needed / 2**30:.2f} GiB for NTFS Move does not fit in remaining {max(0, remaining) / 2**30:.2f} GiB (kept in queue) | {file.clean_path}\n"), "warn")
             return False
         return run.move_candidate(progress)
 

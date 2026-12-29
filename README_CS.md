@@ -39,6 +39,10 @@
 
 **[v14.0 Preview · Oznamovací oblast Windows](docs/TRAY_14_CS.md)** · [Výsledky testů](docs/BASELINE_14.md) · [Úpravy rozhraní](docs/UI_14_CS.md)
 
+**[Audit v14.0 Preview a výsledky testů V1–V4](docs/AUDIT_14_CS.md)**
+
+V sedmé etapě jsme oddělili rozhodování metod V1–V4. V osmé jsme opravili opakování zápisu po chybě při ukládání výsledku a otestovali obě varianty aplikace na virtuálních svazcích NTFS.
+
 V šesté etapě jsme oddělili skenování, ověřování fronty, zápis a dokončení úlohy. Každý soubor dostane při opakovaném pokusu nový záznam. Pokud by sken omylem vyžádal zápis, další kontrola jej zastaví.
 
 Od páté etapy používají metody V1–V4 společná pravidla ochrany systémových cest, kontroly fronty a vyhodnocení SMART. Hlavní backend má samostatné části pro nastavení, historii, diagnostiku, obnovu a další funkce. EXE spouští stejný balíček Pythonu jako příkaz `python -m app` z kořene projektu. Pro úpravy používej soubory v `app/`. Samostatný skript v `src/` se dál generuje pro uživatele Pythonu. [Sestavení a kontrola modulů (EN)](docs/BUILD_12.md)

@@ -1,5 +1,12 @@
-﻿param([string]$PythonPath)
+﻿param([string]$PythonPath, [switch]$Modules, [switch]$Both)
 $ErrorActionPreference='Stop'
+if ($Both) {
+ if ($Modules) {throw 'Use either -Both or -Modules'}
+ & $PSCommandPath -PythonPath $PythonPath
+ if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+ & $PSCommandPath -PythonPath $PythonPath -Modules
+ exit $LASTEXITCODE
+}
 Set-Location -LiteralPath $PSScriptRoot
 $run=Join-Path $PSScriptRoot ('run-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $run | Out-Null
@@ -36,7 +43,14 @@ try {
  if($v.FileSystemLabel -ne 'SGR100LAB' -or $v.DriveLetter -ne $part.DriveLetter -or (Get-Partition -DriveLetter $v.DriveLetter).DiskNumber -ne (Get-LabDisk).Number){throw 'Volume mismatch'}
  Write-LabLog "NTFS $($v.DriveLetter) $($v.Path)"
  $py=if($PythonPath){$PythonPath}else{(Get-Command python.exe).Source}
- & $py -I -S -B -X utf8 (Join-Path $PSScriptRoot 'probe.py') "$($v.DriveLetter):\" $disk.Number $v.Path $run
+ $options = @()
+ if ($Modules) {
+   $options += '--modules'
+   Write-LabLog 'Testing modular package'
+ } else {
+   Write-LabLog 'Testing standalone export'
+ }
+ & $py -I -S -B -X utf8 (Join-Path $PSScriptRoot 'probe.py') "$($v.DriveLetter):\" $disk.Number $v.Path $run @options
  $exitCode=$LASTEXITCODE
  Write-LabLog "Tests exited $exitCode"
 } catch {Write-LabLog "$($_.Exception.Message) $($_.ScriptStackTrace)"}

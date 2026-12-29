@@ -53,3 +53,15 @@ All 64 units imported independently. The 480 WebView checks and native tray smok
 In both Python variants, local V1 and V2 data runs scanned and replaced an isolated 8 MiB file per method and rechecked the result. SHA-256, size, last-write time and ACL stayed equal. The file ID changed as expected for replacement. Comparison maps and reports passed verification. The modular worker paused at simulated 70 °C, stayed paused at 61 °C and resumed reading at 60 °C.
 
 The local integration probes did not perform V2 Move fallback, V3 or V4 physical moves, live system refresh or a signed update. The EXE was startup-tested. File integration checks ran from Python.
+
+## Phase 7 - Method separation
+
+Reference commit `4c4e1cc`. All 625 tests passed in both variants. Two older tests now pass the same internal Move setting as JobAPI for protected jobs. New negative cases reject mismatched requests. The underlying NTFS engine was moved unchanged, with a shared cluster rounding helper added.
+
+## Phase 8 - Integration audit
+
+Both variants passed 627 tests after the fixes. A simulated report failure after a successful replacement caused a second write attempt before the fix. With WinError 32 and 33 the regression now confirms one call, one charge and zero retries. A separate test checks that WinError 5 during V2 volume validation cannot trigger either write engine.
+
+All 66 source units imported independently and passed global name checks. Against phase 6, all 74 public API signatures, the WebView HTML and 176 routing decisions matched. All 480 WebView checks, the native tray test and the modular thermal guard test passed. The local unsigned EXE passed embedded module, HTML and hidden startup checks. Its SHA-256 matched the sidecar and inventory.
+
+An elevated `./tools/ntfs.ps1 -Both` run created a fresh 1.5 GiB VHDX per variant. Both runs passed 13 scenarios plus follow-up checks for substituted files, diagnostics, analysis and checkpoint restart. The script verified detachment and removed both images. V4 blocked without telemetry. V4 writes used simulated SMART readings with real NTFS moves. No live system refresh, power-loss test or hardware endurance measurement was performed. [Detailed Czech audit](AUDIT_14_CS.md).

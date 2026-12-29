@@ -47,7 +47,7 @@ jobs:
         run: python -X utf8 tools/calibration_scan.py --modules --thermal-test
       - name: Disposable NTFS volume
         if: github.event_name == 'workflow_dispatch' && inputs.ntfs
-        run: ./tools/ntfs.ps1
+        run: ./tools/ntfs.ps1 -Both
       - run: python tools/combined_coverage.py
       - run: python -m PyInstaller --noconfirm --clean SSDGentleRefresh_v14.0.spec
       # Future protected signing job must consume the verified artifact and

@@ -1,6 +1,7 @@
 """V2 behavioral probes, Windows. No real volume, replace, move or disk scan."""
 import runpy,unittest,ctypes,json
 from pathlib import Path
+from unittest.mock import patch
 suite=runpy.run_path(str(Path(__file__).resolve().parents[1]/'tests/test_v100.py'))
 m,N,A=suite['m'],suite['N'],suite['Audit']
 sysfile=m.SYSTEM_DRIVE_PREFIX+r'Windows\sample.dll'
@@ -18,6 +19,18 @@ class Probe(unittest.TestCase):
         self.assertFalse(self.api._status.startswith('Error:'),self.api._status)
         self.assertEqual((self.replace.call_count,self.move.call_count),(replace,move))
     def test_normal(self):self.check_route(data,1,0,full_refresh=False)
+    def test_completed_replace_is_not_retried_on_report_error(self):
+        for error in (32, 33):
+            with self.subTest(error=error):
+                self.replace.reset_mock()
+                self.files.return_value=[(data,N,1,0,0,1)]
+                with patch.object(m.WorkerApply, 'record_replace', side_effect=ctypes.WinError(error)):
+                    self.worker(max_write_gb=4)
+                self.replace.assert_called_once()
+                self.move.assert_not_called()
+                self.assertEqual(self.api._stats['refreshed_bytes'],N)
+                self.assertEqual(self.api._stats['retry_queued'],0)
+                self.assertEqual(self.api._stats['errors'],1)
     def test_system(self):self.check_route(sysfile,0,1,full_refresh=False)
     def test_hardlink(self):self.check_route(data,0,1,links=2)
     def test_system_without_volume(self):

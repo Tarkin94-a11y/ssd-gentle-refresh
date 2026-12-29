@@ -4062,16 +4062,25 @@ class V1Replace:
 
     @staticmethod
     def apply(run, progress):
+        V1Replace.prepare_copy(run)
+        return V1Replace.copy(run, progress)
+
+    @staticmethod
+    def prepare_copy(run):
         file = run.current_file
         run.set_status(_tr(run.lang, "Přepisuji + SHA-256 (V1)", "Rewriting + SHA-256 (V1)"),
                        file.clean_path, run.stats)
+        expected = run.cfg.get('queue_volume')
+        if expected and queue_volume(resolve_volume_info(file.clean_path)) != expected:
+            raise MoveSafetyStop('Volume ID')
+
+    @staticmethod
+    def copy(run, progress):
+        file = run.current_file
         written = [0]
         chunks = [0]
         complete = False
         try:
-            expected = run.cfg.get('queue_volume')
-            if expected and queue_volume(resolve_volume_info(file.clean_path)) != expected:
-                raise MoveSafetyStop('Volume ID')
             result = refresh_single_file_replace(
                 file.win_path, file.file_size, file.attrs, run.buf, run.block_size,
                 run.api._stop_event, run.api._pause_event,
@@ -7314,8 +7323,10 @@ class V2Hybrid:
         file = run.current_file
         if file.prefer_move:
             return run.move_candidate(progress)
+        # A failed volume check must not qualify as a failed copy.
+        V1Replace.prepare_copy(run)
         try:
-            return V1Replace.apply(run, progress)
+            return V1Replace.copy(run, progress)
         except (OSError, InsufficientSpaceError) as exc:
             if not run.cfg.get('hybrid_fallback', True) or run.vol_ctx is None:
                 raise
@@ -7331,8 +7342,8 @@ class V2Hybrid:
             run.tbw_limit_reached = True
             run.stats['tbw_skipped'] += 1
             run.emit(_tr(run.lang,
-                f"[TBW LIMIT - FALLBACK PŘESKOČEN] {needed / 2**30:.2f} GiB pro NTFS Move se nevejde do zbývajících {max(0, remaining) / 2**30:.2f} GiB (ponecháno ve frontě) | {file.clean_path}\\n",
-                f"[TBW LIMIT - FALLBACK SKIPPED] {needed / 2**30:.2f} GiB for NTFS Move does not fit in remaining {max(0, remaining) / 2**30:.2f} GiB (kept in queue) | {file.clean_path}\\n"), "warn")
+                f"[TBW LIMIT - FALLBACK PŘESKOČEN] {needed / 2**30:.2f} GiB pro NTFS Move se nevejde do zbývajících {max(0, remaining) / 2**30:.2f} GiB (ponecháno ve frontě) | {file.clean_path}\n",
+                f"[TBW LIMIT - FALLBACK SKIPPED] {needed / 2**30:.2f} GiB for NTFS Move does not fit in remaining {max(0, remaining) / 2**30:.2f} GiB (kept in queue) | {file.clean_path}\n"), "warn")
             return False
         return run.move_candidate(progress)
 
@@ -11392,8 +11403,9 @@ class WorkerApply:
                 attempt_started=True
             result = self.strategy.apply(self, apply_file_cb)
             if isinstance(result, ReplaceOutcome):
-                self.record_replace(result, trig_short, trig_suffix)
+                # The replacement has committed. A reporting error must never queue it again.
                 did_write = True
+                self.record_replace(result, trig_short, trig_suffix)
             else:
                 did_write = result
                 if self.use_dry_queue and self.stats["errors"] == errors_before_apply and did_write:
@@ -11449,7 +11461,7 @@ class WorkerApply:
             self.emit(_tr(self.lang, f"[NEPŘESUNUTELNÉ] {file.clean_path} ({e})\n", f"[IMMOVABLE] {file.clean_path} ({e})\n"), "warn")
         except OSError as e:
             self.check_media(e,file.clean_path)
-            if not file.move_started and self.defer_locked(e):
+            if not did_write and not file.move_started and self.defer_locked(e):
                 return False
             self.stats["errors"] += 1
             if file.cur_pt_id is not None:

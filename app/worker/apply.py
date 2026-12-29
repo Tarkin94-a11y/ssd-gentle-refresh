@@ -143,8 +143,9 @@ class WorkerApply:
                 attempt_started=True
             result = self.strategy.apply(self, apply_file_cb)
             if isinstance(result, ReplaceOutcome):
-                self.record_replace(result, trig_short, trig_suffix)
+                # The replacement has committed. A reporting error must never queue it again.
                 did_write = True
+                self.record_replace(result, trig_short, trig_suffix)
             else:
                 did_write = result
                 if self.use_dry_queue and self.stats["errors"] == errors_before_apply and did_write:
@@ -200,7 +201,7 @@ class WorkerApply:
             self.emit(_tr(self.lang, f"[NEPŘESUNUTELNÉ] {file.clean_path} ({e})\n", f"[IMMOVABLE] {file.clean_path} ({e})\n"), "warn")
         except OSError as e:
             self.check_media(e,file.clean_path)
-            if not file.move_started and self.defer_locked(e):
+            if not did_write and not file.move_started and self.defer_locked(e):
                 return False
             self.stats["errors"] += 1
             if file.cur_pt_id is not None:

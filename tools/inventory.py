@@ -2,7 +2,11 @@
 from pathlib import Path
 import ast, json, hashlib, sys, platform, importlib.metadata as md, zipfile, ssl, sqlite3
 root=Path(__file__).resolve().parents[1]
-dist=root/'dist'
+import argparse
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--dist', type=Path, default=root/'dist',
+                    help='Directory containing the executable from the latest PyInstaller build')
+dist = parser.parse_args().dist
 exe=dist/'SSDGentleRefresh_v14.0.exe'
 analysis=ast.literal_eval((root/'build/SSDGentleRefresh_v14.0/Analysis-00.toc').read_text('utf8'))
 components=[]

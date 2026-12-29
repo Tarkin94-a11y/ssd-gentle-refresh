@@ -113,3 +113,9 @@ The V2 data test exercises replacement. Physical cluster moves and live system r
 | V4 | move with the safe flag | [V4](../app/methods/v4_system.py) requires a protected queue and checks safeguards again before Move. Full mode compares the analysis hash. Older selective-by-speed scans may require a retest. |
 
 [NTFS primitives](../app/core/ntfs.py) are shared with scanning and recovery. The [Move worker](../app/worker/move.py) checks file identity, locks, cluster mapping and verification. The [write stage](../app/worker/apply.py) handles common admission checks and reporting. Reporting runs outside the V2 fallback handler to avoid another write after a successful replacement.
+
+## Disposable NTFS testing
+
+On Windows, run `./tools/ntfs.ps1 -Both` in an elevated PowerShell session with at least 3 GiB free on C. The default tests the standalone script. Use `-Modules` for the package alone. Each run creates a new file-backed VHDX, validates its identity before formatting, runs the test program and detaches and removes the image. Logs remain in a unique ignored directory under `tools/run-*`. Review them for local paths before sharing. Only use this tool with reviewed local sources.
+
+For a custom preview output directory, run `python tools/inventory.py --dist dist/preview14-phase8` immediately after building with the matching PyInstaller analysis. Compare the inventory hash with the executable and the sidecar.

@@ -2,6 +2,12 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v14.0 Preview · Phase 8 · Integration audit (local build)
+
+- Fixed an automatic retry after a successful replacement when reporting raised a sharing or lock error. The application records the error without repeating the write.
+- Kept V2 fallback limited to eligible copy failures. A failed volume check cannot trigger Move.
+- Added separate NTFS integration runs for the package and standalone export, plus a check for missing Python imports. [Test results and limits](docs/BASELINE_14.md#phase-8---integration-audit)
+
 ## v14.0 Preview · Phase 7 · Refresh methods (local build)
 
 The worker selects a method once per job. Each method now owns its write decisions. V2 checks the remaining budget after a failed copy and includes NTFS cluster rounding. V3 and V4 have no replacement path. Inconsistent protected requests stop before file processing. [Method guide](docs/BUILD_12.md#method-dispatch)

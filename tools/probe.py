@@ -2,8 +2,11 @@ from pathlib import Path
 import sys,os,hashlib,threading,types,traceback,json,time,subprocess
 here=Path(__file__).resolve().parent
 if not __debug__:raise SystemExit("Assertions required")
-modular = sys.argv[1:] == ['--modules']
-local = len(sys.argv) == 1 or modular
+modular = sys.argv[-1:] == ['--modules']
+arguments = sys.argv[1:-1] if modular else sys.argv[1:]
+if len(arguments) not in (0, 4):
+    raise SystemExit('Expected no target or the four isolated NTFS fixture arguments')
+local = not arguments
 if local:
     import uuid
     import tempfile
@@ -26,7 +29,7 @@ else:
 repo=here.parent
 raw=next((repo/'src').glob('ssd*14.0*.py')).read_bytes()
 assert hashlib.sha256(raw).hexdigest() in (repo/'tests/test_v100.py').read_text('utf8')
-if not local and hasattr(sys,'monitoring'):
+if not local and not modular and hasattr(sys,'monitoring'):
     import atexit
     monitor=sys.monitoring
     monitor.use_tool_id(2,'VHD coverage')

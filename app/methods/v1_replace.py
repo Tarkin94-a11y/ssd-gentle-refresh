@@ -554,16 +554,25 @@ class V1Replace:
 
     @staticmethod
     def apply(run, progress):
+        V1Replace.prepare_copy(run)
+        return V1Replace.copy(run, progress)
+
+    @staticmethod
+    def prepare_copy(run):
         file = run.current_file
         run.set_status(_tr(run.lang, "Přepisuji + SHA-256 (V1)", "Rewriting + SHA-256 (V1)"),
                        file.clean_path, run.stats)
+        expected = run.cfg.get('queue_volume')
+        if expected and queue_volume(resolve_volume_info(file.clean_path)) != expected:
+            raise MoveSafetyStop('Volume ID')
+
+    @staticmethod
+    def copy(run, progress):
+        file = run.current_file
         written = [0]
         chunks = [0]
         complete = False
         try:
-            expected = run.cfg.get('queue_volume')
-            if expected and queue_volume(resolve_volume_info(file.clean_path)) != expected:
-                raise MoveSafetyStop('Volume ID')
             result = refresh_single_file_replace(
                 file.win_path, file.file_size, file.attrs, run.buf, run.block_size,
                 run.api._stop_event, run.api._pause_event,
