@@ -6,7 +6,7 @@ import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
 source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v14.0_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != 'd94dc72cd01499fb5c29c5c634d29881eaf5481dd5795bfdcd83da985caa3478':
+if hashlib.sha256(raw).hexdigest() != '8463b05e57269f4c12bd0648ea7a4655a14345af9553544bfb5ed3c8ae37af43':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 if '--modules' in sys.argv:
     from modular_fixture import application as m

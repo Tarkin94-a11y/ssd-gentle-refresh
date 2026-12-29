@@ -9,7 +9,7 @@ from app.core.safety import (
     x_disk_id, x_excluded,
 )
 from app.core.windows import (
-    METHOD_LABELS, MoveSafetyStop, SYSTEM_DRIVE_PREFIX, SYSTEM_MOVE_PATH_PREFIXES, _tr,
+    DRIVE_FIXED, METHOD_LABELS, MoveSafetyStop, SYSTEM_DRIVE_PREFIX, SYSTEM_MOVE_PATH_PREFIXES, _tr,
     kernel32,
 )
 
@@ -164,3 +164,11 @@ def x_preflight(opt,raw,meta,vol,lang):
     if apply and opt['safe'] and not meta.get('safe'):raise ValueError(_tr(lang,'Je nutný dokončený Scan v režimu v4 System Safe.','Complete a Scan in v4 System Safe mode first.'))
     _require_verified_move(raw)
     raw['full_refresh'] = False
+
+
+def _trim_volume1322(current,expected,drive):
+    return bool(expected.get('vol_guid') and expected.get('phys_nums') and current.get('is_ready')
+                and current.get('final_path') and not current.get('is_subst')
+                and current.get('drive_type')==DRIVE_FIXED and current.get('fs_type')=='NTFS'
+                and (current.get('real_root') or '').upper()==drive.upper()+'\\'
+                and all(current.get(k)==expected.get(k) for k in ('vol_guid','vol_serial','phys_nums','real_root','drive_type','fs_type')))

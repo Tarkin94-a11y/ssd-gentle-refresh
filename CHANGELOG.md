@@ -2,6 +2,10 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v14.0 Preview · Phase 6 · Refresh worker (local build)
+
+Scan, queue validation, writing and completion now run as separate stages. Each job owns its counters and each file gets fresh state, including retries. A second check stops a read-only scan if a stage unexpectedly requests a write. The public WebView API and the V1–V4 selection remain unchanged. [Worker guide](docs/BUILD_12.md#refresh-worker) · [Test results](docs/BASELINE_14.md#phase-6---refresh-worker)
+
 ## v14.0 Preview · Phase 5 · Shared refresh safeguards (local build)
 
 The four methods share one policy for protected paths, method settings and queue identity. The worker checks SMART through the same gate at startup, after Windows checks, during periodic polling and while cooling. A critical SMART reading after a Windows check now reaches the V4 alarm handler immediately. Missing readings alone do not set a persistent hardware alarm. [Verification results](docs/BASELINE_14.md)

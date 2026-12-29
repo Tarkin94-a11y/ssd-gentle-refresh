@@ -39,9 +39,12 @@ jobs:
       - run: python -m coverage report
       - run: python -X utf8 tests/test_ui_100.py
       - run: python -X utf8 -m coverage run --source=src --append tools/probe.py
+      - run: python -X utf8 tools/probe.py --modules
       - run: python -X utf8 -m coverage run --source=src --append tools/calibration_scan.py
       - name: Thermal guard and read resumption (simulated temperature)
         run: python -X utf8 tools/calibration_scan.py --thermal-test
+      - name: Modular worker thermal guard (simulated temperature)
+        run: python -X utf8 tools/calibration_scan.py --modules --thermal-test
       - name: Disposable NTFS volume
         if: github.event_name == 'workflow_dispatch' && inputs.ntfs
         run: ./tools/ntfs.ps1

@@ -67,3 +67,36 @@ Run `python -X utf8 tools/calibration_scan.py --thermal-test` to exercise the re
 [Refresh policy](../app/core/policy.py) normalizes job-local settings, binds exclusions to a volume, validates queue identity and checks protected names. A method selected in the interface can differ from the effective operation. V4 uses Move and retains its own protection policy. Check the opened handle again before writing, even if a path passed earlier checks.
 
 [SMART guards](../app/core/safety.py) distinguish mandatory telemetry from optional monitoring. Wear restrictions apply to writes even when monitoring is optional. [V4](../app/methods/v4_system.py) handles persistent incidents. The worker retains timing, cooldown, cancellation and I/O responsibilities.
+
+## Refresh worker
+
+[WorkerAPI](../app/core/worker.py) keeps the existing private entry point. Each call creates one RefreshRun. Its components live under [app/worker](../app/worker). The WebView bridge never inherits these components.
+
+| Module | Responsibility |
+|---|---|
+| startup.py | Initialize job settings and counters, check the volume, start the session and open files |
+| items.py | Enumerate files, handle pending verification and schedule locked-file retries |
+| queue.py | Revalidate a queued candidate before writing |
+| scan.py | Measure a file, retest slow regions and collect scan candidates |
+| apply.py | Check the write budget, choose the write path and account for attempts |
+| move.py | Validate handles, coordinate NTFS moves and verify pending operations |
+| thermal.py | Check telemetry and manage cooling pauses |
+| progress.py | Publish progress, graph IDs and status messages |
+| journal.py | Record CSV and JSONL results |
+| completion.py | Summarize the run, finalize history and queues, check whether Auto-TRIM can start |
+
+Each pass creates a WorkerFile with its own identity, cluster ranges and accounting flags. A retry retains the original item and queue index. It repeats validation with a fresh WorkerFile. Job-level counters, disk state and journal handles belong to RefreshRun.
+
+Only a true result from from_scan or from_queue can request the write stage. The dispatcher checks apply_mode again. A true result from apply_file ends the pass at the write limit. Safety stops and cancellation leave the aligned buffer context before finalization. The outer worker guard remains responsible for emergency cleanup.
+
+### Integration checks
+
+Run these from the project root on Windows with the application dependencies installed. The probe creates test files in a temporary directory, performs V1 and V2 data replacements and compares content, metadata, maps and reports. The thermal check uses a real test file and simulated temperatures.
+
+```powershell
+python tools/probe.py
+python tools/probe.py --modules
+python tools/calibration_scan.py --modules --thermal-test
+```
+
+The V2 data test exercises replacement. Physical cluster moves and live system refresh require separate validation.

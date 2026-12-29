@@ -13,7 +13,8 @@ from app.core.windows import (
     CREATE_NO_WINDOW, _tr, get_local_drive_letter, kernel32, resolve_volume_info,
     set_prevent_sleep,
 )
-from app.core.worker import _guard_worker1322, _trim_volume1322
+from app.core.worker import _guard_worker1322
+from app.core.policy import _trim_volume1322
 from app.methods.v4_system import active_hold
 
 

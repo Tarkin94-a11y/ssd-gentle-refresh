@@ -2,7 +2,8 @@ from pathlib import Path
 import sys,os,hashlib,threading,types,traceback,json,time,subprocess
 here=Path(__file__).resolve().parent
 if not __debug__:raise SystemExit("Assertions required")
-local=len(sys.argv)==1
+modular = sys.argv[1:] == ['--modules']
+local = len(sys.argv) == 1 or modular
 if local:
     import uuid
     import tempfile
@@ -25,8 +26,6 @@ else:
 repo=here.parent
 raw=next((repo/'src').glob('ssd*14.0*.py')).read_bytes()
 assert hashlib.sha256(raw).hexdigest() in (repo/'tests/test_v100.py').read_text('utf8')
-m=types.ModuleType('ssd')
-m.__file__=str(run/'engine.py')
 if not local and hasattr(sys,'monitoring'):
     import atexit
     monitor=sys.monitoring
@@ -41,7 +40,14 @@ if not local and hasattr(sys,'monitoring'):
         monitor.set_events(2,0)
         (run/'lines.json').write_text(json.dumps(dict(digest=hashlib.sha256(raw).hexdigest(),lines=sorted(lines))))
     atexit.register(report)
-exec(compile(raw,str(next((repo/'src').glob('ssd*14.0*.py'))),'exec'),m.__dict__)
+if modular:
+    sys.path[:0] = [str(repo), str(repo / 'tests')]
+    from modular_fixture import application as m
+    m.get_app_dir = lambda: str(run)
+else:
+    m=types.ModuleType('ssd')
+    m.__file__=str(run/'engine.py')
+    exec(compile(raw,str(next((repo/'src').glob('ssd*14.0*.py'))),'exec'),m.__dict__)
 actual_telemetry=m.query_drive_telemetry
 if local and os.getenv('GITHUB_ACTIONS')=='true':
     # Only for the disposable CI folder. Keep all other SMART fields intact.

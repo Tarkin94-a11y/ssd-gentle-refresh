@@ -49,6 +49,16 @@ analytics/wizard
 analytics/api
 core/queue
 core/jobs
+worker/progress
+worker/journal
+worker/thermal
+worker/startup
+worker/items
+worker/queue
+worker/scan
+worker/move
+worker/apply
+worker/completion
 core/worker
 backup/recovery
 core/preferences

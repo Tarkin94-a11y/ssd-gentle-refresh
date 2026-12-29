@@ -43,3 +43,13 @@ Reference commit `bd158c5`. The 68 function and method bodies from the former ba
 Both the Python package and standalone script passed 611 tests each, including eight new backend and safety tests. All 54 source units imported independently. The 480 WebView checks and native tray smoke passed. The local EXE included all units and the expected HTML. A temporary copy passed the hidden startup probe.
 
 A separate comparison against `bd158c5` matched 176 synthetic routing and exclusion cases across four methods, eleven directory types, two link counts and two path forms. Another 768 synthetic cases matched the earlier guard decisions for remaining life, temperature, critical alerts, mandatory monitoring, read/write mode and confirmation. These comparisons cover the decisions themselves. They do not simulate device firmware, live Windows maintenance or interruption of real disk writes. No live system refresh was run.
+
+## Phase 6 - Refresh worker
+
+Reference commit `ac38199`. The package and standalone export each passed 617 regression tests. Six new tests cover per-file retry state, queue and budget control, cancellation, read-only routing, cleanup order and separation from the UI bridge. The older V4 fault injector now targets the synthetic file directly because the original caller moved. It checks that Windows error cases actually reach the injected failure.
+
+All 64 units imported independently. The 480 WebView checks and native tray smoke passed. The local EXE included the expected modules and HTML and passed the hidden launch probe. The SHA-256 sidecar matched the local binary.
+
+In both Python variants, local V1 and V2 data runs scanned and replaced an isolated 8 MiB file per method and rechecked the result. SHA-256, size, last-write time and ACL stayed equal. The file ID changed as expected for replacement. Comparison maps and reports passed verification. The modular worker paused at simulated 70 °C, stayed paused at 61 °C and resumed reading at 60 °C.
+
+The local integration probes did not perform V2 Move fallback, V3 or V4 physical moves, live system refresh or a signed update. The EXE was startup-tested. File integration checks ran from Python.

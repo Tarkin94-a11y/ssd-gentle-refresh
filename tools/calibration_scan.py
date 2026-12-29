@@ -6,10 +6,15 @@ repo=Path(__file__).resolve().parents[1]
 src=next((repo/'src').glob('ssd*14.0*.py'))
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)
-    m=types.ModuleType('scan')
-    m.__file__=str(p/'sample.py')
-    exec(compile(src.read_bytes(),str(src),'exec'),m.__dict__)
-    thermal_test=sys.argv[1:]==['--thermal-test']
+    if '--modules' in sys.argv:
+        sys.path[:0] = [str(repo), str(repo / 'tests')]
+        from modular_fixture import application as m
+        m.get_app_dir = lambda: str(p)
+    else:
+        m=types.ModuleType('scan')
+        m.__file__=str(p/'sample.py')
+        exec(compile(src.read_bytes(),str(src),'exec'),m.__dict__)
+    thermal_test='--thermal-test' in sys.argv
     if thermal_test or os.getenv('GITHUB_ACTIONS')=='true':
         actual=m.query_drive_telemetry
         samples=iter([70,61,60] if thermal_test else [])

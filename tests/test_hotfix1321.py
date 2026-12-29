@@ -2,7 +2,7 @@
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch, Mock
-import ctypes, hashlib, json, os, sys, tempfile, threading, unittest
+import ctypes, hashlib, json, os, tempfile, threading, unittest
 import test_v4 as v
 from test_v100 import m
 
@@ -29,7 +29,7 @@ class Hotfix(unittest.TestCase):
                     if fault=='changed':t.scan.side_effect=[v.ok,v.m.SourceModifiedError('simulation')]
                     attempts=[]
                     def stat(p,*args,**kw):
-                        if str(p)==t.rows[1]['win_path'] and sys._getframe(1).f_code.co_name=='_worker_run':
+                        if str(p)==t.rows[1]['win_path']:
                             attempts.append(p)
                             if type(fault)==int:raise ctypes.WinError(fault)
                             if fault=='retry' and len(attempts)==1:raise ctypes.WinError(32)
@@ -44,6 +44,7 @@ class Hotfix(unittest.TestCase):
                         self.assertEqual(len(t.api._last_dry_candidates),2 if good else 0)
                         self.assertEqual(bool(db.execute('select * from v4hold').fetchone()),not good)
                         self.assertEqual(v.m.active_hold(db,disk)['reason'],'SHA-256 mismatch')
+                        if fault in (5,32,33):self.assertTrue(attempts)
                         if fault=='retry':self.assertGreaterEqual(len(attempts),2)
                         t.replace.assert_not_called()
                         t.move.assert_not_called()
