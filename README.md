@@ -86,7 +86,7 @@ Development and review involved OpenAI Codex and Google Gemini. See the [test re
 
 [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Code signing](CODE_SIGNING.md) · [Uninstall](docs/UNINSTALL.md)
 
-[Ask a question](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions) · [Report a bug](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/issues/new/choose) · [Support on Ko-fi](https://ko-fi.com/tarkin94) · [PayPal](https://paypal.me/Tarkin94)
+[Contribute](CONTRIBUTING.md) · [Ask a question](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions) · [Report a bug](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/issues/new/choose) · [Support on Ko-fi](https://ko-fi.com/tarkin94) · [PayPal](https://paypal.me/Tarkin94)
 
 ## License
 

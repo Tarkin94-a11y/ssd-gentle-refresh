@@ -30,7 +30,7 @@ How to verify and run safely:
    ```
 
 ## Reporting a Vulnerability
-Please report security issues privately by opening a draft advisory via GitHub Security Advisories or contacting **Tarkin94-a11y** through GitHub. Do **not** attach personal `.jsonl` logs or unredacted folder paths to public issues.
+Please [report vulnerabilities privately](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/security/advisories/new) through GitHub Security Advisories. Do **not** attach personal `.jsonl` logs or unredacted folder paths to public issues.
 
 
 ## Windows checks in v11.3

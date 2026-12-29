@@ -1,6 +1,6 @@
 # Code signing policy and enrollment checklist
 
-The v13.2.6 build is unsigned. The project has no approved SignPath identity in this build. No publisher endorsement is implied. Do not turn off Windows protections to start a blocked build.
+The v15.0.1 build is unsigned. The project has no approved SignPath identity in this build. No publisher endorsement is implied. Do not turn off Windows protections to start a blocked build.
 
 ## Responsibility and approval
 
@@ -18,7 +18,7 @@ These responsibilities are held by the same person. There is no independent seco
 
 ## Provider status
 
-SignPath Foundation is the intended provider. No application has been submitted. The following attribution is reserved for use after acceptance and activation of production signing under the [Foundation terms](https://signpath.org/terms).
+The first SignPath Foundation application was declined because the project needs broader independent adoption and visibility. We plan to reapply when there is more public evidence of both. The following attribution is reserved for use after acceptance and activation of production signing under the [Foundation terms](https://signpath.org/terms).
 
 > Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 

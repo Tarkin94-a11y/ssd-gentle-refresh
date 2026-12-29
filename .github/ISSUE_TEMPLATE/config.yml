@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and SSD measurements
+    url: https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions
+    about: Ask for help or compare measurements in English or Czech.
+  - name: Security policy
+    url: https://github.com/Tarkin94-a11y/ssd-gentle-refresh/security/policy
+    about: Check the private reporting instructions before sharing sensitive information.
