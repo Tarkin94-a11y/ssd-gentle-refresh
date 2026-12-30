@@ -57,12 +57,19 @@ def latest_release():
         raise ValueError('Invalid download metadata')
     return dict(result,name=name,url=url,size=size,sha256=digest[7:])
 
+FILE_NAMED_STREAMS = 0x00040000
+
 def update_directory():
+    import ctypes
+    from ctypes import wintypes
     import stat
     local=os.environ.get('LOCALAPPDATA','')
     if not re.match(r'^[A-Za-z]:[\\/]',local):
         raise PermissionError('Missing local application data directory')
     if kernel32.GetDriveTypeW(local[:3]) not in (2,3):raise PermissionError('Local drive required')
+    flags=wintypes.DWORD(0)
+    if not kernel32.GetVolumeInformationW(local[:3],None,0,None,None,ctypes.byref(flags),None,0) or not (flags.value & FILE_NAMED_STREAMS):
+        raise OSError('NTFS named streams required for update directory (Zone.Identifier)')
     path=os.path.join(local,'SSDGentleRefresh','Updates')
     for folder in reversed((Path(path),*Path(path).parents)):
         if not os.path.lexists(folder):folder.mkdir()

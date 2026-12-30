@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 import uuid
-from app.backup.windows import _finish_group, _managed_child, _system_env132, system32_113
+from app.backup.windows import _detach_group, _finish_group, _managed_child, _system_env132, system32_113
 from app.core.locks import _atomic_write_json
 from app.core.windows import VERSION, is_admin, kernel32
 from app.updater.authenticode import SIGNERS12, verified_download, verify_saved_update
@@ -71,7 +71,7 @@ def _cached_release(info):
 
 def _spawn_app(exe, *args):
     env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1')
-    spawn=_managed_child if args and args[0]=='--sgr-probe' else subprocess.Popen
+    spawn=_managed_child if args and args[0] in ('--sgr-probe','--sgr-restart') else subprocess.Popen
     return spawn([str(exe), *args], cwd=str(exe.parent), env=env,
                             close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
 
@@ -180,7 +180,10 @@ def _launch_checked(exe, stage, tag, restart, timeout=90):
             if acknowledged():
                 if restart:
                     time.sleep(1)
-                    return child.poll() is None
+                    if child.poll() is None:
+                        _detach_group(child)
+                        passed=True
+                    return passed
                 try:passed=child.wait(timeout=min(20,max(0,deadline-time.monotonic())))==0
                 except subprocess.TimeoutExpired:return False
                 return passed
@@ -190,8 +193,8 @@ def _launch_checked(exe, stage, tag, restart, timeout=90):
             time.sleep(.2)
         return False
     finally:
-        # Only the hidden startup probe is disposable. Never kill a user session.
-        if not restart:
+        # Terminate probes always, and terminate unconfirmed restarts before rollback.
+        if not (restart and passed):
             try:_finish_group(child)
             except OSError:
                 if passed:raise
@@ -222,37 +225,55 @@ def _update_worker(tag, digest, mode, retention):
     worker = _app_binary()
     stage = worker.parent
     if (worker.name != 'Previous.exe' or not re.fullmatch(r'sgr20\.update-[a-f0-9]{32}',stage.name)
-            or mode not in ('restart','probe') or retention not in ('keep','discard')):
+            or mode not in ('restart','probe') or retention not in ('keep','discard')
+            or not re.fullmatch(r'[0-9a-f]{64}',digest)):
         raise ValueError('Invalid update context')
     exe = stage.parent/STABLE_EXE
     if stage.resolve()!=stage or _binary_info(exe) != _binary_info(worker):
         raise ValueError('Different installation')
-    # Never trust a file path or release digest supplied on the command line alone.
-    info = latest_release()
-    if not info['newer'] or info['tag'] != tag or info['sha256'] != digest:
-        raise ValueError('Release changed / Vydání se změnilo')
-    verify_saved_update(stage/'Next.exe',info)
     if (stage/'ready').exists():
         raise ValueError('Already used')
+    # Never trust a file path or release digest supplied on the command line alone.
+    try:
+        info = latest_release()
+        if not info['newer'] or info['tag'] != tag or info['sha256'] != digest:
+            raise ValueError('Release changed / Vydání se změnilo')
+        verify_saved_update(stage/'Next.exe',info)
+    except Exception:
+        (stage/'Next.exe').unlink(missing_ok=True)
+        try:_atomic_write_json(str(stage/'failed.json'),dict(previous=_binary_info(worker),pre_swap=True))
+        except (OSError,ValueError):pass
+        raise
     _replace_and_test(exe, stage, info, mode=='restart')
     _atomic_write_json(str(stage/'success.json'),dict(previous=_binary_info(worker), keep=retention=='keep'))
 
 
 def _prune_updates(exe):
-    # Only remove a verified disposable backup of a successful transaction.
+    # Remove verified disposable backups of successful runs and aborted pre-swap stages.
     for stage in exe.parent.glob('sgr20.update-*'):
         try:
             if not re.fullmatch(r'sgr20\.update-[a-f0-9]{32}',stage.name) or stage.resolve()!=stage:
                 continue
             marker=stage/'success.json'
-            if marker.is_symlink() or marker.resolve()!=marker or not marker.is_file() or marker.stat().st_size>512:
-                continue
-            data=json.loads(marker.read_text('utf8'))
-            if not isinstance(data,dict):continue
-            if (stage/'Previous.exe').resolve()!=stage/'Previous.exe' or data.get('keep') is not False or _binary_info(stage/'Previous.exe')!=data['previous']:
-                continue
-            marker.unlink()
-            _discard_stage132(exe,stage)
+            failed=stage/'failed.json'
+            if marker.exists():
+                if marker.is_symlink() or marker.resolve()!=marker or not marker.is_file() or marker.stat().st_size>512:
+                    continue
+                data=json.loads(marker.read_text('utf8'))
+                if not isinstance(data,dict):continue
+                if (stage/'Previous.exe').resolve()!=stage/'Previous.exe' or data.get('keep') is not False or _binary_info(stage/'Previous.exe')!=data['previous']:
+                    continue
+                marker.unlink()
+                _discard_stage132(exe,stage)
+            elif failed.exists() and not (stage/'ready').exists():
+                if failed.is_symlink() or failed.resolve()!=failed or not failed.is_file() or failed.stat().st_size>512:
+                    continue
+                data=json.loads(failed.read_text('utf8'))
+                if not isinstance(data,dict) or data.get('pre_swap') is not True:continue
+                if (stage/'Previous.exe').resolve()!=stage/'Previous.exe' or _binary_info(stage/'Previous.exe')!=data['previous']:
+                    continue
+                failed.unlink()
+                _discard_stage132(exe,stage)
 
 
 

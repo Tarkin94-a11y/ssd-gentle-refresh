@@ -4946,10 +4946,27 @@ def _finish_group(child):
         finally:lib.CloseHandle(job)
     _finish_child(child,deadline)
 
+def _detach_group(child):
+    group=vars(child).pop('_sgr_job',None)
+    if not group:return
+    lib,job=group
+    try:
+        # Clear JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE so a confirmed restarted GUI survives updater exit.
+        limits=ctypes.create_string_buffer(144 if ctypes.sizeof(ctypes.c_void_p)==8 else 112)
+        if not lib.SetInformationJobObject(job,9,limits,len(limits)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        lib.CloseHandle(job)
+
 def _diagnostic_text1324(raw):
     if raw.startswith((b'\xff\xfe',b'\xfe\xff')):return raw.decode('utf-16','replace')
     try:return raw.decode('utf-8-sig')
     except UnicodeDecodeError:return raw.decode('oem','replace')
+
+def _stream_text1502(raw):
+    if raw.startswith((b'\xff\xfe',b'\xfe\xff')):return raw.decode('utf-16','replace')
+    if b'\x00' in raw:return raw.decode('utf-16-le','replace')
+    return _diagnostic_text1324(raw)
 
 
 def run113(exe,args,timeout,env_extra=None):
@@ -4981,9 +4998,13 @@ def run113(exe,args,timeout,env_extra=None):
         if code:
             errors.seek(0)
             err=errors.read(4096)
-            if os.path.basename(exe).lower()=='powershell.exe':
+            base=os.path.basename(exe).lower()
+            if base=='powershell.exe':
                 # PowerShell and a native subprocess can use different encodings.
                 parts=(_diagnostic_text1324(b).strip() for b in (raw,err))
+                raw='\n'.join(part for part in parts if part).encode('utf-8')
+            elif base in ('sfc.exe','reagentc.exe') and err:
+                parts=(_stream_text1502(b).strip() for b in (raw,err))
                 raw='\n'.join(part for part in parts if part).encode('utf-8')
             elif err:
                 raw+= (b'\n' if raw else b'')+err
@@ -4997,7 +5018,13 @@ def ps113(code,timeout=60,env_extra=None):
 
 def text113(raw):
     import unicodedata
-    text=raw.decode('utf-16-le' if raw.startswith(b'\xff\xfe') or b'\x00' in raw else 'oem','replace')
+    if raw.startswith((b'\xff\xfe',b'\xfe\xff')):
+        text=raw.decode('utf-16','replace')
+    elif b'\x00' in raw:
+        text=raw.decode('utf-16-le','replace')
+    else:
+        try:text=raw.decode('utf-8-sig')
+        except UnicodeDecodeError:text=raw.decode('oem','replace')
     return ' '.join(''.join(c for c in unicodedata.normalize('NFKD',text.casefold()) if not unicodedata.combining(c)).split())
 
 def sfc113():
@@ -5005,7 +5032,7 @@ def sfc113():
     text=text113(raw)
     if rc==0 and ('windows resource protection did not find any integrity violations' in text or
         re.search(r'ochrana (?:prostredku|zdroju)(?: systemu)? windows (?:nenasla|nezjistila|nenalezla) zadne (?:poruseni|naruseni) (?:integrity|celistvosti)',text)):return 'OK'
-    if 'found integrity violations' in text or 'found corrupt files' in text or re.search(r'windows (?:nasla|zjistila|nalezla) (?:poruseni integrity|poskozene)',text):return 'ISSUE'
+    if 'found integrity violations' in text or 'found corrupt files' in text or re.search(r'windows (?:nasla|zjistila|nalezla) (?:(?:poruseni|naruseni) (?:integrity|celistvosti)|poskozene)',text):return 'ISSUE'
     return 'UNKNOWN'
 
 def dism113(deep):
@@ -5024,25 +5051,35 @@ def re113():
 def info113():
     # Shadow storage is evidence of allocation, not proof of enabled System Restore.
     return ps113(r"""
-$r=@{points=$null;vss=$null;free=$null;policy=$false;disabled=$false}
+$r=@{points=$null;vss=$null;free=$null;policy=$null;disabled=$null}
 try{
  $p=@(Get-ComputerRestorePoint|Sort-Object SequenceNumber -Descending)
  $r.points=$p.Count
  if($p.Count){$r.id=[int]$p[0].SequenceNumber;$r.last=[string]$p[0].CreationTime}
 }catch{}
 try{
- $r.policy=((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore' -Name DisableSR -ErrorAction SilentlyContinue).DisableSR -eq 1)
- $r.disabled=((Get-Service VSS).StartType -eq 'Disabled')
+ $k='HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore'
+ if(Test-Path -LiteralPath $k -ErrorAction Stop){
+  $pol=Get-ItemProperty -LiteralPath $k -ErrorAction Stop
+  $r.policy=([bool]$pol.PSObject.Properties['DisableSR'] -and $pol.DisableSR -eq 1)
+ }else{$r.policy=$false}
+}catch{}
+try{
+ $svc=Get-Service VSS -ErrorAction Stop
+ $r.disabled=($svc.StartType -eq 'Disabled')
 }catch{}
 try{
  $vol=Get-WmiObject Win32_Volume -Filter ("DriveLetter='"+$env:SystemDrive+"'")
- $r.free=[math]::Round($vol.FreeSpace/1GB,2)
- $shadow=@(Get-WmiObject Win32_ShadowStorage|Where-Object {([wmi]$_.Volume).DeviceID -eq $vol.DeviceID})
- if($shadow.Count){
-  $s=$shadow[0]
-  $r.vss=[math]::Round($s.UsedSpace/1GB,2)
-  if($s.MaxSpace -lt [int64]::MaxValue){$r.max=[math]::Round($s.MaxSpace/1GB,2)}
-  $r.storageFree=[math]::Round(([wmi]$s.DiffVolume).FreeSpace/1GB,2)
+ if($null -ne $vol -and $null -ne $vol.FreeSpace){$r.free=[math]::Round($vol.FreeSpace/1GB,2)}
+ if($null -ne $vol){
+  $shadow=@(Get-WmiObject Win32_ShadowStorage|Where-Object {([wmi]$_.Volume).DeviceID -eq $vol.DeviceID})
+  if($shadow.Count){
+   $s=$shadow[0]
+   if($null -ne $s.UsedSpace){$r.vss=[math]::Round($s.UsedSpace/1GB,2)}
+   if($null -ne $s.MaxSpace -and $s.MaxSpace -lt [int64]::MaxValue){$r.max=[math]::Round($s.MaxSpace/1GB,2)}
+   $dv=[wmi]$s.DiffVolume
+   if($null -ne $dv -and $null -ne $dv.FreeSpace){$r.storageFree=[math]::Round($dv.FreeSpace/1GB,2)}
+  }
  }
 }catch{}
 $r|ConvertTo-Json -Compress
@@ -5378,12 +5415,19 @@ def latest_release():
         raise ValueError('Invalid download metadata')
     return dict(result,name=name,url=url,size=size,sha256=digest[7:])
 
+FILE_NAMED_STREAMS = 0x00040000
+
 def update_directory():
+    import ctypes
+    from ctypes import wintypes
     import stat
     local=os.environ.get('LOCALAPPDATA','')
     if not re.match(r'^[A-Za-z]:[\\/]',local):
         raise PermissionError('Missing local application data directory')
     if kernel32.GetDriveTypeW(local[:3]) not in (2,3):raise PermissionError('Local drive required')
+    flags=wintypes.DWORD(0)
+    if not kernel32.GetVolumeInformationW(local[:3],None,0,None,None,ctypes.byref(flags),None,0) or not (flags.value & FILE_NAMED_STREAMS):
+        raise OSError('NTFS named streams required for update directory (Zone.Identifier)')
     path=os.path.join(local,'SSDGentleRefresh','Updates')
     for folder in reversed((Path(path),*Path(path).parents)):
         if not os.path.lexists(folder):folder.mkdir()
@@ -5455,8 +5499,11 @@ def verified_download(tag,folder,expected=None):
             if response.read(1) or digest.hexdigest()!=info['sha256']:
                 raise ValueError('SHA-256')
         # Keep Windows Internet zone checks when opening the downloaded executable.
-        with open(candidate+':Zone.Identifier','w',encoding='ascii') as zone:
-            zone.write('[ZoneTransfer]\nZoneId=3\n')
+        try:
+            with open(candidate+':Zone.Identifier','w',encoding='ascii') as zone:
+                zone.write('[ZoneTransfer]\nZoneId=3\n')
+        except FileNotFoundError as exc:
+            raise OSError('Named streams (:Zone.Identifier) unavailable') from exc
         if SIGNERS12:
             signed = os.path.join(temp,'candidate.exe')
             os.rename(candidate,signed)
@@ -5542,7 +5589,7 @@ def _cached_release(info):
 
 def _spawn_app(exe, *args):
     env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1')
-    spawn=_managed_child if args and args[0]=='--sgr-probe' else subprocess.Popen
+    spawn=_managed_child if args and args[0] in ('--sgr-probe','--sgr-restart') else subprocess.Popen
     return spawn([str(exe), *args], cwd=str(exe.parent), env=env,
                             close_fds=True, creationflags=subprocess.CREATE_NO_WINDOW)
 
@@ -5651,7 +5698,10 @@ def _launch_checked(exe, stage, tag, restart, timeout=90):
             if acknowledged():
                 if restart:
                     time.sleep(1)
-                    return child.poll() is None
+                    if child.poll() is None:
+                        _detach_group(child)
+                        passed=True
+                    return passed
                 try:passed=child.wait(timeout=min(20,max(0,deadline-time.monotonic())))==0
                 except subprocess.TimeoutExpired:return False
                 return passed
@@ -5661,8 +5711,8 @@ def _launch_checked(exe, stage, tag, restart, timeout=90):
             time.sleep(.2)
         return False
     finally:
-        # Only the hidden startup probe is disposable. Never kill a user session.
-        if not restart:
+        # Terminate probes always, and terminate unconfirmed restarts before rollback.
+        if not (restart and passed):
             try:_finish_group(child)
             except OSError:
                 if passed:raise
@@ -5693,37 +5743,55 @@ def _update_worker(tag, digest, mode, retention):
     worker = _app_binary()
     stage = worker.parent
     if (worker.name != 'Previous.exe' or not re.fullmatch(r'sgr20\.update-[a-f0-9]{32}',stage.name)
-            or mode not in ('restart','probe') or retention not in ('keep','discard')):
+            or mode not in ('restart','probe') or retention not in ('keep','discard')
+            or not re.fullmatch(r'[0-9a-f]{64}',digest)):
         raise ValueError('Invalid update context')
     exe = stage.parent/STABLE_EXE
     if stage.resolve()!=stage or _binary_info(exe) != _binary_info(worker):
         raise ValueError('Different installation')
-    # Never trust a file path or release digest supplied on the command line alone.
-    info = latest_release()
-    if not info['newer'] or info['tag'] != tag or info['sha256'] != digest:
-        raise ValueError('Release changed / Vydání se změnilo')
-    verify_saved_update(stage/'Next.exe',info)
     if (stage/'ready').exists():
         raise ValueError('Already used')
+    # Never trust a file path or release digest supplied on the command line alone.
+    try:
+        info = latest_release()
+        if not info['newer'] or info['tag'] != tag or info['sha256'] != digest:
+            raise ValueError('Release changed / Vydání se změnilo')
+        verify_saved_update(stage/'Next.exe',info)
+    except Exception:
+        (stage/'Next.exe').unlink(missing_ok=True)
+        try:_atomic_write_json(str(stage/'failed.json'),dict(previous=_binary_info(worker),pre_swap=True))
+        except (OSError,ValueError):pass
+        raise
     _replace_and_test(exe, stage, info, mode=='restart')
     _atomic_write_json(str(stage/'success.json'),dict(previous=_binary_info(worker), keep=retention=='keep'))
 
 
 def _prune_updates(exe):
-    # Only remove a verified disposable backup of a successful transaction.
+    # Remove verified disposable backups of successful runs and aborted pre-swap stages.
     for stage in exe.parent.glob('sgr20.update-*'):
         try:
             if not re.fullmatch(r'sgr20\.update-[a-f0-9]{32}',stage.name) or stage.resolve()!=stage:
                 continue
             marker=stage/'success.json'
-            if marker.is_symlink() or marker.resolve()!=marker or not marker.is_file() or marker.stat().st_size>512:
-                continue
-            data=json.loads(marker.read_text('utf8'))
-            if not isinstance(data,dict):continue
-            if (stage/'Previous.exe').resolve()!=stage/'Previous.exe' or data.get('keep') is not False or _binary_info(stage/'Previous.exe')!=data['previous']:
-                continue
-            marker.unlink()
-            _discard_stage132(exe,stage)
+            failed=stage/'failed.json'
+            if marker.exists():
+                if marker.is_symlink() or marker.resolve()!=marker or not marker.is_file() or marker.stat().st_size>512:
+                    continue
+                data=json.loads(marker.read_text('utf8'))
+                if not isinstance(data,dict):continue
+                if (stage/'Previous.exe').resolve()!=stage/'Previous.exe' or data.get('keep') is not False or _binary_info(stage/'Previous.exe')!=data['previous']:
+                    continue
+                marker.unlink()
+                _discard_stage132(exe,stage)
+            elif failed.exists() and not (stage/'ready').exists():
+                if failed.is_symlink() or failed.resolve()!=failed or not failed.is_file() or failed.stat().st_size>512:
+                    continue
+                data=json.loads(failed.read_text('utf8'))
+                if not isinstance(data,dict) or data.get('pre_swap') is not True:continue
+                if (stage/'Previous.exe').resolve()!=stage/'Previous.exe' or _binary_info(stage/'Previous.exe')!=data['previous']:
+                    continue
+                failed.unlink()
+                _discard_stage132(exe,stage)
 
 
 

@@ -40,7 +40,8 @@ class Report131(unittest.TestCase):
                 child=Mock();child.poll.return_value=None
                 with patch.object(m,'_spawn_app',return_value=child):
                     self.assertFalse(m._launch_checked(f,p,'v0.0',restart,timeout=0))
-                    self.assertEqual(child.terminate.called,not restart)
+                    # Issue #10: unconfirmed restarts must be terminated so rollback can replace the EXE.
+                    self.assertTrue(child.terminate.called)
             stage=p/('sgr20.update-'+'a'*32);stage.mkdir()
             (stage/'success.json').write_text('[]')
             m._prune_updates(f)
