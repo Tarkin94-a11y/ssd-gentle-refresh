@@ -216,6 +216,18 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pendi
                     if rec.get("engine") == "ntfs_move" and not rec.get("sha_verified"):
                         if require_sha or rec.get("sha_status") != "disabled":
                             continue
+                    # A matching verification closes pending work even below the speed threshold.
+                    # Never let an unrelated refresh clear an integrity or mapping hold.
+                    prev = pending.get(key) if pending is not None else None
+                    if prev:
+                        digest = rec.get("sha256")
+                        if (rec.get("sha_verified") is not True or rec.get("sha_status") != "ok"
+                                or not isinstance(digest, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", digest)
+                                or digest != prev.get("pre_sha") or rec.get("identity") != prev.get("identity")
+                                or (prev.get("disk") and str(prev["disk"]).upper() != str(rec.get("disk")).upper())
+                                or prev.get("sha_status") == "mapping_error"):
+                            continue
+                        pending.pop(key)
                     if not full_refresh and not (rec.get("verified_only") and rec.get("sha_verified")):
                         after_val = rec.get("after_avg")
                         if after_val is None:
@@ -223,11 +235,6 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pendi
                         af = float(after_val)
                         if not math.isfinite(af) or af < min_after_avg:
                             continue
-                    if pending is not None:
-                        prev = pending.get(key)
-                        prev_mismatch = bool(prev and (prev.get("status") == "sha_mismatch" or prev.get("sha_status") == "sha_mismatch"))
-                        if not prev_mismatch or rec.get("sha_verified") is True:
-                            pending.pop(key,None)
                     done.add(key)
                 except (ValueError, KeyError, TypeError):
                     continue

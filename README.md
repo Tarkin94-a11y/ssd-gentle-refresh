@@ -18,15 +18,15 @@
   Windows 10/11 x64 · Free and open source · Portable EXE · Offline by default · NVMe / SATA / USB<br />
   <a href="README_CS.md">Czech documentation</a> ·
   <a href="CHANGELOG.md">What’s new</a> ·
-  <a href="docs/TESTS_15_0_2.md">Test report</a> ·
+  <a href="docs/TESTS_15_0_3.md">Test report</a> ·
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions">Discussions</a>
 </p>
 
 **Start with a read-only scan.** In this example, the Wizard reads 16 GiB and flags three files. Refreshing them would write an estimated 4 GiB. You can stop here, set a write limit, or open Pro to pick individual files.
 
-[![Wizard scan summary with three slow files and estimated writes](assets/screenshots/v15.0.1/en/wizard.png)](assets/screenshots/v15.0.1/en/wizard.png)
+[![Wizard scan summary with three slow files and estimated writes](assets/screenshots/v15.0.3/en/wizard.png)](assets/screenshots/v15.0.3/en/wizard.png)
 
-*All screenshots show v15.0.1 with simulated data. The figures illustrate the workflow. Results depend on your drive and workload.*
+*All screenshots show v15.0.3 with simulated data. The figures illustrate the workflow. Results depend on your drive and workload.*
 
 ## Your first scan
 
@@ -43,7 +43,7 @@
 
 Select a slow region in **Benchmark**. With a matching NTFS scan map, Pro shows which files overlap it. Here the dip falls inside `textures.pak`. You can narrow the refresh queue to matching files without writing anything. Benchmark reads the physical disk across partitions and requires administrator access.
 
-[![Two benchmark runs with an overlapping game archive](assets/screenshots/v15.0.1/en/benchmark.png)](assets/screenshots/v15.0.1/en/benchmark.png)
+[![Two benchmark runs with an overlapping game archive](assets/screenshots/v15.0.3/en/benchmark.png)](assets/screenshots/v15.0.3/en/benchmark.png)
 
 ## Explore Pro
 
@@ -55,17 +55,25 @@ Select a slow region in **Benchmark**. With a matching NTFS scan map, Pro shows 
 | Is a refresh worth the writes? | **Refresh** estimates time saved per read and lets you cap logical writes. Selective NTFS moves can target slow ranges within a file. |
 | Did the change last? | **Heatmap** compares before, after and differences. **History** tracks repeat measurements and follow-up checks up to 180 days. |
 
-[![Pro drive overview and shortcuts](assets/screenshots/v15.0.1/en/overview.png)](assets/screenshots/v15.0.1/en/overview.png)
+[![Pro drive overview and shortcuts](assets/screenshots/v15.0.3/en/overview.png)](assets/screenshots/v15.0.3/en/overview.png)
 
-## How v15.0.2 was tested
+## Share your measurements
+
+Choose **Share results** after a scan or refresh. Review the English summary, select **Copy**, then **Discuss results**. Paste and submit it yourself on GitHub. The summary includes numeric results and omits paths, file names, drive identifiers and logs.
+
+[Repeated scans](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/2) · [Refresh results](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/3) · [Feature requests](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/4) · [FAQ](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/5) · [SSD poll](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/7)
+
+![Preview of a simulated scan summary](assets/screenshots/v15.0.3/en/community.png)
+
+## How v15.0.3 was tested
 
 [![Windows regression and build](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml/badge.svg?branch=main)](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml)
 
-- **675 regression tests** passed on both the modular application and the standalone script.
-- **526 WebView2 checks** passed, along with 66 independent imports and a packaged EXE startup check.
+- **681 regression tests** passed on both the modular application and the standalone script.
+- **531 WebView2 checks** passed, along with 66 independent imports and a packaged EXE startup check.
 - **Failure scenarios** included cancellation, failed journal writes and stale device maps. These used simulated operations. The release checks did not perform a live system refresh, physical benchmark or TRIM.
 
-Development and review involved OpenAI Codex and Google Gemini. See the [test report](docs/TESTS_15_0_2.md) and [Windows build for this release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml) for the recorded results.
+Development and review involved OpenAI Codex and Google Gemini. See the [test report](docs/TESTS_15_0_3.md) and [Windows build for this release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml) for the recorded results.
 
 ## Choosing a method
 

@@ -2,6 +2,15 @@
 
 [Česká dokumentace](../README_CS.md) · [Všechna vydání](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases)
 
+## v15.0.3 · Komunita a opravy ověřování
+
+[Obrázkový návod](GUIDE_15_CS.md) · [Testy](TESTS_15_0_3.md) · [Historie vydání](../CHANGELOG.md)
+
+- Bublina v liště otevře nabídku diskusí, ankety a hlášení chyb. Průvodce i Pro připraví po měření nebo obnově souhrn ke zkopírování. Nic se neodesílá automaticky.
+- Pokud chybí všechny použitelné cesty procesů, ochrana her obnovu nepovolí.
+- Shoda SHA-256 uzavře odloženou kontrolu i u pomalého souboru. Soubor může dál splňovat podmínky pro obnovu. Nesoulad z plánované kontroly má přednost před úspěšnou mapou.
+- Ošetřili jsme neúplná data alokace, přetečení procentního přínosu a poškozené záznamy měření v historii.
+
 ## v14.0 · Stabilní vydání
 
 Povyšuje modulární řadu v14.0 (etapy 1–8 a ochrany systémového svazku z v13.2.6) na stabilní verzi včetně závěrečných oprav z auditu:

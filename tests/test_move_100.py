@@ -6,8 +6,8 @@ suite=runpy.run_path(str(Path(__file__).resolve().parents[1]/'tests/test_v100.py
 m,N=suite['m'],suite['N']
 real_move=m.move_file_via_ntfs
 Volume=m.VolumeMoveContext
-ok=(1600,1300,0,N,'sha')
-bad=(*ok[:4],'other')
+ok=(1600,1300,0,N,'a'*64)
+bad=(*ok[:4],'b'*64)
 path=r'C:\test\a'
 class V3(unittest.TestCase):
     def setUp(self):

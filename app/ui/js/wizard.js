@@ -290,7 +290,7 @@ function wPaint(){
  title=stop&&!r.count&&!r.warning&&!a.errors&&a.scanned_files?t('wizard.no_slow_files_scope'):stop?t('wizard.review_results_first'):t('wizard.scan_summary');
  body=card(t('wizard.scan_results'),path+stats([[t('wizard.read'),gib(a.scanned_bytes)],[t('wizard.slow_files'),r.count],[t('wizard.estimated_writes'),gib(r.selection?.cost)],[t('wizard.peak_temperature'),temp(a.peak_c)]])+wGraph()+wCoverage(a,target));
  side=card(t('wizard.next_step'),(stop?note(xe(stop),!!r.count):note(t('wizard.refresh_includes_every_slow_file_found_by'))+cap+wSelection(r))+
- tools(exportBtn('wiz.scan'))+
+ tools(exportBtn('wiz.scan'),B(shareLabel153(),'openCommunity153(wiz.scan)'))+
  tools(again,pro('queue',t('wizard.manual_selection_pro')),lab(7,t('wizard.age_files')),lab(8,t('wizard.coverage')),pro('console',t('wizard.log'))))
  }else if(step===3&&wiz.estimate){
  title=t('wizard.review_before_writing');
@@ -311,7 +311,7 @@ function wPaint(){
  const speeds=ef?.before_avg>0&&ef.after_avg>0?stats([[t('wizard.before'),Math.round(ef.before_avg)+' MB/s'],[t('wizard.after'),Math.round(ef.after_avg)+' MB/s'],[t('wizard.ratio'),(ef.after_avg/ef.before_avg).toFixed(2)+'×'],[t('wizard.saving_per_read'),ef.saved_seconds.toFixed(2)+' s']])+'<p>'+t('wizard.verified_pairs_only')+' · '+ef.paired+' · '+gib(ef.paired_bytes)+'</p>':'';
  body=card(xe(wiz.result.data?.status||names[4]),stats([[t('logOk'),gib(a.refreshed_bytes)],[t('logErr'),a.errors||0]])+speeds+(wiz.effect?panel12({...wiz.effect,id:wiz.result.id}):note(t('wizard.comparison_unavailable_check_log'))));
  body+=wiz.maps?card(t('wizard.comparison'),wMaps(wiz.maps).replace('<details ','<details open ')||t('wizard.no_matched_blocks')):'';
- side=(wiz.details?card(t('wizard.details_warnings'),wiz.details):'')+card(t('wizard.confirm_gain'),'<p>'+t('wizard.caching_can_affect_immediate_results_rechecking_verifies')+'</p>'+tools(exportBtn('wiz.result'),B(t('wizard.compare_maps'),'openMaps12(wiz.result.id,false)',true),lab(10,t('wizard.results_v1_v4')),pro('console',t('wizard.log')),again,B(t('wizard.finish'),'wReset();wRefresh()')))
+ side=(wiz.details?card(t('wizard.details_warnings'),wiz.details):'')+card(t('wizard.confirm_gain'),'<p>'+t('wizard.caching_can_affect_immediate_results_rechecking_verifies')+'</p>'+tools(exportBtn('wiz.result'),B(shareLabel153(),'openCommunity153(wiz.result,wiz.effect)'),B(t('wizard.compare_maps'),'openMaps12(wiz.result.id,false)',true),lab(10,t('wizard.results_v1_v4')),pro('console',t('wizard.log')),again,B(t('wizard.finish'),'wReset();wRefresh()')))
  }else{title=t('wizard.operation_finished');body=note(xe($('statusMsg').textContent))+tools(again,pro('console',t('wizard.log')))}
  const openDetails=Array.from($('guide13').querySelectorAll('details')).map(x=>x.open),samePage=$('guide13').dataset.step===String(step);
  $('guide13').dataset.step=step;

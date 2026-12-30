@@ -18,15 +18,15 @@
   Windows 10/11 x64 · Zdarma s otevřeným kódem · Přenosné EXE · Výchozí režim offline · NVMe / SATA / USB<br />
   <a href="README.md">English README</a> ·
   <a href="CHANGELOG.md">Novinky</a> ·
-  <a href="docs/TESTS_15_0_2.md">Výsledky testů</a> ·
+  <a href="docs/TESTS_15_0_3.md">Výsledky testů</a> ·
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions">Diskuse</a>
 </p>
 
 **Začni měřením bez přepisu souborů.** V této ukázce Průvodce přečetl 16 GiB a našel tři pomalé soubory. Jejich obnova by znamenala odhadem 4 GiB zápisů. Můžeš skončit u měření, nastavit limit zápisů nebo vybrat jednotlivé soubory v režimu Pro.
 
-[![Výsledek měření se třemi pomalými soubory a odhadem zápisů](assets/screenshots/v15.0.1/cs/wizard.png)](assets/screenshots/v15.0.1/cs/wizard.png)
+[![Výsledek měření se třemi pomalými soubory a odhadem zápisů](assets/screenshots/v15.0.3/cs/wizard.png)](assets/screenshots/v15.0.3/cs/wizard.png)
 
-*Všechny snímky zachycují v15.0.1 s ukázkovými daty. Skutečné rychlosti i přínos obnovy závisí na disku a jeho zatížení.*
+*Všechny snímky zachycují v15.0.3 s ukázkovými daty. Skutečné rychlosti i přínos obnovy závisí na disku a jeho zatížení.*
 
 ## První měření
 
@@ -43,7 +43,7 @@
 
 V **Benchmarku** vyber pomalou oblast. Pokud máš odpovídající mapu z měření souborů na NTFS, Pro zobrazí soubory, které do oblasti zasahují. V ukázce jde o archiv `textures.pak`. Výběr ve frontě můžeš zúžit bez spuštění obnovy. Benchmark vyžaduje správce a čte fyzický disk napříč oddíly.
 
-[![Dvě měření a nalezený herní archiv](assets/screenshots/v15.0.1/cs/benchmark.png)](assets/screenshots/v15.0.1/cs/benchmark.png)
+[![Dvě měření a nalezený herní archiv](assets/screenshots/v15.0.3/cs/benchmark.png)](assets/screenshots/v15.0.3/cs/benchmark.png)
 
 ## Co najdeš v režimu Pro
 
@@ -55,15 +55,23 @@ V **Benchmarku** vyber pomalou oblast. Pokud máš odpovídající mapu z měře
 | Vyplatí se obnova? | **Obnova** odhadne čas ušetřený při jednom čtení a umožní omezit objem logických zápisů. Selektivní přesun NTFS se může zaměřit na pomalé části souboru. |
 | Vydrželo zlepšení? | **Heatmapa** ukáže stav před obnovou, po ní i rozdíl. V **Historii** sleduj opakovaná měření a následné kontroly až po 180 dnech. |
 
-[![Přehled disků a zkratky v režimu Pro](assets/screenshots/v15.0.1/cs/overview.png)](assets/screenshots/v15.0.1/cs/overview.png)
+[![Přehled disků a zkratky v režimu Pro](assets/screenshots/v15.0.3/cs/overview.png)](assets/screenshots/v15.0.3/cs/overview.png)
 
-## Jak jsme otestovali v15.0.2
+## Jak sdílet výsledky
 
-- **675 regresních testů** prošlo v modulární aplikaci i v samostatném skriptu.
-- Prošlo **526 kontrol rozhraní WebView2**, 66 samostatných importů a kontrola spuštění výsledného EXE.
+Po měření nebo obnově zvol **Sdílet výsledky**. Zkontroluj anglický souhrn, klikni na **Kopírovat** a otevři **Diskuse k výsledkům**. Příspěvek odešleš sám na GitHubu. Souhrn obsahuje číselné výsledky bez cest, názvů souborů, identifikátorů disků a protokolů.
+
+[Opakovaná měření](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/2) · [Výsledky obnovy](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/3) · [Návrhy funkcí](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/4) · [Časté dotazy](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/5) · [Anketa o SSD](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/7)
+
+![Náhled souhrnu z ukázkového měření](assets/screenshots/v15.0.3/cs/community.png)
+
+## Jak jsme otestovali v15.0.3
+
+- **681 regresních testů** prošlo v modulární aplikaci i v samostatném skriptu.
+- Prošlo **531 kontrol rozhraní WebView2**, 66 samostatných importů a kontrola spuštění výsledného EXE.
 - Při simulovaných operacích jsme ověřili přerušení, selhání zápisu žurnálu i zastaralé mapy disků. Součástí těchto testů nebyla obnova živého systému, fyzický benchmark ani TRIM.
 
-Na vývoji a revizích se podílely OpenAI Codex a Google Gemini. Podrobnosti najdeš v [testovacím reportu](docs/TESTS_15_0_2.md) a [záznamu sestavení pro Windows](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml).
+Na vývoji a revizích se podílely OpenAI Codex a Google Gemini. Podrobnosti najdeš v [testovacím reportu](docs/TESTS_15_0_3.md) a [záznamu sestavení pro Windows](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml).
 
 ## Výběr metody
 

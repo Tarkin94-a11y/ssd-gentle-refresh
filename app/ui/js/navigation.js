@@ -38,6 +38,7 @@ function init15(){
  labels15();
 }
 function labels15(){
+ $('communityBtn').setAttribute('aria-label',$('communityBtn').title=cs15('Komunita','Community'));
  const names=cs15(['Přehled','Benchmark','Sken','Obnova','Heatmapa','Hry','Historie','Nastavení'],
                   ['Overview','Benchmark','Scan','Refresh','Heatmap','Games','History','Settings']);
  $('nav15').setAttribute('aria-label',cs15('Hlavní panely','Main panels'));

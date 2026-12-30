@@ -1,4 +1,5 @@
 import ctypes
+import math
 import json
 import time
 from contextlib import closing
@@ -32,24 +33,36 @@ def survey_snapshot(api,d):
         db.execute('delete from surveys where device=? and stamp not in (select stamp from surveys where device=? order by stamp desc limit 30)',(survey_key(d),survey_key(d)))
         db.commit()
 
+def valid_survey153(row):
+    if not isinstance(row,dict) or type(row.get('stamp')) is not int or row['stamp']<0:
+        return False
+    def number(x):
+        return type(x) in (float,int) and 0<=x<=1e308 and math.isfinite(x)
+    cells,last=row.get('cells'),row.get('last_seen')
+    return (isinstance(cells,list) and isinstance(last,list)
+            and len(cells)==len(last)==MAP_N and number(row.get('limit'))
+            and all(x is None or number(x) for x in cells)
+            and all(number(x) for x in last))
+
 def survey_history(api,info):
     out=[]
     with closing(x_db(api)) as db:
         for row in db.execute('select body from surveys where device=? order by stamp desc limit 30',(survey_key(info),)):
             try:
                 item=json.loads(row[0])
-                if isinstance(item,dict):out.append(item)
+                if isinstance(item,dict) and type(item.get('stamp')) is int:out.append(item)
             except (ValueError,TypeError):continue
     return out
 
 def survey_restore(api,info,stamp):
     rows=survey_history(api,info)
-    d=next((x for x in rows if x['stamp']==stamp),None)
-    if not d or survey_key(d)!=survey_key(info) or not info.get('layout_id') or d['depth']!=10000 or not 0<d['done']<info['total'] or d['status'] not in ('Stop','Running'):
+    d=next((x for x in rows if valid_survey153(x) and x['stamp']==stamp),None)
+    if not d or survey_key(d)!=survey_key(info) or not info.get('layout_id') or d.get('depth')!=10000 or type(d.get('done')) is not int or not 0<d['done']<info['total'] or d.get('status') not in ('Stop','Running'):
         raise ValueError('Resume unavailable')
-    if d['block'] not in [1048576*i for i in (1,2,4,8,16)] or d['done']%d['block'] or d['goal']!=info['total']:
+    if d.get('block') not in [1048576*i for i in (1,2,4,8,16)] or d['done']%d['block'] or d.get('goal')!=info['total']:
         raise ValueError('Invalid checkpoint')
-    if not (len(d['cells'])==len(d['counts'])==len(d['last_seen'])==MAP_N and sum(d['counts'])==d['done']):
+    if not (isinstance(d.get('counts'),list) and len(d['counts'])==MAP_N
+            and all(type(x) is int and x>=0 for x in d['counts']) and sum(d['counts'])==d['done']):
         raise ValueError('Invalid coverage')
     return d
 

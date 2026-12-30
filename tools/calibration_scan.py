@@ -3,7 +3,7 @@ import sys, os, tempfile, shutil, types, json
 from pathlib import Path
 from contextlib import closing
 repo=Path(__file__).resolve().parents[1]
-src=next((repo/'src').glob('ssd*15.0.2*.py'))
+src=next((repo/'src').glob('ssd*15.0.3*.py'))
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)
     if '--modules' in sys.argv:
