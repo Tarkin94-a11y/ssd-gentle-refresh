@@ -17,12 +17,19 @@ def budget_plan(items,limit,mode,selective):
         if not c.get('enabled',True) or m.get('busy') or m.get('low_gain') or size<=0:continue
         cost=size
         if selective:
-            cost=sum(b-a for a,b in c.get('ranges',[]) if 0<=a<b<=size)
+            valid=sorted((a,b) for a,b in c.get('ranges',[]) if type(a) is int and type(b) is int and 0<=a<b<=size)
+            merged=[]
+            for a,b in valid:
+                if merged and a<=merged[-1][1]:merged[-1]=(merged[-1][0],max(merged[-1][1],b))
+                else:merged.append((a,b))
+            cost=sum(b-a for a,b in merged)
             if not 0<cost<=size:continue
         if m.get('retry12'):continue
         if selective and m.get('cluster12'):
             cs=m['cluster12']
-            cost=sum((hi-lo)*cs for lo,hi in x_clusters(c['ranges'],size,cs))
+            try:cost=sum((hi-lo)*cs for lo,hi in x_clusters(merged,size,cs))
+            except (ValueError,TypeError):continue
+            if not cost>0:continue
         gain=saved_seconds(size,c.get('avg'),m.get('threshold'))
         if not gain or gain<=0:continue
         key={'gain':-gain,'small':cost,'balance':-gain/cost}[mode]
@@ -63,11 +70,13 @@ def detail_map(run):
 def _method_row1323(row,invalid):
     meta=_history_dict132(row['extra'])
     d=_history_dict132(row['data'])
+    cost=meta.get('cost',row['size']) if isinstance(meta,dict) else None
     if (meta is None or not d or not isinstance(d.get('policy'),dict)
-            or not isinstance(d.get('method'),str) or type(d.get('block')) is not int
-            or type(meta.get('cost',row['size'])) not in (int,float)
+            or not isinstance(d.get('method'),str) or type(d.get('block')) is not int or d['block']<=0
+            or type(cost) not in (int,float) or not math.isfinite(cost) or cost<0
             or any(type(row[k]) not in (int,float) or not math.isfinite(row[k])
-                   for k in ('size','avg','after'))):
+                   for k in ('size','avg','after'))
+            or row['size']<0 or row['avg']<=0 or row['after']<=0):
         if invalid is not None:invalid.add(('files',row['id']))
         return None
     return (meta,d) if meta.get('verified12') else None
@@ -85,21 +94,28 @@ def matched_methods(db,disk,invalid=None):
         pair=_method_row1323(row,invalid)
         if not pair:continue
         meta,d=pair
+        ratio=row['after']/row['avg']
+        if not math.isfinite(ratio):
+            if invalid is not None:invalid.add(('files',row['id']))
+            continue
         seen.add(path)
         key='V4' if d['policy'].get('safe') else {'move':'V3','hybrid':'V2','replace':'V1'}.get(d['method'],'?')
         mb=d['block']
         size=x_bucket(row['size'])
         speed=int(row['avg']//250)*250
         cohort=groups.setdefault((mb,size,speed),{})
-        cohort.setdefault(key,[]).append((row['after']/row['avg'],meta.get('cost',row['size'])))
+        cohort.setdefault(key,[]).append((ratio,meta.get('cost',row['size'])))
     out=[]
     for (block,size,speed),methods in sorted(groups.items()):
         if len(methods)<2:continue
         count=min(len(group) for group in methods.values())
         for method,group in sorted(methods.items()):
+            gain=(statistics.median(v[0] for v in group[:count])-1)*100
+            written=sum(v[1] for v in group[:count])
+            if not math.isfinite(gain) or not math.isfinite(written):continue
             out.append(dict(block=block,band=size,mbs=speed,n=count,method=method,
-                            gain=round((statistics.median(v[0] for v in group[:count])-1)*100,1),
-                            written=sum(v[1] for v in group[:count])))
+                            gain=round(gain,1),
+                            written=written))
     return out
 
 def retention_summary(db,disk,invalid=None):
@@ -111,10 +127,18 @@ def retention_summary(db,disk,invalid=None):
                 or not isinstance(meta.get('method12','?'),str)):
             if invalid is not None:invalid.add(('due',row['id']))
             continue
-        if not meta.get('after') or not meta.get('measured') or not meta.get('before'):continue
-        if not meta.get('created') or not meta.get('checked'):continue
+        vals=[meta.get(k) for k in ('before','measured','after','created','checked')]
+        if any(v is None for v in vals):continue
         try:
-            days=(meta['checked']-meta['created'])/86400
+            fvals=[float(v) for v in vals]
+        except (OverflowError,ValueError):
+            if invalid is not None:invalid.add(('due',row['id']))
+            continue
+        if any(not math.isfinite(v) or v<=0 for v in fvals):
+            if invalid is not None:invalid.add(('due',row['id']))
+            continue
+        try:
+            days=(fvals[4]-fvals[3])/86400
         except OverflowError:
             days=math.inf
         if not math.isfinite(days):
@@ -123,7 +147,7 @@ def retention_summary(db,disk,invalid=None):
         if days<.75:continue
         at=min((1,7,30,90,180),key=lambda d:abs(days-d))
         key=(at,meta.get('method12','?'),meta.get('block') or 0)
-        groups.setdefault(key,[]).append((days,meta['before'],meta['after'],meta['measured']))
+        groups.setdefault(key,[]).append((days,fvals[0],fvals[2],fvals[1]))
     return [dict(days=k[0],method=k[1],block=k[2],n=len(v),values=[statistics.median(z) for z in zip(*v,strict=True)]) for k,v in sorted(groups.items())]
 
 
@@ -135,13 +159,25 @@ def method_stats(db,disk,invalid=None):
         pair=_method_row1323(row,invalid)
         if not pair:continue
         meta,d=pair
+        try:
+            t_before=row['size']/1e6/row['avg']
+            t_after=row['size']/1e6/row['after']
+        except OverflowError:
+            t_before=t_after=math.inf
+        cost=meta.get('cost',row['size'])
+        if not (math.isfinite(t_before) and math.isfinite(t_after) and math.isfinite(cost)):
+            if invalid is not None:invalid.add(('files',row['id']))
+            continue
         key=('V4' if d['policy'].get('safe') else {'move':'V3','hybrid':'V2','replace':'V1'}.get(d['method'],'?'))
         group=result.setdefault((key,d['block']),dict(method=key,block=d['block'],count=0,size=0,cost=0,before=0,after=0))
-        group['cost']+=meta.get('cost',row['size'])
+        if not all(math.isfinite(v) for v in (group['cost']+cost,group['before']+t_before,group['after']+t_after)):
+            if invalid is not None:invalid.add(('files',row['id']))
+            continue
+        group['cost']+=cost
         group['count']+=1
         group['size']+=row['size']
-        for field in ('avg','after'):
-            group['before' if field=='avg' else 'after']+=row['size']/1e6/row[field]
+        group['before']+=t_before
+        group['after']+=t_after
     return list(result.values())
 
 def explain_run(d,ages):
@@ -153,8 +189,8 @@ def explain_run(d,ages):
     if d.get('busy_skips') or d.get('busy12'):signs.append('busy')
     if d.get('recovered12') or d.get('stats',{}).get('jitter_files'):signs.append('jitter')
     if d.get('repeat12'):signs.append('persistent')
-    young=[v for v in ages[:2] if v['count']>=3]
-    old=[v for v in ages[4:6] if v['count']>=3]
+    young=[v for v in ages[:2] if v['count']>=3 and v.get('avg') is not None and math.isfinite(v['avg'])]
+    old=[v for v in ages[4:6] if v['count']>=3 and v.get('avg') is not None and math.isfinite(v['avg'])]
     if young and old and statistics.mean(x['avg'] for x in old)<.65*statistics.mean(x['avg'] for x in young):
         signs.append('age')
     return signs or ['unknown']

@@ -323,8 +323,8 @@ class XLoad:
                 if not self.p.PdhAddEnglishCounterW(self.q,'\\PhysicalDisk(*)\\'+metric,0,ctypes.byref(c)): self.c[key]=c
             self.p.PdhCollectQueryData(self.q)
         except (OSError,AttributeError):self.close()
-    def sample(self):
-        if not self.q.value or time.monotonic()-self.at<1:return self.last
+    def sample(self,force=False):
+        if not self.q.value or (not force and time.monotonic()-self.at<1):return self.last
         self.at=time.monotonic()
         result={}
         if self.p.PdhCollectQueryData(self.q):return {}

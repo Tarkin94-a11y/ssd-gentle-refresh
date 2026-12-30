@@ -131,14 +131,16 @@ class ReportFilesAPI:
         except (ValueError, TypeError):
             lim = 400
         tail: "deque[Dict[str, Any]]" = deque(maxlen=lim)
+        def _reject_const(token):
+            raise ValueError('Non-finite JSON constant: '+token)
         try:
-            with open(self._log_path, "r", encoding="utf-8-sig") as f:
+            with open(self._log_path, "r", encoding="utf-8-sig", errors="replace") as f:
                 for line in f:
                     line = line.strip()
                     if not line:
                         continue
                     try:
-                        rec = json.loads(line)
+                        rec = json.loads(line, parse_constant=_reject_const)
                         if not isinstance(rec, dict):
                             continue
                         total += 1

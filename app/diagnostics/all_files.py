@@ -22,7 +22,10 @@ def wide_tree(root,check,seen):
         check(folder)
         try:
             attrs=os.lstat(folder).st_file_attributes
-            if attrs & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):
+            if attrs & (FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):
+                yield folder,None,'cloud_dir'
+                continue
+            if attrs & FILE_ATTRIBUTE_REPARSE_POINT:
                 yield folder,None,'redirect_dir'
                 continue
             with os.scandir(folder) as entries:
@@ -90,18 +93,16 @@ def wide_worker(api,root,volume,threshold,block,thermal):
         token,ok=acquire_physical_disk_mutex(volume['phys_nums'][0])
         if not ok or not token:raise RuntimeError('Disk busy')
         tick(root)
-        api._reset_graph(threshold,root)
-        with api._lock:
-            api._diag_files={}
         if os.path.dirname(root)==root:
             used=shutil.disk_usage(root).used
         buf=AlignedBuffer(block)
-        api._emit_log(tr('Všechny dostupné soubory · pouze čtení · beze změny fronty','All accessible files · read only · queue unchanged')+' · '+root+'\n')
         with api._csv_lock:
             stream=open(api._tmp_csv_path,'w',encoding='utf-8-sig',errors='replace',newline='')
             api._active_csv_file=stream
             writer=csv.writer(stream,delimiter=';')
             writer.writerow('index cum_gib size_mib avg_mb_s p5_mb_s after_avg_mb_s status engine path'.split())
+        api._reset_graph(threshold,root)
+        api._emit_log(tr('Všechny dostupné soubory · pouze čtení · beze změny fronty','All accessible files · read only · queue unchanged')+' · '+root+'\n')
         seen=set()
         for path,st,reason in wide_tree(root,tick,seen):
             name=display_path(path)
@@ -146,8 +147,10 @@ def wide_worker(api,root,volume,threshold,block,thermal):
                 api._add_graph_point(dict(id=stats['scanned_files'],path=name,size_mib=size/2**20,
                     cum_gib=stats['scanned_bytes']/2**30,avg=avg,p5=p5,after_avg=None,status=reason,engine='Scan'))
             with api._csv_lock:
-                api._csv_row_count+=1
-                writer.writerow([api._csv_row_count,round(stats['scanned_bytes']/2**30,6),round(size/2**20,6),
+                with api._lock:
+                    api._csv_row_count+=1
+                    row_no=api._csv_row_count
+                writer.writerow([row_no,round(stats['scanned_bytes']/2**30,6),round(size/2**20,6),
                     avg,p5,None,reason,'Scan',name])
         finished=True
         status=tr('Průchod dokončen','Traversal finished') if not counts else tr('Dokončeno s výlukami','Finished with exclusions')

@@ -4440,8 +4440,8 @@ class XLoad:
                 if not self.p.PdhAddEnglishCounterW(self.q,'\\PhysicalDisk(*)\\'+metric,0,ctypes.byref(c)): self.c[key]=c
             self.p.PdhCollectQueryData(self.q)
         except (OSError,AttributeError):self.close()
-    def sample(self):
-        if not self.q.value or time.monotonic()-self.at<1:return self.last
+    def sample(self,force=False):
+        if not self.q.value or (not force and time.monotonic()-self.at<1):return self.last
         self.at=time.monotonic()
         result={}
         if self.p.PdhCollectQueryData(self.q):return {}
@@ -5879,6 +5879,7 @@ def project_regions(row,extra,resolution,metric):
 
 import ctypes
 import hashlib
+import math
 import struct
 from ctypes import wintypes as wt
 
@@ -6009,14 +6010,19 @@ def age_summary(rows):
     buckets=[[0,0,0,0,0,0] for _ in range(7)]
     for row in rows:
         a=age_group(data_age(row['ts'],row['mtime']))
-        if not row['avg'] or row['avg']<=0:continue
+        avg,size=row['avg'],row['size']
+        if (type(avg) not in (int,float) or type(size) not in (int,float)
+                or not math.isfinite(avg) or not math.isfinite(size)
+                or avg<=0 or size<=0):continue
+        try:dt=size/avg
+        except OverflowError:continue
+        if not math.isfinite(dt):continue
         r=buckets[a]
-        size=row['size']
         r[0]+=1
         r[1]+=size
-        r[2]+=size/row['avg']
-        r[3]+=size if row['lim'] and row['avg']<row['lim'] else 0
-        if row['p5'] is not None:
+        r[2]+=dt
+        r[3]+=size if row['lim'] and avg<row['lim'] else 0
+        if type(row['p5']) in (int,float) and math.isfinite(row['p5']):
             r[4]+=row['p5']
             r[5]+=1
     return [dict(count=n,size=size,avg=size/t if t else None,slow=100*slow/size if size else None,
@@ -6041,12 +6047,19 @@ def budget_plan(items,limit,mode,selective):
         if not c.get('enabled',True) or m.get('busy') or m.get('low_gain') or size<=0:continue
         cost=size
         if selective:
-            cost=sum(b-a for a,b in c.get('ranges',[]) if 0<=a<b<=size)
+            valid=sorted((a,b) for a,b in c.get('ranges',[]) if type(a) is int and type(b) is int and 0<=a<b<=size)
+            merged=[]
+            for a,b in valid:
+                if merged and a<=merged[-1][1]:merged[-1]=(merged[-1][0],max(merged[-1][1],b))
+                else:merged.append((a,b))
+            cost=sum(b-a for a,b in merged)
             if not 0<cost<=size:continue
         if m.get('retry12'):continue
         if selective and m.get('cluster12'):
             cs=m['cluster12']
-            cost=sum((hi-lo)*cs for lo,hi in x_clusters(c['ranges'],size,cs))
+            try:cost=sum((hi-lo)*cs for lo,hi in x_clusters(merged,size,cs))
+            except (ValueError,TypeError):continue
+            if not cost>0:continue
         gain=saved_seconds(size,c.get('avg'),m.get('threshold'))
         if not gain or gain<=0:continue
         key={'gain':-gain,'small':cost,'balance':-gain/cost}[mode]
@@ -6087,11 +6100,13 @@ def detail_map(run):
 def _method_row1323(row,invalid):
     meta=_history_dict132(row['extra'])
     d=_history_dict132(row['data'])
+    cost=meta.get('cost',row['size']) if isinstance(meta,dict) else None
     if (meta is None or not d or not isinstance(d.get('policy'),dict)
-            or not isinstance(d.get('method'),str) or type(d.get('block')) is not int
-            or type(meta.get('cost',row['size'])) not in (int,float)
+            or not isinstance(d.get('method'),str) or type(d.get('block')) is not int or d['block']<=0
+            or type(cost) not in (int,float) or not math.isfinite(cost) or cost<0
             or any(type(row[k]) not in (int,float) or not math.isfinite(row[k])
-                   for k in ('size','avg','after'))):
+                   for k in ('size','avg','after'))
+            or row['size']<0 or row['avg']<=0 or row['after']<=0):
         if invalid is not None:invalid.add(('files',row['id']))
         return None
     return (meta,d) if meta.get('verified12') else None
@@ -6109,21 +6124,28 @@ def matched_methods(db,disk,invalid=None):
         pair=_method_row1323(row,invalid)
         if not pair:continue
         meta,d=pair
+        ratio=row['after']/row['avg']
+        if not math.isfinite(ratio):
+            if invalid is not None:invalid.add(('files',row['id']))
+            continue
         seen.add(path)
         key='V4' if d['policy'].get('safe') else {'move':'V3','hybrid':'V2','replace':'V1'}.get(d['method'],'?')
         mb=d['block']
         size=x_bucket(row['size'])
         speed=int(row['avg']//250)*250
         cohort=groups.setdefault((mb,size,speed),{})
-        cohort.setdefault(key,[]).append((row['after']/row['avg'],meta.get('cost',row['size'])))
+        cohort.setdefault(key,[]).append((ratio,meta.get('cost',row['size'])))
     out=[]
     for (block,size,speed),methods in sorted(groups.items()):
         if len(methods)<2:continue
         count=min(len(group) for group in methods.values())
         for method,group in sorted(methods.items()):
+            gain=(statistics.median(v[0] for v in group[:count])-1)*100
+            written=sum(v[1] for v in group[:count])
+            if not math.isfinite(gain) or not math.isfinite(written):continue
             out.append(dict(block=block,band=size,mbs=speed,n=count,method=method,
-                            gain=round((statistics.median(v[0] for v in group[:count])-1)*100,1),
-                            written=sum(v[1] for v in group[:count])))
+                            gain=round(gain,1),
+                            written=written))
     return out
 
 def retention_summary(db,disk,invalid=None):
@@ -6135,10 +6157,18 @@ def retention_summary(db,disk,invalid=None):
                 or not isinstance(meta.get('method12','?'),str)):
             if invalid is not None:invalid.add(('due',row['id']))
             continue
-        if not meta.get('after') or not meta.get('measured') or not meta.get('before'):continue
-        if not meta.get('created') or not meta.get('checked'):continue
+        vals=[meta.get(k) for k in ('before','measured','after','created','checked')]
+        if any(v is None for v in vals):continue
         try:
-            days=(meta['checked']-meta['created'])/86400
+            fvals=[float(v) for v in vals]
+        except (OverflowError,ValueError):
+            if invalid is not None:invalid.add(('due',row['id']))
+            continue
+        if any(not math.isfinite(v) or v<=0 for v in fvals):
+            if invalid is not None:invalid.add(('due',row['id']))
+            continue
+        try:
+            days=(fvals[4]-fvals[3])/86400
         except OverflowError:
             days=math.inf
         if not math.isfinite(days):
@@ -6147,7 +6177,7 @@ def retention_summary(db,disk,invalid=None):
         if days<.75:continue
         at=min((1,7,30,90,180),key=lambda d:abs(days-d))
         key=(at,meta.get('method12','?'),meta.get('block') or 0)
-        groups.setdefault(key,[]).append((days,meta['before'],meta['after'],meta['measured']))
+        groups.setdefault(key,[]).append((days,fvals[0],fvals[2],fvals[1]))
     return [dict(days=k[0],method=k[1],block=k[2],n=len(v),values=[statistics.median(z) for z in zip(*v,strict=True)]) for k,v in sorted(groups.items())]
 
 
@@ -6159,13 +6189,25 @@ def method_stats(db,disk,invalid=None):
         pair=_method_row1323(row,invalid)
         if not pair:continue
         meta,d=pair
+        try:
+            t_before=row['size']/1e6/row['avg']
+            t_after=row['size']/1e6/row['after']
+        except OverflowError:
+            t_before=t_after=math.inf
+        cost=meta.get('cost',row['size'])
+        if not (math.isfinite(t_before) and math.isfinite(t_after) and math.isfinite(cost)):
+            if invalid is not None:invalid.add(('files',row['id']))
+            continue
         key=('V4' if d['policy'].get('safe') else {'move':'V3','hybrid':'V2','replace':'V1'}.get(d['method'],'?'))
         group=result.setdefault((key,d['block']),dict(method=key,block=d['block'],count=0,size=0,cost=0,before=0,after=0))
-        group['cost']+=meta.get('cost',row['size'])
+        if not all(math.isfinite(v) for v in (group['cost']+cost,group['before']+t_before,group['after']+t_after)):
+            if invalid is not None:invalid.add(('files',row['id']))
+            continue
+        group['cost']+=cost
         group['count']+=1
         group['size']+=row['size']
-        for field in ('avg','after'):
-            group['before' if field=='avg' else 'after']+=row['size']/1e6/row[field]
+        group['before']+=t_before
+        group['after']+=t_after
     return list(result.values())
 
 def explain_run(d,ages):
@@ -6177,8 +6219,8 @@ def explain_run(d,ages):
     if d.get('busy_skips') or d.get('busy12'):signs.append('busy')
     if d.get('recovered12') or d.get('stats',{}).get('jitter_files'):signs.append('jitter')
     if d.get('repeat12'):signs.append('persistent')
-    young=[v for v in ages[:2] if v['count']>=3]
-    old=[v for v in ages[4:6] if v['count']>=3]
+    young=[v for v in ages[:2] if v['count']>=3 and v.get('avg') is not None and math.isfinite(v['avg'])]
+    old=[v for v in ages[4:6] if v['count']>=3 and v.get('avg') is not None and math.isfinite(v['avg'])]
     if young and old and statistics.mean(x['avg'] for x in old)<.65*statistics.mean(x['avg'] for x in young):
         signs.append('age')
     return signs or ['unknown']
@@ -6392,8 +6434,14 @@ def survey_snapshot(api,d):
         db.commit()
 
 def survey_history(api,info):
+    out=[]
     with closing(x_db(api)) as db:
-        return [json.loads(row[0]) for row in db.execute('select body from surveys where device=? order by stamp desc limit 30',(survey_key(info),))]
+        for row in db.execute('select body from surveys where device=? order by stamp desc limit 30',(survey_key(info),)):
+            try:
+                item=json.loads(row[0])
+                if isinstance(item,dict):out.append(item)
+            except (ValueError,TypeError):continue
+    return out
 
 def survey_restore(api,info,stamp):
     rows=survey_history(api,info)
@@ -6490,7 +6538,9 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
         read_temperature131(api,initial,data,70)
         if x_health(initial):raise ValueError('SMART / temperature')
         if resume:
+            carry={k:data[k] for k in ('wear_warning','thermal_unknown') if data.get(k)}
             data=survey_restore(api,info,resume)
+            data.update(carry)
             block,limit,retry=data['block'],data['limit'],data['retry']
             data['status']='Running'
         checkpoint=not partition and not benchmark
@@ -6513,7 +6563,10 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
                 thermal=time.monotonic()
                 if partition:
                     if diag_info(root)!=info:raise OSError('Partition changed')
-                elif diag_layout(root)['guid']!=info['guid']:raise OSError('Volume changed')
+                else:
+                    cur=diag_layout(root)
+                    if any(cur.get(k)!=info.get(k) for k in ('disk','base','length','guid','vol_serial')):
+                        raise OSError('Volume changed')
                 tel=x_smart(root[:2])
                 d['temp']=tel.get('temp_c')
                 d['model']=tel.get('model')
@@ -6895,7 +6948,7 @@ def probe_files131(api,cfg,baseline):
                     if getattr(e,'winerror',None) not in (2,3,5,32,33):raise
                 except SourceModifiedError:continue
         if api._closing:return dict(ok=False,reason='busy')
-        after=load.sample()
+        after=load.sample(force=True)
         end=device12(root)
         if x_health(end):return dict(ok=False,reason='smart',temp=end.get('temp_c'))
         final=resolve_volume_info(target)
@@ -6980,6 +7033,7 @@ def watch_games12(run,force=False):
         raise MoveSafetyStop('Game manifest · '+str(exc)) from exc
 
 
+import math
 import os
 
 def paired12(run,rec):
@@ -7026,7 +7080,8 @@ def effectiveness12(db,rid):
     checks={}
     for row in db.execute("select path,data,done from due where case when json_valid(data) then case when json_type(data)='object' then json_extract(data,'$.origin') end end=? order by id",(rid,)):
         meta=_db_object1322(row['data'])
-        if row['done']==1 and meta.get('days',0)>=30:summary['longterm']+=1
+        days=meta.get('days',0)
+        if row['done']==1 and type(days) in (int,float) and math.isfinite(days) and days>=30:summary['longterm']+=1
         # A later throughput measurement cannot resolve a recorded integrity incident.
         if row['done']==-2 or (meta.get('manual12') and checks.get(row['path'],(0,))[0]!=-2):
             checks[row['path']]=(row['done'],meta)
@@ -7044,11 +7099,17 @@ def effectiveness12(db,rid):
             if extra.get('id_after12') and extra.get('digest12'):
                 summary['eligible']+=1
                 summary['bytes']+=f['size']
-            if f['avg'] and f['after']:
-                summary['paired']+=1
-                paired_bytes+=f['size']
-                before+=f['size']/f['avg']
-                after+=f['size']/f['after']
+            if (type(f['size']) in (int,float) and math.isfinite(f['size']) and f['size']>0
+                    and type(f['avg']) in (int,float) and type(f['after']) in (int,float)
+                    and math.isfinite(f['avg']) and math.isfinite(f['after'])
+                    and f['avg']>0 and f['after']>0):
+                tb=f['size']/f['avg']
+                ta=f['size']/f['after']
+                if math.isfinite(tb) and math.isfinite(ta) and math.isfinite(before+tb) and math.isfinite(after+ta):
+                    summary['paired']+=1
+                    paired_bytes+=f['size']
+                    before+=tb
+                    after+=ta
         if extra.get('id_before12') and extra.get('id_after12') and extra['id_before12']!=extra['id_after12']:
             summary['changed_id']+=1
         status='unknown'
@@ -7064,10 +7125,14 @@ def effectiveness12(db,rid):
         summary[status]+=1
         if len(details)<200 and (meta or extra.get('verified12')):
             details.append([f['path'],f['avg'],f['after'],meta.get('measured'),status])
-    summary['gain']=round((before/after-1)*100,1) if after else None
-    if before>0 and after>0:
-        summary.update(before_avg=paired_bytes/before,after_avg=paired_bytes/after,
-                       saved_seconds=(before-after)/1e6,paired_bytes=paired_bytes)
+    ratio=(before/after) if (after>0 and math.isfinite(before) and math.isfinite(after)) else None
+    summary['gain']=round((ratio-1)*100,1) if (ratio is not None and math.isfinite(ratio)) else None
+    if before>0 and after>0 and math.isfinite(before) and math.isfinite(after):
+        b_avg=paired_bytes/before
+        a_avg=paired_bytes/after
+        saved=(before-after)/1e6
+        if math.isfinite(b_avg) and math.isfinite(a_avg) and math.isfinite(saved):
+            summary.update(before_avg=b_avg,after_avg=a_avg,saved_seconds=saved,paired_bytes=paired_bytes)
     summary['details']=details
     return summary
 
@@ -7589,7 +7654,9 @@ def x_report_html(db,rid,lang):
         return '<table><tr>'+''.join('<th>'+esc(x)+'</th>' for x in labels)+'</tr>'+''.join('<tr>'+''.join('<td>'+esc(y)+'</td>' for y in row)+'</tr>' for row in rows)+'</table>'
     d=r['data']
     content='<!doctype html><meta charset=utf-8><title>SSD Gentle Refresh '+esc(VERSION)+'</title><style>body{font:15px Segoe UI,sans-serif;color:#142838;margin:4%}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ccd7df;text-align:left;overflow-wrap:anywhere}th{background:#e2f2fa}h2{color:#036481}</style>'
-    content+='<h1>SSD Gentle Refresh '+esc(VERSION)+' · '+esc(r['mode'])+'</h1><p>'+esc(datetime.datetime.fromtimestamp(r['ts']))+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
+    try:stamp=datetime.datetime.fromtimestamp(r['ts'])
+    except (OSError,OverflowError,TypeError,ValueError):stamp=r['ts']
+    content+='<h1>SSD Gentle Refresh '+esc(VERSION)+' · '+esc(r['mode'])+'</h1><p>'+esc(stamp)+' · '+esc(r['target'])+' · '+esc(d.get('status'))+'</p>'
     content+=table(['SSD Lab',tr('Hodnota','Value')],[(k,d.get(k,0)) for k in ('seconds','excluded','interval_skips','busy_skips','no_gain','program_gib')])
     if d.get("stats",{}).get("move_mode"):
         content+=table([d["stats"]["move_mode"],tr("Počet","Count"),"GiB"],[(name,count,f"{amount:.3f}") for name,count,amount in hybrid_report(d["stats"],lang)])
@@ -7617,8 +7684,8 @@ def x_report_html(db,rid,lang):
         for f in db.execute("select path,extra from files where run=? and status='refreshed'",(rid,)):
             extra=_history_dict132(f["extra"]) or {}
             loc=extra.get("allocation")
-            if loc:
-                allocations.append([f["path"],loc["before"],loc["after"],loc["matched"],loc["checked"],extra.get("sha")])
+            if isinstance(loc,dict):
+                allocations.append([f["path"],loc.get("before"),loc.get("after"),loc.get("matched"),loc.get("checked"),extra.get("sha")])
         if allocations:
             content+='<h2>NTFS</h2>'+table([tr("Cesta","Path"),tr("Fragmenty před","Fragments before"),
                 tr("Fragmenty po","Fragments after"),tr("Potvrzené clustery","Confirmed clusters"),
@@ -7745,7 +7812,10 @@ def wide_tree(root,check,seen):
         check(folder)
         try:
             attrs=os.lstat(folder).st_file_attributes
-            if attrs & (FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):
+            if attrs & (FILE_ATTRIBUTE_OFFLINE|CLOUD_FILE_MASK):
+                yield folder,None,'cloud_dir'
+                continue
+            if attrs & FILE_ATTRIBUTE_REPARSE_POINT:
                 yield folder,None,'redirect_dir'
                 continue
             with os.scandir(folder) as entries:
@@ -7813,18 +7883,16 @@ def wide_worker(api,root,volume,threshold,block,thermal):
         token,ok=acquire_physical_disk_mutex(volume['phys_nums'][0])
         if not ok or not token:raise RuntimeError('Disk busy')
         tick(root)
-        api._reset_graph(threshold,root)
-        with api._lock:
-            api._diag_files={}
         if os.path.dirname(root)==root:
             used=shutil.disk_usage(root).used
         buf=AlignedBuffer(block)
-        api._emit_log(tr('Všechny dostupné soubory · pouze čtení · beze změny fronty','All accessible files · read only · queue unchanged')+' · '+root+'\n')
         with api._csv_lock:
             stream=open(api._tmp_csv_path,'w',encoding='utf-8-sig',errors='replace',newline='')
             api._active_csv_file=stream
             writer=csv.writer(stream,delimiter=';')
             writer.writerow('index cum_gib size_mib avg_mb_s p5_mb_s after_avg_mb_s status engine path'.split())
+        api._reset_graph(threshold,root)
+        api._emit_log(tr('Všechny dostupné soubory · pouze čtení · beze změny fronty','All accessible files · read only · queue unchanged')+' · '+root+'\n')
         seen=set()
         for path,st,reason in wide_tree(root,tick,seen):
             name=display_path(path)
@@ -7869,8 +7937,10 @@ def wide_worker(api,root,volume,threshold,block,thermal):
                 api._add_graph_point(dict(id=stats['scanned_files'],path=name,size_mib=size/2**20,
                     cum_gib=stats['scanned_bytes']/2**30,avg=avg,p5=p5,after_avg=None,status=reason,engine='Scan'))
             with api._csv_lock:
-                api._csv_row_count+=1
-                writer.writerow([api._csv_row_count,round(stats['scanned_bytes']/2**30,6),round(size/2**20,6),
+                with api._lock:
+                    api._csv_row_count+=1
+                    row_no=api._csv_row_count
+                writer.writerow([row_no,round(stats['scanned_bytes']/2**30,6),round(size/2**20,6),
                     avg,p5,None,reason,'Scan',name])
         finished=True
         status=tr('Průchod dokončen','Traversal finished') if not counts else tr('Dokončeno s výlukami','Finished with exclusions')
@@ -8015,12 +8085,18 @@ class DiagnosticAPI:
         slow=[0]*MAP_N
         last=[0]*MAP_N
         for row in rows:
-            for i,ms in enumerate(row['cells']):
+            cells=row.get('cells')
+            last_seen=row.get('last_seen')
+            limit=row.get('limit')
+            if (not isinstance(cells,list) or not isinstance(last_seen,list)
+                    or len(cells)!=MAP_N or len(last_seen)!=MAP_N
+                    or type(limit) not in (int,float)):continue
+            for i,ms in enumerate(cells):
                 if ms is not None:
                     visits[i]+=1
-                    slow[i]+=int(ms>row['limit'])
-                    last[i]=max(last[i],row['last_seen'][i])
-        return dict(ok=True,rows=[[r[k] for k in ('stamp','updated','depth','done','total','status')] for r in rows],
+                    slow[i]+=int(ms>limit)
+                    last[i]=max(last[i],last_seen[i])
+        return dict(ok=True,rows=[[r.get(k) for k in ('stamp','updated','depth','done','total','status')] for r in rows],
                     item=item,visits=visits,slow=slow,last=last)
 
     @db_guard131
@@ -8092,8 +8168,12 @@ class DiagnosticAPI:
     def plan_budget(self,limit,mode,commit=-1):
         with self._lock:
             if self._running or self._starting or self._closing or getattr(self,'_probing',False):return dict(error='Busy')
+            if type(commit) is not int:return dict(error='Invalid commit')
             if commit!=-1 and self._dry_queue_ver!=commit:return dict(error='Změna fronty / Queue changed')
-            plan=budget_plan(self._last_dry_candidates,float(limit)*2**30,mode,self._opt20['selective'])
+            try:
+                plan=budget_plan(self._last_dry_candidates,float(limit)*2**30,mode,self._opt20['selective'])
+            except (ValueError,TypeError,OverflowError) as exc:
+                return dict(error=str(exc))
             if commit!=-1 and plan['rows']:
                 old=QueueAPI._begin_queue_edit(self)
                 selected={r['path'] for r in plan['rows']}
@@ -8528,9 +8608,20 @@ def wizard_summary(items, selective, cap):
         m=c.get('metrics') or {}
         cost=size
         if selective:
+            ranges=c.get('ranges',[])
+            for a,b in ranges:
+                if type(a) is not int or type(b) is not int or not 0<=a<b<=size:
+                    raise ValueError('Invalid range')
+            if not ranges:raise ValueError('No verified ranges')
             cs=m.get('cluster12')
-            cost=(sum((b-a)*cs for a,b in x_clusters(c['ranges'],size,cs)) if cs else
-                  sum(b-a for a,b in c['ranges']))
+            if cs:
+                cost=sum((b-a)*cs for a,b in x_clusters(ranges,size,cs))
+            else:
+                merged=[]
+                for a,b in sorted(ranges):
+                    if merged and a<=merged[-1][1]:merged[-1]=(merged[-1][0],max(merged[-1][1],b))
+                    else:merged.append((a,b))
+                cost=sum(b-a for a,b in merged)
         if cost<=0:raise ValueError('Invalid write estimate')
         total+=cost
         gain=saved_seconds(size,c.get('avg'),m.get('threshold'))
@@ -8621,6 +8712,7 @@ class WizardAPI:
 
 
 import json
+import math
 import os
 import sqlite3
 import time
@@ -8653,7 +8745,21 @@ class AnalyticsAPI:
             best=[c for c in candidates if recommend_file(c)]
             def budget(items):
                 if self._opt20['selective']:
-                    return sum(end-start for c in items for start,end in c.get('ranges',[]))
+                    total=0
+                    for c in items:
+                        size=c['size']
+                        ranges=c.get('ranges',[])
+                        cs=(c.get('metrics') or {}).get('cluster12')
+                        valid=sorted((a,b) for a,b in ranges if type(a) is int and type(b) is int and 0<=a<b<=size)
+                        if cs and valid:
+                            total+=sum((b-a)*cs for a,b in x_clusters(valid,size,cs))
+                        else:
+                            merged=[]
+                            for a,b in valid:
+                                if merged and a<=merged[-1][1]:merged[-1]=(merged[-1][0],max(merged[-1][1],b))
+                                else:merged.append((a,b))
+                            total+=sum(b-a for a,b in merged)
+                    return total
                 return sum(c['size'] for c in items)
             report.update(count=len(candidates),recommended=len(best),budget=budget(best),
                           total=budget(candidates),version=self._dry_queue_ver,queue=self._dry_queue_summary_locked())
@@ -8837,7 +8943,10 @@ class AnalyticsAPI:
                 for path,now,then,ne,oe in db.execute(sql,(rid,other)):
                     aa,bb=_db_object1322(ne),_db_object1322(oe)
                     if aa.get('busy') or bb.get('busy') or not aa.get('id_before12') or aa['id_before12']!=bb.get('id_before12'):continue
-                    changed.append([path,then,now,round(100*(now/then-1),1)])
+                    if not (type(now) in (int,float) and type(then) in (int,float) and math.isfinite(now) and math.isfinite(then) and now>0 and then>0):continue
+                    pct=100*(now/then-1)
+                    if not math.isfinite(pct):continue
+                    changed.append([path,then,now,round(pct,1)])
                 result.update(matched=len(changed),changes=sorted(changed,key=lambda r:r[3])[:100])
             return result
 
@@ -8845,7 +8954,12 @@ class AnalyticsAPI:
     @db_guard131
     def lab_trend(self,fid):
         with closing(x_db(self)) as db:
-            return [dict(row) for row in db.execute("select ts,avg,p5,after,score,status,size,mtime,json_extract(extra,'$.block12') as block,json_extract(extra,'$.busy') as busy,json_extract(extra,'$.id_before12') as identity from files where (disk,path)=(select disk,path from files where id=?) order by id desc limit 100",(int(fid),))]
+            sql=("select ts,avg,p5,after,score,status,size,mtime,"
+                 "case when json_valid(extra) then case when json_type(extra)='object' then json_extract(extra,'$.block12') end end as block,"
+                 "case when json_valid(extra) then case when json_type(extra)='object' then json_extract(extra,'$.busy') end end as busy,"
+                 "case when json_valid(extra) then case when json_type(extra)='object' then json_extract(extra,'$.id_before12') end end as identity "
+                 "from files where (disk,path)=(select disk,path from files where id=?) order by id desc limit 100")
+            return [dict(row) for row in db.execute(sql,(int(fid),))]
 
     @db_guard131
     def decline12(self,fid):
@@ -13729,14 +13843,16 @@ class ReportFilesAPI:
         except (ValueError, TypeError):
             lim = 400
         tail: "deque[Dict[str, Any]]" = deque(maxlen=lim)
+        def _reject_const(token):
+            raise ValueError('Non-finite JSON constant: '+token)
         try:
-            with open(self._log_path, "r", encoding="utf-8-sig") as f:
+            with open(self._log_path, "r", encoding="utf-8-sig", errors="replace") as f:
                 for line in f:
                     line = line.strip()
                     if not line:
                         continue
                     try:
-                        rec = json.loads(line)
+                        rec = json.loads(line, parse_constant=_reject_const)
                         if not isinstance(rec, dict):
                             continue
                         total += 1

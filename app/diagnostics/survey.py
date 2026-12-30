@@ -33,8 +33,14 @@ def survey_snapshot(api,d):
         db.commit()
 
 def survey_history(api,info):
+    out=[]
     with closing(x_db(api)) as db:
-        return [json.loads(row[0]) for row in db.execute('select body from surveys where device=? order by stamp desc limit 30',(survey_key(info),))]
+        for row in db.execute('select body from surveys where device=? order by stamp desc limit 30',(survey_key(info),)):
+            try:
+                item=json.loads(row[0])
+                if isinstance(item,dict):out.append(item)
+            except (ValueError,TypeError):continue
+    return out
 
 def survey_restore(api,info,stamp):
     rows=survey_history(api,info)
@@ -131,7 +137,9 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
         read_temperature131(api,initial,data,70)
         if x_health(initial):raise ValueError('SMART / temperature')
         if resume:
+            carry={k:data[k] for k in ('wear_warning','thermal_unknown') if data.get(k)}
             data=survey_restore(api,info,resume)
+            data.update(carry)
             block,limit,retry=data['block'],data['limit'],data['retry']
             data['status']='Running'
         checkpoint=not partition and not benchmark
@@ -154,7 +162,10 @@ def diag_worker(api,root,info,block,limit,retry,depth=10000,resume=0,partition=F
                 thermal=time.monotonic()
                 if partition:
                     if diag_info(root)!=info:raise OSError('Partition changed')
-                elif diag_layout(root)['guid']!=info['guid']:raise OSError('Volume changed')
+                else:
+                    cur=diag_layout(root)
+                    if any(cur.get(k)!=info.get(k) for k in ('disk','base','length','guid','vol_serial')):
+                        raise OSError('Volume changed')
                 tel=x_smart(root[:2])
                 d['temp']=tel.get('temp_c')
                 d['model']=tel.get('model')

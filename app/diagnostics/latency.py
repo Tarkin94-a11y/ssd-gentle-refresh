@@ -1,5 +1,6 @@
 import ctypes
 import hashlib
+import math
 import struct
 from ctypes import wintypes as wt
 from app.core.safety import x_json
@@ -135,14 +136,19 @@ def age_summary(rows):
     buckets=[[0,0,0,0,0,0] for _ in range(7)]
     for row in rows:
         a=age_group(data_age(row['ts'],row['mtime']))
-        if not row['avg'] or row['avg']<=0:continue
+        avg,size=row['avg'],row['size']
+        if (type(avg) not in (int,float) or type(size) not in (int,float)
+                or not math.isfinite(avg) or not math.isfinite(size)
+                or avg<=0 or size<=0):continue
+        try:dt=size/avg
+        except OverflowError:continue
+        if not math.isfinite(dt):continue
         r=buckets[a]
-        size=row['size']
         r[0]+=1
         r[1]+=size
-        r[2]+=size/row['avg']
-        r[3]+=size if row['lim'] and row['avg']<row['lim'] else 0
-        if row['p5'] is not None:
+        r[2]+=dt
+        r[3]+=size if row['lim'] and avg<row['lim'] else 0
+        if type(row['p5']) in (int,float) and math.isfinite(row['p5']):
             r[4]+=row['p5']
             r[5]+=1
     return [dict(count=n,size=size,avg=size/t if t else None,slow=100*slow/size if size else None,

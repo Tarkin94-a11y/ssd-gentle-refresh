@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import sqlite3
 import time
@@ -9,7 +10,7 @@ from app.analytics.report import x_report_html
 from app.analytics.wizard import wizard_summary
 from app.core.queue import QueueAPI
 from app.core.safety import (
-    _db_object1322, _history_dict132, db_guard131, queue_volume, x_db, x_json,
+    _db_object1322, _history_dict132, db_guard131, queue_volume, x_clusters, x_db, x_json,
 )
 from app.core.selection import x_disk_report
 from app.core.windows import resolve_volume_info
@@ -44,7 +45,21 @@ class AnalyticsAPI:
             best=[c for c in candidates if recommend_file(c)]
             def budget(items):
                 if self._opt20['selective']:
-                    return sum(end-start for c in items for start,end in c.get('ranges',[]))
+                    total=0
+                    for c in items:
+                        size=c['size']
+                        ranges=c.get('ranges',[])
+                        cs=(c.get('metrics') or {}).get('cluster12')
+                        valid=sorted((a,b) for a,b in ranges if type(a) is int and type(b) is int and 0<=a<b<=size)
+                        if cs and valid:
+                            total+=sum((b-a)*cs for a,b in x_clusters(valid,size,cs))
+                        else:
+                            merged=[]
+                            for a,b in valid:
+                                if merged and a<=merged[-1][1]:merged[-1]=(merged[-1][0],max(merged[-1][1],b))
+                                else:merged.append((a,b))
+                            total+=sum(b-a for a,b in merged)
+                    return total
                 return sum(c['size'] for c in items)
             report.update(count=len(candidates),recommended=len(best),budget=budget(best),
                           total=budget(candidates),version=self._dry_queue_ver,queue=self._dry_queue_summary_locked())
@@ -228,7 +243,10 @@ class AnalyticsAPI:
                 for path,now,then,ne,oe in db.execute(sql,(rid,other)):
                     aa,bb=_db_object1322(ne),_db_object1322(oe)
                     if aa.get('busy') or bb.get('busy') or not aa.get('id_before12') or aa['id_before12']!=bb.get('id_before12'):continue
-                    changed.append([path,then,now,round(100*(now/then-1),1)])
+                    if not (type(now) in (int,float) and type(then) in (int,float) and math.isfinite(now) and math.isfinite(then) and now>0 and then>0):continue
+                    pct=100*(now/then-1)
+                    if not math.isfinite(pct):continue
+                    changed.append([path,then,now,round(pct,1)])
                 result.update(matched=len(changed),changes=sorted(changed,key=lambda r:r[3])[:100])
             return result
 
@@ -236,7 +254,12 @@ class AnalyticsAPI:
     @db_guard131
     def lab_trend(self,fid):
         with closing(x_db(self)) as db:
-            return [dict(row) for row in db.execute("select ts,avg,p5,after,score,status,size,mtime,json_extract(extra,'$.block12') as block,json_extract(extra,'$.busy') as busy,json_extract(extra,'$.id_before12') as identity from files where (disk,path)=(select disk,path from files where id=?) order by id desc limit 100",(int(fid),))]
+            sql=("select ts,avg,p5,after,score,status,size,mtime,"
+                 "case when json_valid(extra) then case when json_type(extra)='object' then json_extract(extra,'$.block12') end end as block,"
+                 "case when json_valid(extra) then case when json_type(extra)='object' then json_extract(extra,'$.busy') end end as busy,"
+                 "case when json_valid(extra) then case when json_type(extra)='object' then json_extract(extra,'$.id_before12') end end as identity "
+                 "from files where (disk,path)=(select disk,path from files where id=?) order by id desc limit 100")
+            return [dict(row) for row in db.execute(sql,(int(fid),))]
 
     @db_guard131
     def decline12(self,fid):
