@@ -1,5 +1,7 @@
 # Contributing to SSD Gentle Refresh
 
+The project uses [GPL-3.0-only](LICENSE). See [third-party notices](docs/THIRD_PARTY.md) for bundled libraries.
+
 ## Start with a read-only observation
 
 You can help without running Refresh. Pick a small folder, run Scan twice with identical settings and compare measured bytes, skipped files and read speeds. Results that show no slowdown are useful too.
