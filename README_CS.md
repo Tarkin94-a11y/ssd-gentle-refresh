@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest"><img alt="Stáhnout pro Windows" src="https://img.shields.io/badge/St%C3%A1hnout-Windows_10%2F11_x64-087f72?style=for-the-badge" /></a>
   <a href="docs/GUIDE_15_CS.md"><img alt="První měření" src="https://img.shields.io/badge/N%C3%A1vod-Prvn%C3%AD_m%C4%9B%C5%99en%C3%AD-0969da?style=for-the-badge" /></a>
+  <a href="https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/main/assets/videos/wizard-v15.0.3-en.mp4"><img alt="Video v angličtině · 47 s · simulovaná data" src="https://img.shields.io/badge/Video_EN-47_s_%C2%B7_simulace-0f766e?style=for-the-badge" /></a>
 </p>
 
 <p align="center">
@@ -27,6 +28,12 @@
 [![Výsledek měření se třemi pomalými soubory a odhadem zápisů](assets/screenshots/v15.0.3/cs/wizard.png)](assets/screenshots/v15.0.3/cs/wizard.png)
 
 *Všechny snímky zachycují v15.0.3 s ukázkovými daty. Skutečné rychlosti i přínos obnovy závisí na disku a jeho zatížení.*
+
+## Proč se starší soubory někdy čtou pomaleji?
+
+Benchmark může ukázat vysokou rychlost, a přesto se jeden herní archiv načítá pomalu. V paměti NAND se časem může změnit napětí, podle kterého řadič rozlišuje uložené hodnoty. Pokud oprava chyb při prvním čtení nestačí, řadič může stejná data přečíst znovu s jiným nastavením. Výsledná data mohou být správná, jen na ně čekáš déle.
+
+**Zkus stejnou složku změřit dvakrát v klidu.** Všímej si, zda se propad opakuje u stejných souborů. Rychlost ovlivňuje i teplota a práce na pozadí. [Jak výsledky vyhodnotit](docs/GUIDE_15_CS.md#retention)
 
 ## První měření
 
