@@ -138,7 +138,7 @@ def probe_files131(api,cfg,baseline):
                     if getattr(e,'winerror',None) not in (2,3,5,32,33):raise
                 except SourceModifiedError:continue
         if api._closing:return dict(ok=False,reason='busy')
-        after=load.sample()
+        after=load.sample(force=True)
         end=device12(root)
         if x_health(end):return dict(ok=False,reason='smart',temp=end.get('temp_c'))
         final=resolve_volume_info(target)

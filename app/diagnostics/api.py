@@ -122,12 +122,18 @@ class DiagnosticAPI:
         slow=[0]*MAP_N
         last=[0]*MAP_N
         for row in rows:
-            for i,ms in enumerate(row['cells']):
+            cells=row.get('cells')
+            last_seen=row.get('last_seen')
+            limit=row.get('limit')
+            if (not isinstance(cells,list) or not isinstance(last_seen,list)
+                    or len(cells)!=MAP_N or len(last_seen)!=MAP_N
+                    or type(limit) not in (int,float)):continue
+            for i,ms in enumerate(cells):
                 if ms is not None:
                     visits[i]+=1
-                    slow[i]+=int(ms>row['limit'])
-                    last[i]=max(last[i],row['last_seen'][i])
-        return dict(ok=True,rows=[[r[k] for k in ('stamp','updated','depth','done','total','status')] for r in rows],
+                    slow[i]+=int(ms>limit)
+                    last[i]=max(last[i],last_seen[i])
+        return dict(ok=True,rows=[[r.get(k) for k in ('stamp','updated','depth','done','total','status')] for r in rows],
                     item=item,visits=visits,slow=slow,last=last)
 
     @db_guard131
@@ -199,8 +205,12 @@ class DiagnosticAPI:
     def plan_budget(self,limit,mode,commit=-1):
         with self._lock:
             if self._running or self._starting or self._closing or getattr(self,'_probing',False):return dict(error='Busy')
+            if type(commit) is not int:return dict(error='Invalid commit')
             if commit!=-1 and self._dry_queue_ver!=commit:return dict(error='Změna fronty / Queue changed')
-            plan=budget_plan(self._last_dry_candidates,float(limit)*2**30,mode,self._opt20['selective'])
+            try:
+                plan=budget_plan(self._last_dry_candidates,float(limit)*2**30,mode,self._opt20['selective'])
+            except (ValueError,TypeError,OverflowError) as exc:
+                return dict(error=str(exc))
             if commit!=-1 and plan['rows']:
                 old=QueueAPI._begin_queue_edit(self)
                 selected={r['path'] for r in plan['rows']}

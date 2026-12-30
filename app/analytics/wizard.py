@@ -24,9 +24,20 @@ def wizard_summary(items, selective, cap):
         m=c.get('metrics') or {}
         cost=size
         if selective:
+            ranges=c.get('ranges',[])
+            for a,b in ranges:
+                if type(a) is not int or type(b) is not int or not 0<=a<b<=size:
+                    raise ValueError('Invalid range')
+            if not ranges:raise ValueError('No verified ranges')
             cs=m.get('cluster12')
-            cost=(sum((b-a)*cs for a,b in x_clusters(c['ranges'],size,cs)) if cs else
-                  sum(b-a for a,b in c['ranges']))
+            if cs:
+                cost=sum((b-a)*cs for a,b in x_clusters(ranges,size,cs))
+            else:
+                merged=[]
+                for a,b in sorted(ranges):
+                    if merged and a<=merged[-1][1]:merged[-1]=(merged[-1][0],max(merged[-1][1],b))
+                    else:merged.append((a,b))
+                cost=sum(b-a for a,b in merged)
         if cost<=0:raise ValueError('Invalid write estimate')
         total+=cost
         gain=saved_seconds(size,c.get('avg'),m.get('threshold'))

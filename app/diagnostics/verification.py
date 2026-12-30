@@ -1,3 +1,4 @@
+import math
 import os
 from app.core.paths import to_win32_path
 from app.core.safety import _db_object1322, _history_dict132, x_fingerprint
@@ -48,7 +49,8 @@ def effectiveness12(db,rid):
     checks={}
     for row in db.execute("select path,data,done from due where case when json_valid(data) then case when json_type(data)='object' then json_extract(data,'$.origin') end end=? order by id",(rid,)):
         meta=_db_object1322(row['data'])
-        if row['done']==1 and meta.get('days',0)>=30:summary['longterm']+=1
+        days=meta.get('days',0)
+        if row['done']==1 and type(days) in (int,float) and math.isfinite(days) and days>=30:summary['longterm']+=1
         # A later throughput measurement cannot resolve a recorded integrity incident.
         if row['done']==-2 or (meta.get('manual12') and checks.get(row['path'],(0,))[0]!=-2):
             checks[row['path']]=(row['done'],meta)
@@ -66,11 +68,17 @@ def effectiveness12(db,rid):
             if extra.get('id_after12') and extra.get('digest12'):
                 summary['eligible']+=1
                 summary['bytes']+=f['size']
-            if f['avg'] and f['after']:
-                summary['paired']+=1
-                paired_bytes+=f['size']
-                before+=f['size']/f['avg']
-                after+=f['size']/f['after']
+            if (type(f['size']) in (int,float) and math.isfinite(f['size']) and f['size']>0
+                    and type(f['avg']) in (int,float) and type(f['after']) in (int,float)
+                    and math.isfinite(f['avg']) and math.isfinite(f['after'])
+                    and f['avg']>0 and f['after']>0):
+                tb=f['size']/f['avg']
+                ta=f['size']/f['after']
+                if math.isfinite(tb) and math.isfinite(ta) and math.isfinite(before+tb) and math.isfinite(after+ta):
+                    summary['paired']+=1
+                    paired_bytes+=f['size']
+                    before+=tb
+                    after+=ta
         if extra.get('id_before12') and extra.get('id_after12') and extra['id_before12']!=extra['id_after12']:
             summary['changed_id']+=1
         status='unknown'
@@ -86,10 +94,14 @@ def effectiveness12(db,rid):
         summary[status]+=1
         if len(details)<200 and (meta or extra.get('verified12')):
             details.append([f['path'],f['avg'],f['after'],meta.get('measured'),status])
-    summary['gain']=round((before/after-1)*100,1) if after else None
-    if before>0 and after>0:
-        summary.update(before_avg=paired_bytes/before,after_avg=paired_bytes/after,
-                       saved_seconds=(before-after)/1e6,paired_bytes=paired_bytes)
+    ratio=(before/after) if (after>0 and math.isfinite(before) and math.isfinite(after)) else None
+    summary['gain']=round((ratio-1)*100,1) if (ratio is not None and math.isfinite(ratio)) else None
+    if before>0 and after>0 and math.isfinite(before) and math.isfinite(after):
+        b_avg=paired_bytes/before
+        a_avg=paired_bytes/after
+        saved=(before-after)/1e6
+        if math.isfinite(b_avg) and math.isfinite(a_avg) and math.isfinite(saved):
+            summary.update(before_avg=b_avg,after_avg=a_avg,saved_seconds=saved,paired_bytes=paired_bytes)
     summary['details']=details
     return summary
 
