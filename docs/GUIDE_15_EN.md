@@ -1,5 +1,7 @@
 # SSD Gentle Refresh 15.0.3 • First measurements
 
+**[Watch the 47-second Wizard demo](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/main/assets/videos/wizard-v15.0.3-en.mp4)** · English MP4, 2.2 MB. Follow a simulated 16 GiB scan, review three files totaling 4 GiB and compare their read speeds after refresh.
+
 **v15.0.3** The table shows up to 100 matching files. Selection includes every matching queued file, even beyond the preview. Incomplete maps and target changes block selection. Scan again after refresh. Use the arrow keys, Home and End on the chart.
 
 Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v15.0.3.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
@@ -41,3 +43,18 @@ Choose **Share results** after a scan or refresh. Review the English summary, se
 ![Preview of a simulated scan summary](../assets/screenshots/v15.0.3/en/community.png)
 
 Use the speech bubble in the toolbar to reach the community even before scanning. After refresh, the summary shows before and after speeds only for verified pairs. Caching can affect immediate reads. Repeat the measurement later to check whether the improvement lasts.
+
+<a id="retention"></a>
+
+## Why read speed can change over time
+
+Imagine two games on one SSD. You installed one today. The other has an archive that has stayed unchanged for months. Reading those files can take different amounts of work inside the same drive.
+
+**Inside the SSD.** The controller distinguishes NAND cell states using reference voltages. Cell threshold voltages can shift over time after programming. If the first read contains more errors than the error-correcting code (ECC) can handle, the controller may retry with a different reference voltage. Each retry adds latency. [Research on retention age](https://arxiv.org/abs/1805.02819) · [Measurements of read-retry latency in 3D NAND](https://arxiv.org/abs/2104.09611)
+
+**What Scan can tell you.** The app measures file read speed through Windows. It cannot count internal retries. A file’s modification date also cannot tell you when the controller last programmed the underlying cells. Firmware can relocate data independently.
+
+1. Pause downloads and game updates. Repeat the same folder scan with the same settings at a similar drive temperature.
+2. If the dip moves between files, check drive activity and temperature. If you see read errors or critical SMART warnings, prioritize backup and diagnostics.
+3. If the same files consistently read slowly, back up your data and consider refreshing a small selection. Rewriting data may improve reads. The controller decides where physical writes land.
+4. Compare the same files immediately and again a week later. Caching can influence early results. The video uses fictional speeds of 800 and 5,000 MB/s to illustrate the comparison.

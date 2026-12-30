@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows_10%2F11_x64-087f72?style=for-the-badge" /></a>
   <a href="docs/GUIDE_15_EN.md"><img alt="First scan" src="https://img.shields.io/badge/Guide-First_scan-0969da?style=for-the-badge" /></a>
+  <a href="https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/main/assets/videos/wizard-v15.0.3-en.mp4"><img alt="Wizard demo · 47 seconds · simulated data" src="https://img.shields.io/badge/Video-47_s_%C2%B7_simulated-0f766e?style=for-the-badge" /></a>
 </p>
 
 <p align="center">
@@ -27,6 +28,12 @@
 [![Wizard scan summary with three slow files and estimated writes](assets/screenshots/v15.0.3/en/wizard.png)](assets/screenshots/v15.0.3/en/wizard.png)
 
 *All screenshots show v15.0.3 with simulated data. The figures illustrate the workflow. Results depend on your drive and workload.*
+
+## Why can older files read more slowly?
+
+A fast benchmark can coexist with a slow game archive. Over time, the voltage thresholds of NAND cells can shift. If error correction cannot recover the data on the first read, the controller may try again with a different reference voltage. You can get the correct bytes back and still wait longer for them.
+
+**Scan the same folder twice while the drive is idle.** Look for dips in the same files. Temperature and background activity can also slow reads. [How to interpret the results](docs/GUIDE_15_EN.md#retention)
 
 ## Your first scan
 

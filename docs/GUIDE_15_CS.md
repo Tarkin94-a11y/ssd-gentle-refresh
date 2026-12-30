@@ -1,5 +1,7 @@
 # SSD Gentle Refresh 15.0.3 • První měření
 
+**[Průvodce za 47 sekund](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/main/assets/videos/wizard-v15.0.3-en.mp4)** · Anglické video, MP4, 2,2 MB. Na simulovaných datech uvidíš měření 16 GiB, výběr tří souborů o velikosti 4 GiB a kontrolu po obnově.
+
 **v15.0.3** Tabulka ukazuje nejvýše 100 souborů. Do výběru se zahrnou všechny odpovídající položky fronty včetně těch mimo náhled. Při neúplné mapě nebo změně cíle aplikace výběr neuloží. Po obnově spusť nový sken. V grafu se pohybuj šipkami, klávesami Home a End.
 
 Stáhni EXE a soubor .sha256 ze stejného vydání. V PowerShellu porovnej výstup příkazu `Get-FileHash .\SSDGentleRefresh_v15.0.3.exe` s kontrolním součtem. EXE není podepsané. Ochrany Windows nech zapnuté.
@@ -41,3 +43,18 @@ Po měření nebo obnově zvol **Sdílet výsledky**. Zkontroluj anglický souhr
 ![Náhled souhrnu z ukázkového měření](../assets/screenshots/v15.0.3/cs/community.png)
 
 Bublina v horní liště otevře komunitní odkazy i bez výsledku. Po obnově se rychlosti před a po zobrazí jen pro ověřené dvojice. Rychlost naměřenou bezprostředně po zápisu může ovlivnit mezipaměť. Pro srovnání po čase zopakuj měření.
+
+<a id="retention"></a>
+
+## Proč se může čtení časem zpomalit
+
+Představ si dvě hry na stejném SSD. Jednu jsi právě nainstaloval, druhá má několik měsíců stejný archiv. I když se obě vejdou na jeden disk, řadič může při čtení jejich dat odvést různé množství práce.
+
+**Co se děje uvnitř SSD?** Řadič rozlišuje stavy buněk NAND pomocí referenčních napětí. Od zápisu se může změnit rozložení prahových napětí buněk. Když první čtení obsahuje víc chyb, než dokáže opravit korekční kód (ECC), může řadič čtení opakovat s jiným referenčním napětím (*read retry*). Každý další pokus prodlužuje čekání. [Výzkum stárnutí záznamu](https://arxiv.org/abs/1805.02819) · [Měření dopadu opakovaného čtení u 3D NAND](https://arxiv.org/abs/2104.09611)
+
+**Co ukáže aplikace?** Scan měří rychlost čtení souborů ve Windows. Nevidí počet pokusů uvnitř řadiče. Datum změny souboru také neříká, kdy řadič naposledy zapsal jeho obsah do konkrétních buněk. Firmware může data přesouvat sám.
+
+1. Pozastav stahování a aktualizace her. Při podobné teplotě zopakuj Scan stejné složky se stejným nastavením.
+2. Pokud se propad stěhuje mezi soubory, zkontroluj vytížení a teplotu. Při chybách čtení nebo kritickém varování SMART dej přednost záloze a diagnostice.
+3. Pokud se opakovaně zpomalují stejné soubory, po záloze můžeš vyzkoušet obnovu malého výběru. Nový zápis může čtení zrychlit. O fyzickém umístění dat rozhoduje řadič.
+4. Porovnej stejné soubory ihned a pak třeba za týden. Krátce po obnově může výsledek ovlivnit mezipaměť. Hodnoty 800 a 5 000 MB/s ve videu jsou smyšlené a neslouží jako předpověď výkonu.
