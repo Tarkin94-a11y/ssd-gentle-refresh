@@ -1407,7 +1407,7 @@ def _query_nvme_smart_log02(
             info["temp_source"] = "nvme_log02"
         if diag is not None:
             diag.append(f"NVMeLog02(pid={pid},sub={subval:#x}): ok (temp={info['temp_c']}, health={info['health_pct']}%, used={info['pct_used']}%, spare={info['avail_spare']}%, read={info['tb_read']}TB, write={info['tb_written']}TB)")
-        if got_any and info["temp_c"] is not None:
+        if got_any and info["temp_c"] is not None and info["pct_used"] is not None:
             break
         if got_any and info["pct_used"] is not None and len(sensors) == 0:
             continue
@@ -1543,7 +1543,9 @@ def _query_ioctl_props(
             buf, len(buf), ctypes.byref(ret), None,
         ) and ret.value >= 32:
             raw = buf.raw[:ret.value]
-            info['serial']=_read_cstr_at(raw,struct.unpack_from('<I',raw,24)[0])[:128]
+            ser=_read_cstr_at(raw,struct.unpack_from('<I',raw,24)[0])[:128]
+            if ser and not info.get('serial'):
+                info['serial']=ser
             if not info["model"]:
                 vendor_off, product_off = struct.unpack_from("<II", raw, 12)
                 if len(raw)>=24:info['firmware']=_read_cstr_at(raw,struct.unpack_from('<I',raw,20)[0])
@@ -6317,19 +6319,27 @@ def game_guard(root):
     import subprocess
     try:
         exe=os.path.join(system32_113(),r'WindowsPowerShell\v1.0\powershell.exe')
-        cmd="[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Process -ErrorAction SilentlyContinue | ForEach-Object {$_.Path}"
+        cmd="[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Process -ErrorAction SilentlyContinue | ForEach-Object {\"$($_.ProcessName)|$($_.Path)\"}"
         r=subprocess.run([exe,'-NoProfile','-NonInteractive','-Command',cmd],env=_system_env132(),timeout=10,capture_output=True,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
-        paths=r.stdout.decode('utf-8-sig',errors='replace').lower().splitlines()
+        lines=[ln for ln in r.stdout.decode('utf-8-sig',errors='replace').lower().splitlines() if ln.strip()]
+        entries=[(ln.split('|',1) if '|' in ln else ('',ln)) for ln in lines]
+        paths=[p for _,p in entries if p]
+        names={n for n,_ in entries if n}
         roots=[root] if isinstance(root,str) else root
         if not roots or not all(isinstance(p,str) and os.path.isabs(p) for p in roots):return False
-        if not paths or any(p.startswith(os.path.normcase(folder).rstrip('\\')+'\\')
+        if not lines or any(p.startswith(os.path.normcase(folder).rstrip('\\')+'\\')
                             for folder in roots for p in paths):return False
-        if any(os.path.basename(p) in ('steam.exe','epicgameslauncher.exe','eadesktop.exe','battle.net.exe','galaxyclient.exe','upc.exe','ubisoftconnect.exe','steamwebhelper.exe','xboxpcapp.exe','ealauncher.exe','rockstargameslauncher.exe','riotclientservices.exe') for p in paths):return False
+        launchers=('steam.exe','epicgameslauncher.exe','eadesktop.exe','battle.net.exe','galaxyclient.exe','upc.exe','ubisoftconnect.exe','steamwebhelper.exe','xboxpcapp.exe','ealauncher.exe','rockstargameslauncher.exe','riotclientservices.exe')
+        launcher_names={x[:-4] for x in launchers}
+        if any(os.path.basename(p) in launchers for p in paths) or bool(names & launcher_names):return False
         for folder in roots:
-            steamapps=folder
+            norm_folder=os.path.normpath(folder)
+            steamapps=norm_folder
             while os.path.basename(steamapps) and os.path.basename(steamapps).lower()!='steamapps':
-                steamapps=os.path.dirname(steamapps)
-            if not os.path.basename(steamapps):steamapps=os.path.join(folder,'steamapps')
+                parent=os.path.dirname(steamapps)
+                if parent==steamapps:break
+                steamapps=parent
+            if os.path.basename(steamapps).lower()!='steamapps':steamapps=os.path.join(norm_folder,'steamapps')
             for name in ('downloading','temp'):
                 folder_path=os.path.join(steamapps,name)
                 try:

@@ -472,7 +472,7 @@ def _query_nvme_smart_log02(
             info["temp_source"] = "nvme_log02"
         if diag is not None:
             diag.append(f"NVMeLog02(pid={pid},sub={subval:#x}): ok (temp={info['temp_c']}, health={info['health_pct']}%, used={info['pct_used']}%, spare={info['avail_spare']}%, read={info['tb_read']}TB, write={info['tb_written']}TB)")
-        if got_any and info["temp_c"] is not None:
+        if got_any and info["temp_c"] is not None and info["pct_used"] is not None:
             break
         if got_any and info["pct_used"] is not None and len(sensors) == 0:
             continue
@@ -609,7 +609,9 @@ def _query_ioctl_props(
             buf, len(buf), ctypes.byref(ret), None,
         ) and ret.value >= 32:
             raw = buf.raw[:ret.value]
-            info['serial']=_read_cstr_at(raw,struct.unpack_from('<I',raw,24)[0])[:128]
+            ser=_read_cstr_at(raw,struct.unpack_from('<I',raw,24)[0])[:128]
+            if ser and not info.get('serial'):
+                info['serial']=ser
             if not info["model"]:
                 vendor_off, product_off = struct.unpack_from("<II", raw, 12)
                 if len(raw)>=24:info['firmware']=_read_cstr_at(raw,struct.unpack_from('<I',raw,20)[0])
