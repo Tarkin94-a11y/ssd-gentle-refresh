@@ -18,6 +18,29 @@ Run `python tools/check_package.py` to import each unit in a fresh process. To i
 
 Run `python tools/regression.py --modules` for the package and `python tools/regression.py` for the standalone export. The modular test fixture forwards legacy test patches to all import sites. Only tests use the fixture. Add new tests directly against the relevant modules where possible.
 
+## Windows CI and dependency maintenance
+
+The [Windows workflow](../.github/workflows/build-windows.yml) runs on pull requests, pushes to main and release branches, version tags and manual dispatch. A new commit cancels an older run of the same PR. Other PRs and individual push, tag and manual runs have separate groups.
+
+[Dependabot](../.github/dependabot.yml) checks GitHub Actions and pip requirements on Mondays. Review proposed changes and the Windows test results before merging. Check that the full action commit matches its upstream release and update the version comment alongside any manual pin change. For Python changes, review the packaged dependencies, notices and SBOM. This workflow does not auto-merge changes or publish releases.
+
+### Before packaging
+
+Run `python tools/release_checks.py` from the repository root with the application dependencies installed. The check reads `VERSION` in `app/core/windows.py` and validates current version labels, both languages, the updater, build settings and Windows version resource. A tag build must match `v<VERSION>`. Keep the guides and test report links current. Historical notes and demo filenames retain their original versions.
+
+The export, inventory and workflow use this version for filenames. Run `python tools/assemble.py --check` to verify the standalone script. When changing the application version, update the current labels and build metadata as well as the version-dependent test fixtures.
+
+### Before artifact upload
+
+After PyInstaller and `python tools/inventory.py`, use a trusted build in a Windows desktop session.
+
+```powershell
+python tools/release_checks.py --verify-dist dist
+python tools/test_release_checks.py
+```
+
+The check compares the executable with its named checksum and CycloneDX application entry, reads the Windows version fields, checks embedded modules and UI, then starts a temporary copy in hidden probe mode. It repeats digest checks after the probe. The tests exercise valid and inconsistent inputs without starting altered files. A failed check stops the normal artifact upload. Matching hashes do not authenticate the publisher. Authenticode validation remains conditional on the configured signing certificate.
+
 ## Updating the standalone export
 
 Run python tools/assemble.py after edits. Review the generated diff, then update the source fingerprint in tests/test_v100.py only after verifying test isolation. The standalone script under src runs with Python and the listed dependencies. Run python tools/assemble.py --check before packaging.
