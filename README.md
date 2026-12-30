@@ -18,7 +18,7 @@
   Windows 10/11 x64 · Free and open source · Portable EXE · Offline by default · NVMe / SATA / USB<br />
   <a href="README_CS.md">Czech documentation</a> ·
   <a href="CHANGELOG.md">What’s new</a> ·
-  <a href="docs/TESTS_15_0_1.md">Test report</a> ·
+  <a href="docs/TESTS_15_0_2.md">Test report</a> ·
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions">Discussions</a>
 </p>
 
@@ -57,15 +57,15 @@ Select a slow region in **Benchmark**. With a matching NTFS scan map, Pro shows 
 
 [![Pro drive overview and shortcuts](assets/screenshots/v15.0.1/en/overview.png)](assets/screenshots/v15.0.1/en/overview.png)
 
-## How v15.0.1 was tested
+## How v15.0.2 was tested
 
 [![Windows regression and build](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml/badge.svg?branch=main)](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml)
 
-- **654 regression tests** passed on both the modular application and the standalone script.
+- **675 regression tests** passed on both the modular application and the standalone script.
 - **526 WebView2 checks** passed, along with 66 independent imports and a packaged EXE startup check.
 - **Failure scenarios** included cancellation, failed journal writes and stale device maps. These used simulated operations. The release checks did not perform a live system refresh, physical benchmark or TRIM.
 
-Development and review involved OpenAI Codex and Google Gemini. See the [test report](docs/TESTS_15_0_1.md) and [Windows build for this release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/runs/52636482222) for the recorded results.
+Development and review involved OpenAI Codex and Google Gemini. See the [test report](docs/TESTS_15_0_2.md) and [Windows build for this release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml) for the recorded results.
 
 ## Choosing a method
 

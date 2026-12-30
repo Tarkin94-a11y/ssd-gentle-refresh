@@ -1,4 +1,4 @@
-# Building and testing v15.0.1
+# Building and testing v15.0.2
 
 Use Windows 10/11 x64, Python 3.13 x64 and WebView2. Run `build.bat` from the repository root in a clean virtual environment. It checks the generated script, runs both Python suites, builds a portable executable and generates inventory and checksum files. The release is unsigned.
 
@@ -14,7 +14,7 @@ The optional standalone export still combines modules in dependency order. Regis
 
 ## Checking the package
 
-Run `python tools/check_package.py` to import each unit in a fresh process. To inspect and start a trusted local build, run `python tools/check_package.py dist/SSDGentleRefresh_v15.0.1.exe` in a desktop session. This checks embedded modules and HTML, then launches a temporary copy in hidden update-probe mode. It expects the version acknowledgement and a clean exit.
+Run `python tools/check_package.py` to import each unit in a fresh process. To inspect and start a trusted local build, run `python tools/check_package.py dist/SSDGentleRefresh_v15.0.2.exe` in a desktop session. This checks embedded modules and HTML, then launches a temporary copy in hidden update-probe mode. It expects the version acknowledgement and a clean exit.
 
 Run `python tools/regression.py --modules` for the package and `python tools/regression.py` for the standalone export. The modular test fixture forwards legacy test patches to all import sites. Only tests use the fixture. Add new tests directly against the relevant modules where possible.
 
