@@ -435,5 +435,18 @@ await page15(1);
 ok(!$('bmPaths15').querySelector('.btn-primary'),'diagnostic cannot filter queue');
 page15(0);ok(!stopBenchmark151,'clear benchmark poll');
 ok($('btnTray').getAttribute('aria-label')===t('trayTitle'),'tray label follows language');
+applyUiMode('ez');
+ok($('communityBtn').getBoundingClientRect().width>0,'community visible in wizard');
+$('communityBtn').click();
+ok($('community153').open&&!$('community153').querySelector('textarea'),'community without results');
+$('community153').close();
+openCommunity153({mode:'DRY-RUN',count:3,target:'SECRET',stats:{scanned_bytes:2**30,errors:'SECRET'}});
+const preview153=$('community153').querySelector('textarea').value;
+ok(!preview153.includes('SECRET')&&preview153.includes('Read: 1 GiB')&&preview153.includes('Slow files: 3'),'scan privacy');
+ok(!!$('community153').querySelector('[data-link=scan]'),'scan topic');
+$('community153').close();
+openCommunity153({mode:'APPLY',data:{stats:{refreshed_files:4},status:'SECRET'}},{paired:2,before_avg:300,after_avg:1200});
+ok($('community153').querySelector('textarea').value.includes('1200 MB/s')&&!!$('community153').querySelector('[data-link=refresh]'),'refresh topic and speed');
+$('community153').close();
 return tests
 })()

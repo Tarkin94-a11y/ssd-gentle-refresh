@@ -145,7 +145,7 @@ def game_guard(root):
         names={n for n,_ in entries if n}
         roots=[root] if isinstance(root,str) else root
         if not roots or not all(isinstance(p,str) and os.path.isabs(p) for p in roots):return False
-        if not lines or any(p.startswith(os.path.normcase(folder).rstrip('\\')+'\\')
+        if not any(os.path.isabs(p) for p in paths) or any(p.startswith(os.path.normcase(folder).rstrip('\\')+'\\')
                             for folder in roots for p in paths):return False
         launchers=('steam.exe','epicgameslauncher.exe','eadesktop.exe','battle.net.exe','galaxyclient.exe','upc.exe','ubisoftconnect.exe','steamwebhelper.exe','xboxpcapp.exe','ealauncher.exe','rockstargameslauncher.exe','riotclientservices.exe')
         launcher_names={x[:-4] for x in launchers}

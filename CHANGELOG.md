@@ -2,6 +2,14 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v15.0.3 · Community and verification fixes
+
+- Open Discussions, FAQ, feature requests, the SSD poll or the bug tracker from the toolbar. Wizard and Pro offer a local Markdown preview for scan and refresh results. Copying and posting are separate user actions.
+- Game protection blocks refresh when the process list contains no usable executable paths.
+- A matching deferred SHA-256 check clears pending verification even when throughput stays below the target. Slow files remain eligible. A different digest, identity or recorded disk cannot clear the pending entry.
+- Scheduled SHA mismatches suppress conflicting successful maps. Reports tolerate incomplete allocation records and omit overflowing gain percentages.
+- Survey views and resume skip malformed measurement arrays. Updated both guides, screenshots and [regression notes](docs/TESTS_15_0_3.md).
+
 ## v15.0.2 · Integrity, updater, telemetry and diagnostics fixes
 
 ### Integrity holds and sparse extents ([#8](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/issues/8), [PR #12](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/pull/12))

@@ -30,7 +30,7 @@
 .effect12 details{overflow:auto;max-height:250px}
 #guide13,body.ui-ez .workspace{display:none!important}
 body.ui-ez #guide13{display:block!important;overflow:auto;flex:1;min-height:0;padding:4px 1.5% 22px}
-body.ui-ez .top-actions>:is(.lang-switch,#btnTheme,#btnTray,#btnRefreshDrives){display:flex!important}
+body.ui-ez .top-actions>:is(.lang-switch,#btnTheme,#communityBtn,#btnTray,#btnRefreshDrives){display:flex!important}
 body.ui-ez .top-actions{flex-wrap:wrap}
 body.ui-ez #modeEz{width:auto;padding-inline:12px}
 

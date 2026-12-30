@@ -1,6 +1,6 @@
 # Code signing policy and enrollment checklist
 
-The v15.0.2 build is unsigned. The project has no approved SignPath identity in this build. No publisher endorsement is implied. Do not turn off Windows protections to start a blocked build.
+The v15.0.3 build is unsigned. The project has no approved SignPath identity in this build. No publisher endorsement is implied. Do not turn off Windows protections to start a blocked build.
 
 ## Responsibility and approval
 

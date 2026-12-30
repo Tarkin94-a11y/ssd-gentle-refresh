@@ -17,6 +17,19 @@ from app.updater.install import STABLE_EXE
 
 
 class DesktopAPI:
+    def open_community(self, key):
+        routes = {'scan': '/discussions/2', 'refresh': '/discussions/3',
+                  'ideas': '/discussions/4', 'faq': '/discussions/5',
+                  'poll': '/discussions/7', 'issues': '/issues/new/choose',
+                  'community': '/discussions', 'project': ''}
+        if not isinstance(key, str) or key not in routes:
+            return dict(ok=False)
+        try:
+            os.startfile('https://github.com/Tarkin94-a11y/ssd-gentle-refresh' + routes[key])
+            return dict(ok=True)
+        except OSError:
+            return dict(ok=False)
+
     def minimize_to_tray(self):
         if self._closing or self._checking_start or '--sgr-probe' in sys.argv:
             return dict(ok=False)

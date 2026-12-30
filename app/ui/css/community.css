@@ -1,0 +1,7 @@
+#community153{margin:auto;padding:24px;width:min(560px,92vw);max-height:88vh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:16px}
+#community153::backdrop{background:#02081499}
+#community153 h2{margin:0 0 12px}
+#community153 p{color:var(--text-muted);line-height:1.55;margin:12px 0}
+#community153 textarea{box-sizing:border-box;width:100%;padding:12px;line-height:1.55;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:8px;resize:vertical}
+#community153 section{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#community153 form{text-align:right;margin-top:18px}

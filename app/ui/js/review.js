@@ -77,7 +77,9 @@ async function showReviewInner(){
      html+=' '+xbtn(t('review.all_slow')+' · '+gib(r.total),"chooseReview('all',"+r.version+")");
    }
  }
- box.innerHTML=html+' '+xbtn(t('wizard.close'),"$('review6').close()");
+ box.innerHTML=html+' <button class="btn" id="shareReview153">'+shareLabel153()+'</button> '+xbtn(t('wizard.close'),"$('review6').close()");
+ const effect153=r.mode==='APPLY'?wiz.effect:null;
+ $('shareReview153').onclick=()=>openCommunity153(r,effect153);
  if(!box.open)box.showModal();
 }
 async function chooseReview(choice,version){

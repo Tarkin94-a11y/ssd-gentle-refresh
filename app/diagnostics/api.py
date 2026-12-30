@@ -27,7 +27,7 @@ from app.diagnostics.all_files import wide_worker
 from app.diagnostics.latency import LAT_MS, MAP_N, age_group, age_summary, data_age, diag_info
 from app.diagnostics.performance import BENCH_KIB, probe_files131
 from app.diagnostics.sample import file_sampler
-from app.diagnostics.survey import diag_worker, survey_history
+from app.diagnostics.survey import diag_worker, survey_history, valid_survey153
 
 class DiagnosticAPI:
     def scan_all_files(self,root,threshold,block,thermal):
@@ -116,7 +116,7 @@ class DiagnosticAPI:
     def survey_view(self,root,stamp=0):
         v=self.diag_preview(root)
         if not v['ok']:return v
-        rows=survey_history(self,v['info'])
+        rows=[row for row in survey_history(self,v['info']) if valid_survey153(row)]
         item=next((x for x in rows if x['stamp']==stamp),None) if stamp else (rows[0] if rows else None)
         visits=[0]*MAP_N
         slow=[0]*MAP_N
@@ -125,9 +125,6 @@ class DiagnosticAPI:
             cells=row.get('cells')
             last_seen=row.get('last_seen')
             limit=row.get('limit')
-            if (not isinstance(cells,list) or not isinstance(last_seen,list)
-                    or len(cells)!=MAP_N or len(last_seen)!=MAP_N
-                    or type(limit) not in (int,float)):continue
             for i,ms in enumerate(cells):
                 if ms is not None:
                     visits[i]+=1

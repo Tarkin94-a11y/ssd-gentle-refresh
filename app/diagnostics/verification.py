@@ -33,7 +33,7 @@ def recheck_maps12(db,rid):
     seen={}
     sql=("select path,done,data from due where "
          "case when json_valid(data) then case when json_type(data)='object' then json_extract(data,'$.origin') end end=? "
-         "and case when json_valid(data) then case when json_type(data)='object' then json_extract(data,'$.manual12') end end=1 "
+         "and (done=-2 or case when json_valid(data) then case when json_type(data)='object' then json_extract(data,'$.manual12') end end=1) "
          "order by id")
     for path,done,data in db.execute(sql,(rid,)):
         if seen.get(path)==-2:
@@ -60,7 +60,9 @@ def effectiveness12(db,rid):
         extra=_history_dict132(f['extra']) or {}
         summary['total']+=1
         alloc=extra.get('allocation') or {}
-        if alloc.get('checked'):
+        if (isinstance(alloc,dict) and type(alloc.get('checked')) is int
+                and type(alloc.get('matched')) is int and 0<=alloc['matched']<=alloc['checked']
+                and alloc['checked']>0):
             summary['mapped']+=1
             summary['allocation']+=int(alloc['matched']==alloc['checked'])
         if extra.get('verified12'):
@@ -95,7 +97,8 @@ def effectiveness12(db,rid):
         if len(details)<200 and (meta or extra.get('verified12')):
             details.append([f['path'],f['avg'],f['after'],meta.get('measured'),status])
     ratio=(before/after) if (after>0 and math.isfinite(before) and math.isfinite(after)) else None
-    summary['gain']=round((ratio-1)*100,1) if (ratio is not None and math.isfinite(ratio)) else None
+    gain=(ratio-1)*100 if ratio is not None else None
+    summary['gain']=round(gain,1) if gain is not None and math.isfinite(gain) else None
     if before>0 and after>0 and math.isfinite(before) and math.isfinite(after):
         b_avg=paired_bytes/before
         a_avg=paired_bytes/after
