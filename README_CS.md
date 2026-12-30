@@ -18,7 +18,7 @@
   Windows 10/11 x64 · Zdarma s otevřeným kódem · Přenosné EXE · Výchozí režim offline · NVMe / SATA / USB<br />
   <a href="README.md">English README</a> ·
   <a href="CHANGELOG.md">Novinky</a> ·
-  <a href="docs/TESTS_15_0_1.md">Výsledky testů</a> ·
+  <a href="docs/TESTS_15_0_2.md">Výsledky testů</a> ·
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions">Diskuse</a>
 </p>
 
@@ -57,13 +57,13 @@ V **Benchmarku** vyber pomalou oblast. Pokud máš odpovídající mapu z měře
 
 [![Přehled disků a zkratky v režimu Pro](assets/screenshots/v15.0.1/cs/overview.png)](assets/screenshots/v15.0.1/cs/overview.png)
 
-## Jak jsme otestovali v15.0.1
+## Jak jsme otestovali v15.0.2
 
-- **654 regresních testů** prošlo v modulární aplikaci i v samostatném skriptu.
+- **675 regresních testů** prošlo v modulární aplikaci i v samostatném skriptu.
 - Prošlo **526 kontrol rozhraní WebView2**, 66 samostatných importů a kontrola spuštění výsledného EXE.
 - Při simulovaných operacích jsme ověřili přerušení, selhání zápisu žurnálu i zastaralé mapy disků. Součástí těchto testů nebyla obnova živého systému, fyzický benchmark ani TRIM.
 
-Na vývoji a revizích se podílely OpenAI Codex a Google Gemini. Podrobnosti najdeš v [testovacím reportu](docs/TESTS_15_0_1.md) a [záznamu sestavení pro Windows](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/runs/52636482222).
+Na vývoji a revizích se podílely OpenAI Codex a Google Gemini. Podrobnosti najdeš v [testovacím reportu](docs/TESTS_15_0_2.md) a [záznamu sestavení pro Windows](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml).
 
 ## Výběr metody
 

@@ -7,15 +7,15 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--dist', type=Path, default=root/'dist',
                     help='Directory containing the executable from the latest PyInstaller build')
 dist = parser.parse_args().dist
-exe=dist/'SSDGentleRefresh_v15.0.1.exe'
-analysis=ast.literal_eval((root/'build/SSDGentleRefresh_v15.0.1/Analysis-00.toc').read_text('utf8'))
+exe=dist/'SSDGentleRefresh_v15.0.2.exe'
+analysis=ast.literal_eval((root/'build/SSDGentleRefresh_v15.0.2/Analysis-00.toc').read_text('utf8'))
 components=[]
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def add(name,version,license,hash=None,kind='library',**kw):
     c=dict(type=kind,name=name,version=version,licenses=[dict(license=dict(name=license))],**kw)
     if hash:c.update(hashes=[{'alg':'SHA-256','content':hash}])
     return c
-app=add('SSD Gentle Refresh','15.0.1','GPL-3.0-only',digest(exe),'application')
+app=add('SSD Gentle Refresh','15.0.2','GPL-3.0-only',digest(exe),'application')
 packages={'pywebview':'BSD-3-Clause','pythonnet':'MIT','clr_loader':'MIT','cffi':'MIT-0',
  'pycparser':'BSD-3-Clause','typing_extensions':'PSF-2.0','proxy_tools':'MIT metadata and upstream BSD notice','bottle':'MIT',
  'packaging':'Apache-2.0 OR BSD-2-Clause','setuptools':'MIT and bundled notices',

@@ -1,8 +1,8 @@
-# SSD Gentle Refresh 15.0.1 • First measurements
+# SSD Gentle Refresh 15.0.2 • First measurements
 
-**v15.0.1** The table shows up to 100 matching files. Selection includes every matching queued file, even beyond the preview. Incomplete maps and target changes block selection. Scan again after refresh. Use the arrow keys, Home and End on the chart.
+**v15.0.2** The table shows up to 100 matching files. Selection includes every matching queued file, even beyond the preview. Incomplete maps and target changes block selection. Scan again after refresh. Use the arrow keys, Home and End on the chart.
 
-Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v15.0.1.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
+Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v15.0.2.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
 
 ## 1. Overview and Scan
 

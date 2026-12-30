@@ -2,6 +2,39 @@
 
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
+## v15.0.2 · Integrity, updater, telemetry and diagnostics fixes
+
+### Integrity holds and sparse extents ([#8](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/issues/8), [PR #12](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/pull/12))
+
+- `load_done_log()` preserves `sha_mismatch` holds against later non-mismatch records and only clears them on `sha_verified=True`.
+- `recheck_maps12()` guards SQL JSON extraction and keeps integrity holds (`done == -2`) sticky against later speed checks.
+- `region_details()` skips sparse holes and invalid extents (`lcn < 0`, `vcn < 0`, `length <= 0`).
+
+### Updater rollback, MOTW and Windows checks ([#10](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/issues/10), [PR #13](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/pull/13))
+
+- `--sgr-restart` now runs in a managed job object: unconfirmed/hung restarts are terminated so rollback can replace the EXE; confirmed restarts detach (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` cleared) before exiting.
+- Pre-swap updater failures remove `Next.exe` and record `failed.json` (`pre_swap: true`) for startup pruning after validating CLI SHA-256 format.
+- `update_directory()` requires `FILE_NAMED_STREAMS` (`0x00040000`) and reports plain `OSError` instead of a misleading Protection History message when `:Zone.Identifier` is unsupported.
+- `sfc113()` recognizes Czech `narušení/porušení integrity/celistvosti`; `run113()` decodes `sfc.exe`/`reagentc.exe` streams independently; `info113()` preserves `$null` on missing or failed queries.
+
+### Telemetry and game guard ([#11](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/issues/11), [PR #14](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/pull/14))
+
+- `_query_nvme_smart_log02()` stops early only when both `temp_c` and `pct_used` are populated.
+- `_query_ioctl_props()` preserves an already-read non-empty serial number on subsequent handle retries.
+- `game_guard()` checks `$($_.ProcessName)|$($_.Path)` to catch elevated launchers and normalizes target paths before locating `steamapps\{downloading,temp}`.
+
+### Analytics, diagnostics and documentation ([#9](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/issues/9), [PR #15](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/pull/15))
+
+- Read-only `wide_worker()` labels offline/cloud directories as `cloud_dir`, preserves prior graph/map state on setup errors, stops wiping `api._diag_files`, and synchronizes `_csv_row_count` under `_lock`.
+- Hardened `review_result()`, `comparison12()`, `lab_trend()`, `get_history()`, `budget_plan()`, `_method_row1323()`, `matched_methods()`, `retention_summary()`, `method_stats()`, `explain_run()`, `effectiveness12()`, `age_summary()`, `wizard_summary()`, `survey_history()`, `survey_view()`, `plan_budget()`, `diag_worker()`, `XLoad.sample(force=True)`, and `x_report_html()`.
+- Updated `SECURITY.md` to reflect `v15.0.2` and `pip install -r requirements.txt`.
+
+### Download and verification
+
+For Windows 10/11 x64, download `SSDGentleRefresh_v15.0.2.exe` and compare its SHA-256 with the accompanying `.sha256` file. This build is unsigned (`SIGNERS12 = frozenset()`), and in-app installation remains disabled. Keep Windows protections enabled and back up important files before refresh.
+
+[English guide](docs/GUIDE_15_EN.md) · [Czech guide](docs/GUIDE_15_CS.md) · [Test report](docs/TESTS_15_0_2.md)
+
 ## v15.0.1 · NTFS recovery, benchmark selection and Pro fixes
 
 ### Refresh and recovery
