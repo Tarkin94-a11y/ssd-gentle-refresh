@@ -39,7 +39,7 @@ python tools/release_checks.py --verify-dist dist
 python tools/test_release_checks.py
 ```
 
-The check compares the executable with its named checksum and CycloneDX application entry, reads the Windows version fields, checks embedded modules and UI, then starts a temporary copy in hidden probe mode. It repeats digest checks after the probe. The tests exercise valid and inconsistent inputs without starting altered files. A failed check stops the normal artifact upload. Matching hashes do not authenticate the publisher. Authenticode validation remains conditional on the configured signing certificate.
+The check compares the executable with its named checksum and CycloneDX application entry, reads the Windows version fields, checks embedded modules and UI, then starts a temporary copy in hidden probe mode. On elevated Windows hosts, the probe runs under a restricted normal-user token because the updater rejects elevated launches. The child checks that it is not an administrator before starting the packaged copy. CI repeats digest checks after the probe. The tests exercise valid and inconsistent inputs without starting altered files. A failed check stops the normal artifact upload. Matching hashes do not authenticate the publisher. Authenticode validation remains conditional on the configured signing certificate.
 
 ## Updating the standalone export
 

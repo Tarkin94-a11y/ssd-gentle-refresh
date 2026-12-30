@@ -129,11 +129,11 @@ def main():
     check_tag(version, os.getenv('GITHUB_REF', ''))
     stem = check_source(version)
     if args.verify_dist:
-        from check_package import check_preview
+        from probe_user import verify_startup
         exe = args.verify_dist.resolve() / (stem + '.exe')
         digest = check_digests(exe, version)
         check_metadata(exe, version)
-        check_preview(exe)
+        verify_startup(exe)
         require(check_digests(exe, version) == digest, 'Build changed during startup probe')
         print(f'{exe.name} verified, SHA-256 {digest}')
     elif os.getenv('GITHUB_OUTPUT'):
