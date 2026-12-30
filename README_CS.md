@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  Windows 10/11 x64 · Zdarma s otevřeným kódem · Přenosné EXE · Výchozí režim offline · NVMe / SATA / USB<br />
+  Windows 10/11 x64 · <a href="LICENSE">GPL-3.0-only</a> · Přenosné EXE · Výchozí režim offline · NVMe / SATA / USB<br />
   <a href="README.md">English README</a> ·
   <a href="CHANGELOG.md">Novinky</a> ·
   <a href="docs/TESTS_15_0_3.md">Výsledky testů</a> ·
@@ -130,4 +130,4 @@ Limit zápisu sleduje logický objem operací aplikace. Ověření clusterů se 
 Šířeno pod licencí [GNU GPL verze 3 (GPL-3.0-only)](LICENSE) — Copyright (c) 2026 **Tarkin94-a11y**.
 Software je poskytován *„tak jak je“* bez jakékoli záruky.
 
-Pro tuto verzi platí GPL-3.0-only. Dřívější vydání pod MIT i komponenty třetích stran si ponechávají původní licence.
+Licence přibalených knihoven uvádí [přehled komponent třetích stran](docs/THIRD_PARTY.md).

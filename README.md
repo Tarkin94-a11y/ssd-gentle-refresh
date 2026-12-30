@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  Windows 10/11 x64 · Free and open source · Portable EXE · Offline by default · NVMe / SATA / USB<br />
+  Windows 10/11 x64 · <a href="LICENSE">GPL-3.0-only</a> · Portable EXE · Offline by default · NVMe / SATA / USB<br />
   <a href="README_CS.md">Czech documentation</a> ·
   <a href="CHANGELOG.md">What’s new</a> ·
   <a href="docs/TESTS_15_0_3.md">Test report</a> ·
@@ -105,7 +105,7 @@ Development and review involved OpenAI Codex and Google Gemini. See the [test re
 
 ## License
 
-Released under the [GNU GPL v3.0 only](LICENSE) — Copyright (c) 2026 **Tarkin94-a11y**.
+SSD Gentle Refresh is licensed under the [GNU General Public License, version 3 only (GPL-3.0-only)](LICENSE) — Copyright (c) 2026 **Tarkin94-a11y**.
 Provided *"as is"* without warranty of any kind.
 
-This version uses GPL-3.0-only. Earlier MIT releases retain their original terms. Third-party components retain their own licenses.
+See [third-party notices](docs/THIRD_PARTY.md) for the licenses of bundled components.

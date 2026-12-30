@@ -24,7 +24,7 @@ The build produces SBOM.cdx.json and THIRD_PARTY_NOTICES.zip from PyInstaller An
 
 The five WebView2 DLLs matched the official NuGet package byte for byte. Its license and notices are included. Android JARs are excluded. The project icon is retained from the prior distribution. This component review records shipped dependencies and available notices. It is not a legal certification.
 
-## MIT notices
+## MIT notices for third-party components
 
 domJSON copyright (c) 2013 Alex Zaslavsky. proxy_tools author Jonathan Tushman. The webview polyfills credit Kyle Simpson (getify) and copyright (c) 2017-2018 Rousan Ali.
 
