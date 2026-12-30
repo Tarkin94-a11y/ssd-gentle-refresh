@@ -12,15 +12,19 @@ on:
         default: true
 permissions:
   contents: read
+# Only updates to the same PR share a group. Keep push, tag and manual runs independent.
+concurrency:
+  group: windows-verify-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
       - name: Use a canonical temporary path for file identity checks
@@ -32,6 +36,9 @@ jobs:
           "TMP=$folder" >> $env:GITHUB_ENV
           "PYTHONUTF8=1" >> $env:GITHUB_ENV
       - run: python -m pip install -r requirements.txt coverage
+      - name: Validate release version and tag
+        id: release
+        run: python tools/release_checks.py
       - run: python tools/assemble.py --check
       - run: python tools/check_package.py
       - run: python tools/regression.py --modules
@@ -49,7 +56,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.ntfs
         run: ./tools/ntfs.ps1 -Both
       - run: python tools/combined_coverage.py
-      - run: python -m PyInstaller --noconfirm --clean SSDGentleRefresh_v15.0.3.spec
+      - run: python -m PyInstaller --noconfirm --clean ${{ steps.release.outputs.stem }}.spec
       # Future protected signing job must consume the verified artifact and
       # return it before final publisher validation, SBOM and checksum.
       - name: Enforce signing policy when enrolled
@@ -57,17 +64,21 @@ jobs:
           SIGNER: ${{ vars.SGR_SIGNER_SHA256 }}
         run: |
           if ($env:SIGNER) {
-            $s=Get-AuthenticodeSignature -LiteralPath 'dist/SSDGentleRefresh_v15.0.3.exe'
+            $s=Get-AuthenticodeSignature -LiteralPath 'dist/${{ steps.release.outputs.stem }}.exe'
             if ($s.Status -ne 'Valid' -or $s.SignerCertificate.GetCertHashString('SHA256') -ne $env:SIGNER) {throw 'Expected signed artifact'}
           }
       - run: python tools/inventory.py
-      - uses: actions/upload-artifact@v4
+      - name: Verify executable metadata, SHA-256, SBOM, embedded files and startup
+        run: python tools/release_checks.py --verify-dist dist
+      - name: Test release checks with invalid inputs
+        run: python tools/test_release_checks.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: SSDGentleRefresh-Windows-x64-build
           if-no-files-found: error
           path: |
-            dist/SSDGentleRefresh_v15.0.3.exe
-            dist/*.sha256
+            dist/${{ steps.release.outputs.stem }}.exe
+            dist/${{ steps.release.outputs.stem }}.exe.sha256
             coverage12.json
             dist/SBOM.cdx.json
             dist/THIRD_PARTY_NOTICES.zip
