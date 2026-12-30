@@ -63,8 +63,11 @@ def verified_download(tag,folder,expected=None):
             if response.read(1) or digest.hexdigest()!=info['sha256']:
                 raise ValueError('SHA-256')
         # Keep Windows Internet zone checks when opening the downloaded executable.
-        with open(candidate+':Zone.Identifier','w',encoding='ascii') as zone:
-            zone.write('[ZoneTransfer]\nZoneId=3\n')
+        try:
+            with open(candidate+':Zone.Identifier','w',encoding='ascii') as zone:
+                zone.write('[ZoneTransfer]\nZoneId=3\n')
+        except FileNotFoundError as exc:
+            raise OSError('Named streams (:Zone.Identifier) unavailable') from exc
         if SIGNERS12:
             signed = os.path.join(temp,'candidate.exe')
             os.rename(candidate,signed)

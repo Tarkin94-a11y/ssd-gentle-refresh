@@ -106,10 +106,27 @@ def _finish_group(child):
         finally:lib.CloseHandle(job)
     _finish_child(child,deadline)
 
+def _detach_group(child):
+    group=vars(child).pop('_sgr_job',None)
+    if not group:return
+    lib,job=group
+    try:
+        # Clear JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE so a confirmed restarted GUI survives updater exit.
+        limits=ctypes.create_string_buffer(144 if ctypes.sizeof(ctypes.c_void_p)==8 else 112)
+        if not lib.SetInformationJobObject(job,9,limits,len(limits)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        lib.CloseHandle(job)
+
 def _diagnostic_text1324(raw):
     if raw.startswith((b'\xff\xfe',b'\xfe\xff')):return raw.decode('utf-16','replace')
     try:return raw.decode('utf-8-sig')
     except UnicodeDecodeError:return raw.decode('oem','replace')
+
+def _stream_text1502(raw):
+    if raw.startswith((b'\xff\xfe',b'\xfe\xff')):return raw.decode('utf-16','replace')
+    if b'\x00' in raw:return raw.decode('utf-16-le','replace')
+    return _diagnostic_text1324(raw)
 
 
 def run113(exe,args,timeout,env_extra=None):
@@ -141,9 +158,13 @@ def run113(exe,args,timeout,env_extra=None):
         if code:
             errors.seek(0)
             err=errors.read(4096)
-            if os.path.basename(exe).lower()=='powershell.exe':
+            base=os.path.basename(exe).lower()
+            if base=='powershell.exe':
                 # PowerShell and a native subprocess can use different encodings.
                 parts=(_diagnostic_text1324(b).strip() for b in (raw,err))
+                raw='\n'.join(part for part in parts if part).encode('utf-8')
+            elif base in ('sfc.exe','reagentc.exe') and err:
+                parts=(_stream_text1502(b).strip() for b in (raw,err))
                 raw='\n'.join(part for part in parts if part).encode('utf-8')
             elif err:
                 raw+= (b'\n' if raw else b'')+err
@@ -157,7 +178,13 @@ def ps113(code,timeout=60,env_extra=None):
 
 def text113(raw):
     import unicodedata
-    text=raw.decode('utf-16-le' if raw.startswith(b'\xff\xfe') or b'\x00' in raw else 'oem','replace')
+    if raw.startswith((b'\xff\xfe',b'\xfe\xff')):
+        text=raw.decode('utf-16','replace')
+    elif b'\x00' in raw:
+        text=raw.decode('utf-16-le','replace')
+    else:
+        try:text=raw.decode('utf-8-sig')
+        except UnicodeDecodeError:text=raw.decode('oem','replace')
     return ' '.join(''.join(c for c in unicodedata.normalize('NFKD',text.casefold()) if not unicodedata.combining(c)).split())
 
 def sfc113():
@@ -165,7 +192,7 @@ def sfc113():
     text=text113(raw)
     if rc==0 and ('windows resource protection did not find any integrity violations' in text or
         re.search(r'ochrana (?:prostredku|zdroju)(?: systemu)? windows (?:nenasla|nezjistila|nenalezla) zadne (?:poruseni|naruseni) (?:integrity|celistvosti)',text)):return 'OK'
-    if 'found integrity violations' in text or 'found corrupt files' in text or re.search(r'windows (?:nasla|zjistila|nalezla) (?:poruseni integrity|poskozene)',text):return 'ISSUE'
+    if 'found integrity violations' in text or 'found corrupt files' in text or re.search(r'windows (?:nasla|zjistila|nalezla) (?:(?:poruseni|naruseni) (?:integrity|celistvosti)|poskozene)',text):return 'ISSUE'
     return 'UNKNOWN'
 
 def dism113(deep):
@@ -184,25 +211,35 @@ def re113():
 def info113():
     # Shadow storage is evidence of allocation, not proof of enabled System Restore.
     return ps113(r"""
-$r=@{points=$null;vss=$null;free=$null;policy=$false;disabled=$false}
+$r=@{points=$null;vss=$null;free=$null;policy=$null;disabled=$null}
 try{
  $p=@(Get-ComputerRestorePoint|Sort-Object SequenceNumber -Descending)
  $r.points=$p.Count
  if($p.Count){$r.id=[int]$p[0].SequenceNumber;$r.last=[string]$p[0].CreationTime}
 }catch{}
 try{
- $r.policy=((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore' -Name DisableSR -ErrorAction SilentlyContinue).DisableSR -eq 1)
- $r.disabled=((Get-Service VSS).StartType -eq 'Disabled')
+ $k='HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore'
+ if(Test-Path -LiteralPath $k -ErrorAction Stop){
+  $pol=Get-ItemProperty -LiteralPath $k -ErrorAction Stop
+  $r.policy=([bool]$pol.PSObject.Properties['DisableSR'] -and $pol.DisableSR -eq 1)
+ }else{$r.policy=$false}
+}catch{}
+try{
+ $svc=Get-Service VSS -ErrorAction Stop
+ $r.disabled=($svc.StartType -eq 'Disabled')
 }catch{}
 try{
  $vol=Get-WmiObject Win32_Volume -Filter ("DriveLetter='"+$env:SystemDrive+"'")
- $r.free=[math]::Round($vol.FreeSpace/1GB,2)
- $shadow=@(Get-WmiObject Win32_ShadowStorage|Where-Object {([wmi]$_.Volume).DeviceID -eq $vol.DeviceID})
- if($shadow.Count){
-  $s=$shadow[0]
-  $r.vss=[math]::Round($s.UsedSpace/1GB,2)
-  if($s.MaxSpace -lt [int64]::MaxValue){$r.max=[math]::Round($s.MaxSpace/1GB,2)}
-  $r.storageFree=[math]::Round(([wmi]$s.DiffVolume).FreeSpace/1GB,2)
+ if($null -ne $vol -and $null -ne $vol.FreeSpace){$r.free=[math]::Round($vol.FreeSpace/1GB,2)}
+ if($null -ne $vol){
+  $shadow=@(Get-WmiObject Win32_ShadowStorage|Where-Object {([wmi]$_.Volume).DeviceID -eq $vol.DeviceID})
+  if($shadow.Count){
+   $s=$shadow[0]
+   if($null -ne $s.UsedSpace){$r.vss=[math]::Round($s.UsedSpace/1GB,2)}
+   if($null -ne $s.MaxSpace -and $s.MaxSpace -lt [int64]::MaxValue){$r.max=[math]::Round($s.MaxSpace/1GB,2)}
+   $dv=[wmi]$s.DiffVolume
+   if($null -ne $dv -and $null -ne $dv.FreeSpace){$r.storageFree=[math]::Round($dv.FreeSpace/1GB,2)}
+  }
  }
 }catch{}
 $r|ConvertTo-Json -Compress
