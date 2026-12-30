@@ -96,7 +96,11 @@ def build():
     literal = 'r"""'+html+'"""' if '"""' not in html else repr(html)
     units.insert(UNITS.index('main'), 'HTML_UI = '+literal+'\n')
     source='\n\n'.join(units)
-    p=ROOT/'src/ssd_gentle_refresh_v15.0.3_webview.py'
+    if __package__:
+        from .release_checks import source_version
+    else:
+        from release_checks import source_version
+    p=ROOT/'src'/f'ssd_gentle_refresh_v{source_version()}_webview.py'
     compile(source,str(p),'exec')
     raw=source.encode()
     if '--check' in sys.argv:
