@@ -29,7 +29,15 @@ def paired12(run,rec):
 
 def recheck_maps12(db,rid):
     maps={}
-    for path,done,data in db.execute("select path,done,data from due where json_valid(data) and json_extract(data,'$.origin')=? and json_extract(data,'$.manual12')=1 order by id",(rid,)):
+    seen={}
+    sql=("select path,done,data from due where "
+         "case when json_valid(data) then case when json_type(data)='object' then json_extract(data,'$.origin') end end=? "
+         "and case when json_valid(data) then case when json_type(data)='object' then json_extract(data,'$.manual12') end end=1 "
+         "order by id")
+    for path,done,data in db.execute(sql,(rid,)):
+        if seen.get(path)==-2:
+            continue
+        seen[path]=done
         maps[path]=(_history_dict132(data) or {}).get('post12',[]) if done==1 else []
     return maps
 

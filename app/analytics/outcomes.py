@@ -33,6 +33,7 @@ def region_details(rows,extents,cluster,capacity,threshold):
     cells={}
     index=0
     for vcn,length,lcn in extents:
+        if lcn<0 or vcn<0 or length<=0:continue
         lo,hi=vcn*cluster,(vcn+length)*cluster
         while index<len(rows) and sum(rows[index][:2])<=lo:index+=1
         for i in range(index,len(rows)):
