@@ -204,13 +204,15 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pendi
                     if status in ("pending_verify","sha_mismatch","moved_verify_stopped","modified_during_move"):
                         done.discard(key)
                         if pending is not None and rec.get("pre_sha") and rec.get("identity"):
-                            pending[key] = rec
+                            prev = pending.get(key)
+                            prev_mismatch = bool(prev and (prev.get("status") == "sha_mismatch" or prev.get("sha_status") == "sha_mismatch"))
+                            cur_mismatch = status == "sha_mismatch" or rec.get("sha_status") == "sha_mismatch"
+                            if not prev_mismatch or cur_mismatch:
+                                pending[key] = rec
                         continue
                     if status != "refreshed":
                         continue
                     done.discard(key)
-                    if pending is not None:
-                        pending.pop(key,None)
                     if rec.get("engine") == "ntfs_move" and not rec.get("sha_verified"):
                         if require_sha or rec.get("sha_status") != "disabled":
                             continue
@@ -221,6 +223,11 @@ def load_done_log(log_path: str, min_after_avg: float, full_refresh: bool, pendi
                         af = float(after_val)
                         if not math.isfinite(af) or af < min_after_avg:
                             continue
+                    if pending is not None:
+                        prev = pending.get(key)
+                        prev_mismatch = bool(prev and (prev.get("status") == "sha_mismatch" or prev.get("sha_status") == "sha_mismatch"))
+                        if not prev_mismatch or rec.get("sha_verified") is True:
+                            pending.pop(key,None)
                     done.add(key)
                 except (ValueError, KeyError, TypeError):
                     continue
