@@ -27,7 +27,16 @@ def _system_env132():
     # Sysnative is visible to the WOW64 parent only.
     if os.path.basename(root).casefold()=='sysnative':
         root=os.path.join(os.path.dirname(root),'System32')
-    return dict(os.environ,PSModulePath=os.path.join(root,r'WindowsPowerShell\v1.0\Modules'))
+    windows = os.path.dirname(root)
+    keep = ('TEMP','TMP','USERPROFILE','APPDATA','LOCALAPPDATA','ProgramData',
+            'ProgramFiles','ProgramFiles(x86)','ProgramW6432','USERNAME','USERDOMAIN',
+            'COMPUTERNAME','HOMEDRIVE','HOMEPATH','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS')
+    env = {k: os.environ[k] for k in keep if k in os.environ}
+    ps = os.path.join(root, r'WindowsPowerShell\v1.0')
+    env.update(SystemRoot=windows, WINDIR=windows, SystemDrive=os.path.splitdrive(windows)[0],
+               ComSpec=os.path.join(root, 'cmd.exe'), PATH=os.pathsep.join((root, windows, ps)),
+               PSModulePath=os.path.join(ps, 'Modules'))
+    return env
 
 def _finish_child(child,deadline=None):
     if deadline is None:deadline=time.monotonic()+3

@@ -1,4 +1,6 @@
-# SSD Gentle Refresh 15.0.3 • První měření
+# SSD Gentle Refresh 15.0.4 • První měření
+
+> **Lokální v15.0.4 zatím nebyla vydána.** U EXE v15.0.3 zaznamenal VirusTotal tři detekce včetně Microsoftu. Do vyjasnění doporučujeme EXE nespouštět a ponechat ochrany Windows zapnuté. [Rozsah testů](TESTS_15_0_4.md)
 
 **[Průvodce za 47 sekund](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/main/assets/videos/wizard-v15.0.3-en.mp4)** · Anglické video, MP4, 2,2 MB. Na simulovaných datech uvidíš měření 16 GiB, výběr tří souborů o velikosti 4 GiB a kontrolu po obnově.
 

@@ -85,7 +85,7 @@ function renderAdminBadge() {
     const bkp = info.privileges?.SeBackupPrivilege ? "OK" : t("noShort");
     const vol = info.privileges?.SeManageVolumePrivilege ? "OK" : t("noShort");
     const pb = $("privBadge");
-    pb.style.display = "inline-flex";
+    pb.style.display = info.workerPrivileges ? "none" : "inline-flex";
     pb.className = (bkp === "OK" && vol === "OK") ? "badge ok" : "badge warn";
     pb.textContent = `${t('state.backup')} ${bkp} · ${t('state.volume')} ${vol}`;
   } else {

@@ -56,6 +56,12 @@ def wide_tree(root,check,seen):
             yield folder,None,'directory'
 
 def wide_worker(api,root,volume,threshold,block,thermal):
+    from app.core.windows import worker_privileges
+    with worker_privileges(api) as privileges:
+        return _wide_read(api,root,volume,threshold,block,thermal,privileges)
+
+
+def _wide_read(api,root,volume,threshold,block,thermal,privileges):
     lang=api._lang
     tr=lambda cs,en:_tr(lang,cs,en)
     stats=api._empty_stats()
@@ -115,7 +121,7 @@ def wide_worker(api,root,volume,threshold,block,thermal):
                     try:
                         fp=x_fingerprint(st)
                         avg,p5,_,n,_=scan_file_blocks(path,buf,block,api._stop_event,api._pause_event,
-                            use_backup_semantics=bool(api._privs.get('SeBackupPrivilege')),
+                            use_backup_semantics=bool(privileges.get('SeBackupPrivilege')),
                             file_size_hint=size,progress_cb=lambda *_:tick(path),lang=lang,scan_identity=fp,wide_read=True)
                         if n!=size or x_fingerprint(os.lstat(path))!=fp:
                             raise SourceModifiedError('Changed')

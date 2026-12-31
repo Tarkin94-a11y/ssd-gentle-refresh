@@ -17,6 +17,26 @@ from app.methods.v4_system import v4_data, v4_hold
 
 
 class WorkerMove:
+    def _stop_integrity(self, reason, message, sample, report=None):
+        # A diagnostic failure must never downgrade an integrity stop to a file error.
+        self.launch_auto_trim_drive = None
+        self.safety_reason = message
+        failures = []
+        try:
+            if self.session is None:
+                raise RuntimeError("No integrity journal")
+            self.session.data['alarm'] = v4_hold(self.session.db, self.session.disk, sample, reason)
+        except Exception as exc:
+            self.api._integrity_storage_failed = True
+            failures.append(f"integrity journal: {exc}")
+        if report is not None:
+            try:
+                report()
+            except Exception as exc:
+                self.stats['report_errors'] = self.stats.get('report_errors', 0) + 1
+                failures.append(f"report: {exc}")
+        raise MoveSafetyStop(" · ".join([message, *failures]))
+
     @contextmanager
     def move_report(self, path, *, journal=False):
         """A committed move must never be treated as a failed write or a sharing violation."""
@@ -48,12 +68,12 @@ class WorkerMove:
                 self.stats["pending_bytes"] += file.file_size
                 self.stats["moved_unverified"] += 1
             if rec.get('sha_status')=='sha_mismatch' or rec.get('status')=='sha_mismatch':
-                if self.session:
-                    self.session.data['alarm']=v4_hold(self.session.db,self.session.disk,dict(path=file.clean_path,expected=rec['pre_sha'],first_mismatch=rec.get('first_mismatch'),retry_sha=rec.get('retry_sha')),'SHA-256 mismatch')
-                raise MoveSafetyStop('SHA-256 · '+file.clean_path)
+                self._stop_integrity('SHA-256 mismatch', 'SHA-256 · '+file.clean_path,
+                    dict(path=file.clean_path, expected=rec.get('pre_sha'),
+                         first_mismatch=rec.get('first_mismatch'), retry_sha=rec.get('retry_sha')))
             if rec.get('sha_status')=='mapping_error':
-                if self.session:self.session.data['alarm']=v4_hold(self.session.db,self.session.disk,dict(path=file.clean_path,expected=rec['pre_sha']),'Mapping error / manual verification required')
-                raise MoveSafetyStop('NTFS mapping · '+file.clean_path)
+                self._stop_integrity('Mapping error / manual verification required',
+                    'NTFS mapping · '+file.clean_path, dict(path=file.clean_path, expected=rec.get('pre_sha')))
             with x_locked(file.win_path,rec["identity"]):
                 speed,_,_,n,digest = scan_file_blocks(
                     file.win_path,self.buf,self.block_size,self.api._stop_event,self.api._pause_event,
@@ -62,8 +82,9 @@ class WorkerMove:
                 if digest != rec["pre_sha"] or n != file.file_size:
                     self.stats["integrity_errors"] += 1
                     self.stats["integrity_bytes"] += file.file_size
-                    if self.session and n==file.file_size and digest:
-                        self.session.data['alarm']=v4_hold(self.session.db,self.session.disk,dict(path=file.clean_path,expected=rec['pre_sha']),'SHA-256 mismatch')
+                    if n==file.file_size and digest:
+                        self._stop_integrity('SHA-256 mismatch', 'SHA-256 · '+file.clean_path,
+                            dict(path=file.clean_path, expected=rec['pre_sha'], retry_sha=digest))
                     raise MoveSafetyStop(f"SHA-256 · {file.clean_path} · {rec['pre_sha']} / {digest}")
                 x_guard(file.win_path,rec["identity"])
                 result = dict(rec,disk=self.session.disk if self.session else self.cfg.get('disk20'),status="refreshed",sha_status="ok",sha_verified=True,sha256=digest,
@@ -346,10 +367,9 @@ class WorkerMove:
         if audit.get("map_error"):
             self.stats["map_errors"]+=1
             self.partial.pop((_path_key(clean_p),fsize,orig_mtime_ns),None)
-            pending_record("mapping_error",audit["map_error"])
-            if self.session:
-                self.session.data['alarm']=v4_hold(self.session.db,self.session.disk,dict(path=clean_p,expected=pre_sha),"Mapping error / manual verification required")
-            raise MoveSafetyStop(clean_p+" · "+audit["map_error"])
+            self._stop_integrity("Mapping error / manual verification required",
+                f"{clean_p} · {audit['map_error']}", dict(path=clean_p, expected=pre_sha),
+                lambda: pending_record("mapping_error", audit["map_error"]))
         if self.verify_move_sha and pre_sha is not None:
             try:
                 if self.session:self.session.start_capture()
@@ -389,11 +409,11 @@ class WorkerMove:
                         pending_record("modified_during_move")
                         raise MoveSafetyStop("File changed during verification · "+clean_p)
                     if post_sha != pre_sha:
-                        if self.session:self.session.data['alarm']=v4_hold(self.session.db,self.session.disk,dict(path=clean_p,expected=pre_sha,first_mismatch=first_mismatch,retry_sha=post_sha),'SHA-256 mismatch')
-                        pending_record("sha_mismatch",f"{pre_sha} / {post_sha}")
                         self.stats["integrity_errors"] += 1
                         self.stats["integrity_bytes"] += fsize
-                        raise MoveSafetyStop("SHA-256 · "+clean_p)
+                        self._stop_integrity("SHA-256 mismatch", "SHA-256 · "+clean_p,
+                            dict(path=clean_p, expected=pre_sha, first_mismatch=first_mismatch, retry_sha=post_sha),
+                            lambda: pending_record("sha_mismatch", f"{pre_sha} / {post_sha}"))
                 sha_note = "SHA-256 OK"
                 final_sha = post_sha
                 sha_verified = True
@@ -402,7 +422,7 @@ class WorkerMove:
                 pending_record("modified_during_move")
                 raise MoveSafetyStop("File changed during verification · "+clean_p)
             except (MoveSafetyStop,StopRequested):
-                if (_path_key(clean_p),fsize,orig_mtime_ns) not in self.moved_here:
+                if not self.safety_reason and (_path_key(clean_p),fsize,orig_mtime_ns) not in self.moved_here:
                     pending_record("verify_stopped")
                 raise
             except OSError as err:

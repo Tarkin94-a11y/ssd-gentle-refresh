@@ -1,5 +1,15 @@
 # Changelog
 
+## v15.0.4 (unreleased)
+
+- Bundle SQLite 3.55.0 and OpenSSL 3.5.10 in the Windows x64 EXE, verify native file hashes and record build inputs in BUILD-INFO.json.
+- Report Python.NET startup errors accurately and avoid blocking hidden update checks with a dialog.
+
+- Stop NTFS Move on a mapping or digest mismatch before attempting CSV or UI reporting. If the incident cannot be saved, block further refresh and TRIM in the current process.
+- Reject non-boolean job switches before selecting a write mode. In particular, the string `"false"` cannot enable a write.
+- Scope backup and volume privileges to workers, restrict the environment of Windows maintenance commands and limit WebView2 navigation to the application document.
+- [Local regression results and outstanding checks](docs/TESTS_15_0_4.md). These changes do not resolve or explain the antivirus detections for v15.0.3.
+
 All notable changes to **SSD Gentle Refresh**. For the full historical technical specification, see [`docs/TECHNICAL_SPEC_EN.txt`](docs/TECHNICAL_SPEC_EN.txt) or [`docs/TECHNICAL_SPEC_CS.txt`](docs/TECHNICAL_SPEC_CS.txt).
 
 ## v15.0.3 · Community and verification fixes

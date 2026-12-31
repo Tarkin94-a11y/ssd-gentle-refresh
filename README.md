@@ -4,6 +4,8 @@
 
 <h1 align="center">SSD Gentle Refresh</h1>
 
+> **Local v15.0.4 is unreleased.** A VirusTotal report for the v15.0.3 EXE showed three detections, including Microsoft. Avoid running that EXE pending review and keep Windows protections enabled. [Test scope](docs/TESTS_15_0_4.md)
+
 <p align="center">
   <strong>Your SSD benchmarks well. Which files still read slowly?</strong><br />
   Scan a game library or folder, refresh only the slow files you choose, and measure the difference.

@@ -1,6 +1,8 @@
 """CycloneDX inventory from PyInstaller's actual Analysis and local package metadata."""
 from pathlib import Path
-import ast, json, hashlib, sys, platform, importlib.metadata as md, zipfile, ssl, sqlite3
+import ast, json, hashlib, sys, platform, importlib.metadata as md, zipfile
+from native_deps import SQLITE, OPENSSL, STAGE, checked_binaries
+checked_binaries()
 root=Path(__file__).resolve().parents[1]
 import argparse
 parser = argparse.ArgumentParser(description=__doc__)
@@ -49,6 +51,7 @@ for group in analysis:
 if names-packages.keys():raise ValueError('Unreviewed packages: '+str(names-packages.keys()))
 with zipfile.ZipFile(dist/'THIRD_PARTY_NOTICES.zip','w',zipfile.ZIP_DEFLATED) as z:
     z.write(Path(sys.base_prefix,'LICENSE.txt'),'CPython/LICENSE.txt')
+    z.write(STAGE/'LICENSE.txt','OpenSSL/LICENSE.txt')
     z.write(root/'docs/THIRD_PARTY.md','THIRD_PARTY.md')
     z.write(root/'LICENSE','SSD-Gentle-Refresh/LICENSE')
     for notice in sorted((root/'docs/notices').glob('*.txt')):
@@ -59,7 +62,7 @@ with zipfile.ZipFile(dist/'THIRD_PARTY_NOTICES.zip','w',zipfile.ZIP_DEFLATED) as
         for f in d.files or []:
             if f.name.upper().startswith(('LICENSE','COPYING','NOTICE','AUTHORS')):
                 z.write(d.locate_file(f),key+'/'+str(f).replace('../',''))
-for args in [('CPython',platform.python_version(),'PSF-2.0'),('SQLite',sqlite3.sqlite_version,'Public domain'),('OpenSSL',ssl.OPENSSL_VERSION,'Apache-2.0'),('domJSON','0.1.2','MIT')]:
+for args in [('CPython',platform.python_version(),'PSF-2.0'),('SQLite',SQLITE,'Public domain'),('OpenSSL','OpenSSL '+OPENSSL,'Apache-2.0'),('domJSON','0.1.2','MIT')]:
     components.append(add(*args))
 # Report bundled copies separately from packages installed at the top level.
 from importlib.metadata import distributions
@@ -79,6 +82,8 @@ for file in components[:]:
     if base.startswith('libffi-') and base.endswith('.dll'):
         components.append(add('libffi','ABI '+base[7:-4],'MIT',file['hashes'][0]['content']))
 components=list({json.dumps(c,sort_keys=True):c for c in components}.values())
+from native_inventory import write_record
+write_record(root, exe, components, app['hashes'][0]['content'])
 s={'bomFormat':'CycloneDX','specVersion':'1.5','version':1,'metadata':{'component':app},'components':components}
 (dist/'SBOM.cdx.json').write_text(json.dumps(s,indent=2),encoding='utf8')
 (exe.with_suffix('.exe.sha256')).write_text(digest(exe)+'  '+exe.name+'\n',encoding='ascii')

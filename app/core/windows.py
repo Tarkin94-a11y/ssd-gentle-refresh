@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SSD Gentle Refresh v15.0.3
+# SSD Gentle Refresh v15.0.4
 # Auditovany Win32 engine z v8.6 + fronta DRY-RUN -> APPLY (perzistentni JSON + interaktivni tabulka + razeni)
 # + tepelna pojistka NVMe + zamek fyzickeho disku (Win32 mutex) + porovnani dvou DRY-RUN CSV
 # + zoom v grafu & klik -> Pruzkumnik + profily/config.json + Auto-TRIM + navrh prahu + teploty & 4Kn/512e.
@@ -29,7 +29,7 @@ import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-VERSION = "15.0.3"
+VERSION = "15.0.4"
 ICON_FILENAME = "ssd_felcar.ico"
 MAX_GRAPH_POINTS = 4000
 MAX_GRAPH_ERRORS = 1000
@@ -479,6 +479,14 @@ if kernel32 is not None and advapi32 is not None:
     kernel32.ReleaseMutex.argtypes = [wt.HANDLE]
     kernel32.ReleaseMutex.restype = wt.BOOL
 
+    kernel32.GetCurrentThread.argtypes = []
+    kernel32.GetCurrentThread.restype = wt.HANDLE
+    advapi32.OpenThreadToken.argtypes = [wt.HANDLE, wt.DWORD, wt.BOOL, ctypes.POINTER(wt.HANDLE)]
+    advapi32.OpenThreadToken.restype = wt.BOOL
+    advapi32.ImpersonateSelf.argtypes = [wt.DWORD]
+    advapi32.ImpersonateSelf.restype = wt.BOOL
+    advapi32.RevertToSelf.argtypes = []
+    advapi32.RevertToSelf.restype = wt.BOOL
     advapi32.OpenProcessToken.argtypes = [wt.HANDLE, wt.DWORD, ctypes.POINTER(wt.HANDLE)]
     advapi32.OpenProcessToken.restype = wt.BOOL
 
@@ -676,8 +684,8 @@ def enable_privileges(names: List[str]) -> Dict[str, bool]:
     if kernel32 is None or advapi32 is None:
         return results
     h_token = wt.HANDLE()
-    if not advapi32.OpenProcessToken(
-        kernel32.GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, ctypes.byref(h_token)
+    if not advapi32.OpenThreadToken(
+        kernel32.GetCurrentThread(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, True, ctypes.byref(h_token)
     ):
         return results
 
@@ -697,6 +705,30 @@ def enable_privileges(names: List[str]) -> Dict[str, bool]:
     finally:
         kernel32.CloseHandle(h_token)
     return results
+
+
+@contextmanager
+def worker_privileges(api, move=False):
+    """Use a private worker-thread token. Never adjust the process or a caller's token."""
+    if not getattr(api, '_admin_mode', False) or advapi32 is None or kernel32 is None:
+        yield {}
+        return
+    token = wt.HANDLE()
+    if advapi32.OpenThreadToken(kernel32.GetCurrentThread(), TOKEN_QUERY, True, ctypes.byref(token)):
+        kernel32.CloseHandle(token)
+        yield {}
+        return
+    if ctypes.get_last_error() != 1008 or not advapi32.ImpersonateSelf(2):  # ERROR_NO_TOKEN, SecurityImpersonation
+        yield {}
+        return
+    try:
+        names = ['SeBackupPrivilege']
+        if move:
+            names.append('SeManageVolumePrivilege')
+        yield enable_privileges(names)
+    finally:
+        if not advapi32.RevertToSelf():
+            raise ctypes.WinError(ctypes.get_last_error())
 
 
 def set_prevent_sleep(prevent: bool) -> None:

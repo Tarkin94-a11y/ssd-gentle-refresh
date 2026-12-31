@@ -57,7 +57,7 @@ class WorkerStartup:
         self.ignore_log = self.cfg["ignore_log"]
 
         self.allow_hardlinks = self.strategy.supports_move
-        self.use_backup_semantics = bool(self.api._privs.get("SeBackupPrivilege"))
+        self.use_backup_semantics = bool(getattr(self, "worker_privs", {}).get("SeBackupPrivilege"))
         self.log_thresh = float(self.dry_meta_in.get("threshold", self.threshold)) if self.dry_meta_in else self.threshold
         self.trig_thresh = self.log_thresh if self.use_dry_queue else self.threshold
         self.trig_p5_thresh = self.trig_thresh * 0.6
@@ -204,6 +204,7 @@ class WorkerStartup:
             self.api._live20={}
             self.api._review={}
             self.session=XRun(self.api,self.cfg,self.target_drive_letter)
+            self.session.worker_privs = getattr(self, 'worker_privs', {})
             self.session.verify_guard=self.check_thermal_guard
             sm=self.session.data['before']
             if self.apply_mode and active_hold(self.session.db,self.session.disk):

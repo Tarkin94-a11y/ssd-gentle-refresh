@@ -4,6 +4,8 @@
 
 <h1 align="center">SSD Gentle Refresh</h1>
 
+> **Lokální v15.0.4 zatím nebyla vydána.** U EXE v15.0.3 zaznamenal VirusTotal tři detekce včetně Microsoftu. Do vyjasnění doporučujeme EXE nespouštět a ponechat ochrany Windows zapnuté. [Rozsah testů](docs/TESTS_15_0_4.md)
+
 <p align="center">
   <strong>Které soubory se z tvého SSD čtou pomalu?</strong><br />
   Změř čtení her nebo složek, obnov vybrané pomalé soubory a porovnej výsledek.

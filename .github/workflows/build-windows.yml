@@ -19,6 +19,9 @@ concurrency:
 jobs:
   verify:
     runs-on: windows-latest
+    outputs:
+      digest: ${{ steps.binary.outputs.digest }}
+      stem: ${{ steps.release.outputs.stem }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,6 +59,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.ntfs
         run: ./tools/ntfs.ps1 -Both
       - run: python tools/combined_coverage.py
+      - run: python tools/native_deps.py
+      - run: python tools/test_runtime.py
       - run: python -m PyInstaller --noconfirm --clean ${{ steps.release.outputs.stem }}.spec
       # Future protected signing job must consume the verified artifact and
       # return it before final publisher validation, SBOM and checksum.
@@ -67,11 +72,17 @@ jobs:
             $s=Get-AuthenticodeSignature -LiteralPath 'dist/${{ steps.release.outputs.stem }}.exe'
             if ($s.Status -ne 'Valid' -or $s.SignerCertificate.GetCertHashString('SHA256') -ne $env:SIGNER) {throw 'Expected signed artifact'}
           }
+      - run: python tools/test_native_inventory.py
       - run: python tools/inventory.py
       - name: Verify executable metadata, SHA-256, SBOM, embedded files and startup
         run: python tools/release_checks.py --verify-dist dist
       - name: Test release checks with invalid inputs
         run: python tools/test_release_checks.py
+      - name: Record verified executable hash
+        id: binary
+        run: |
+          $hash = (Get-FileHash -LiteralPath 'dist/${{ steps.release.outputs.stem }}.exe' -Algorithm SHA256).Hash
+          "digest=$hash" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: SSDGentleRefresh-Windows-x64-build
@@ -80,5 +91,52 @@ jobs:
             dist/${{ steps.release.outputs.stem }}.exe
             dist/${{ steps.release.outputs.stem }}.exe.sha256
             coverage12.json
+            dist/BUILD-INFO.json
             dist/SBOM.cdx.json
             dist/THIRD_PARTY_NOTICES.zip
+  standalone:
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: SSDGentleRefresh-Windows-x64-build
+      - name: Verify the downloaded build and open the desktop app on a fresh Windows host
+        shell: pwsh
+        env:
+          STEM: ${{ needs.verify.outputs.stem }}
+          EXPECTED: ${{ needs.verify.outputs.digest }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:STEM -notmatch '^SSDGentleRefresh_v[0-9.]+$') { throw 'Invalid executable name' }
+          $exe = Get-Item -LiteralPath "dist/$env:STEM.exe"
+          $info = Get-Content -Raw dist/BUILD-INFO.json | ConvertFrom-Json
+          $bom = Get-Content -Raw dist/SBOM.cdx.json | ConvertFrom-Json
+          $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash
+          $sum = (Get-Content -Raw -LiteralPath "$($exe.FullName).sha256").TrimEnd()
+          $sbomHashes = @($bom.metadata.component.hashes | Where-Object alg -eq 'SHA-256')
+          if ($hash -ne $env:EXPECTED -or $hash -ne $info.sha256 -or $info.executable -ne $exe.Name -or
+              $sum -ne "$hash  $($exe.Name)" -or $sbomHashes.Count -ne 1 -or $sbomHashes[0].content -ne $hash -or
+              $info.github.SHA -ne $env:GITHUB_SHA -or $info.github.RUN_ID -ne $env:GITHUB_RUN_ID -or
+              $info.github.REPOSITORY -ne $env:GITHUB_REPOSITORY) { throw 'Build identity mismatch' }
+          Write-Host "Verified $hash on $env:ImageOS $env:ImageVersion"
+          $process = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -PassThru
+          try {
+            $limit = [datetime]::UtcNow.AddSeconds(90)
+            do {
+              Start-Sleep -Seconds 1
+              if ($process.HasExited) { throw "Early exit $($process.ExitCode)" }
+              $window = Get-Process -Name $env:STEM -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -eq $exe.FullName -and $_.MainWindowTitle -match '^SSD Gentle Refresh v[0-9.]+ \[(Administrator|Správce)\]$' } |
+                Select-Object -First 1
+            } until ($window -or [datetime]::UtcNow -gt $limit)
+            if (!$window) { throw 'Administrator window did not appear' }
+            Start-Sleep -Seconds 5
+            $window.Refresh()
+            Write-Host $window.MainWindowTitle
+            if (!$window.Responding -or !$window.CloseMainWindow()) { throw 'Window not responding' }
+            if (!$process.WaitForExit(45000) -or $process.ExitCode -ne 0) { throw 'Unclean exit' }
+          } finally {
+            if (!$process.HasExited) { $process.Kill($true) }
+          }

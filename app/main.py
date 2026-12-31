@@ -13,6 +13,23 @@ from app.core.windows import SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, ker
 from app.ui.document import HTML_UI
 from app.updater.install import STABLE_EXE, _app_binary, _prune_updates, _update_worker
 
+def protect_webview(window, document):
+    """The privileged bridge belongs only to the initial NavigateToString document."""
+    import base64
+    expected = 'data:text/html;charset=utf-8;base64,' + base64.b64encode(document.encode('utf8')).decode('ascii')
+    def install_guard():
+        def navigating(sender, args):
+            if str(args.Uri) != expected:
+                args.Cancel = True
+        try:
+            window.native.webview.NavigationStarting += navigating
+        except Exception:
+            # No privileged page without its navigation boundary.
+            window.native.Close()
+            raise
+    window.events.before_show += install_guard
+
+
 def main() -> None:
     if os.name != "nt":
         print("Tento program je určen výhradně pro Windows. / This program runs on Windows only.")
@@ -45,7 +62,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v15.0.3")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v15.0.4")
     except Exception:
         pass
 
@@ -92,6 +109,7 @@ def main() -> None:
         background_color=start_bg,
         hidden=probe,
     )
+    protect_webview(window, HTML_UI)
     api._window = window
 
     def _watch_start():
@@ -122,32 +140,20 @@ def main() -> None:
     ).start()
 
     try:
-        if wv2_dir:
-            webview.start(gui="edgechromium", storage_path=wv2_dir, private_mode=False)
-        else:
-            webview.start(gui="edgechromium")
-    except TypeError:
         try:
+            if wv2_dir:
+                webview.start(gui="edgechromium", storage_path=wv2_dir, private_mode=False)
+            else:
+                webview.start(gui="edgechromium")
+        except TypeError:
             if wv2_dir:
                 os.environ["WEBVIEW2_USER_DATA_FOLDER"] = wv2_dir
             webview.start(gui="edgechromium")
-        except Exception as e2:
-            if user32 is not None:
-                user32.MessageBoxW(
-                    None,
-                    f"WebView2 Runtime initialization failed:\n{e2}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "SSD Gentle Refresh v15.0.3",
-                    0x10,
-                )
-            sys.exit(1)
-    except Exception as e:
-        if user32 is not None:
-            user32.MessageBoxW(
-                None,
-                f"WebView2 Runtime initialization failed:\n{e}\n\nPlease install Microsoft Edge WebView2 Evergreen Runtime:\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                "SSD Gentle Refresh v15.0.3",
-                0x10,
-            )
+    except Exception as exc:
+        if not probe and user32 is not None:
+            title = "Python.NET" if "python.runtime" in str(exc).casefold() else "Windows UI"
+            user32.MessageBoxW(None, f"{title} initialization failed.\n{exc}",
+                               "SSD Gentle Refresh v15.0.4", 0x10)
         sys.exit(1)
     finally:
         if api._tray is not None:
@@ -159,7 +165,7 @@ def main() -> None:
         try:
             api._after_exit()
         except Exception as exc:
-            if user32 is not None:user32.MessageBoxW(None,str(exc),"SSD Gentle Refresh · Update",0x10)
+            if not probe and user32 is not None:user32.MessageBoxW(None,str(exc),"SSD Gentle Refresh · Update",0x10)
         if wv2_dir and os.path.isdir(wv2_dir):
             shutil.rmtree(wv2_dir, ignore_errors=True)
 

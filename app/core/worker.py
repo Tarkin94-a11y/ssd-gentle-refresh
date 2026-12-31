@@ -1,6 +1,6 @@
 import threading
 from typing import Any, Dict
-from app.core.windows import AlignedBuffer, MoveSafetyStop, StopRequested, _tr, set_prevent_sleep
+from app.core.windows import worker_privileges, AlignedBuffer, MoveSafetyStop, StopRequested, _tr, set_prevent_sleep
 from app.worker.progress import WorkerProgress
 from app.worker.journal import WorkerJournal
 from app.worker.thermal import WorkerThermal
@@ -87,4 +87,8 @@ class RefreshRun(
 class WorkerAPI:
     @_guard_worker1322
     def _worker_run(self, cfg: Dict[str, Any]) -> None:
-        RefreshRun(self, cfg).execute()
+        move = cfg.get('apply') is True and cfg.get('method') in ('move', 'hybrid', 'safe') and not cfg.get('move_unavailable')
+        with worker_privileges(self, move) as privileges:
+            run = RefreshRun(self, cfg)
+            run.worker_privs = privileges
+            run.execute()

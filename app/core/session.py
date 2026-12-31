@@ -336,7 +336,7 @@ class XRun:
                 with x_locked(win,x_fingerprint(st)):
                     self.start_capture()
                     avg,p5,_,total,digest=scan_file_blocks(win,buf,block,self.api._stop_event,self.api._pause_event,compute_sha=True,
-                        use_backup_semantics=bool(getattr(self.api,"_privs",{}).get("SeBackupPrivilege")),
+                        use_backup_semantics=bool(getattr(self,"worker_privs",{}).get("SeBackupPrivilege")),
                         file_size_hint=st.st_size,scan_identity=x_fingerprint(st),progress_cb=lambda frac,phase:self.guard12(p) if getattr(self,'guard12',None) else None)
                     if total!=st.st_size or not digest:raise ValueError('Incomplete read')
                     if digest!=meta['sha']:

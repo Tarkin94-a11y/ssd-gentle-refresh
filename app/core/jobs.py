@@ -23,6 +23,16 @@ from app.diagnostics.profiles import profile12
 from app.methods.v4_system import active_hold, v4_age, v4_hold, v4_maintenance
 
 
+# WebView sends JSON. Strings such as "false" must never authorize writes.
+_JOB_FLAGS = frozenset("""
+    apply use_dry_queue full_refresh full4 measure4 data_only4 include_system
+    smart_guard system_exclusions system_groups_reviewed hybrid_fallback retry_locked
+    prefer_contiguous verify_clusters avg_only verify_move_sha anti_jitter skip_onedrive
+    ignore_log auto_trim thermal_guard ez_defaults live131 calibrated12 manual_profile
+    game_archives game_saves game_mods game_check wearConfirmed
+""".split())
+
+
 class JobAPI:
     def start_job(self, raw_cfg: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(raw_cfg, dict):
@@ -49,7 +59,17 @@ class JobAPI:
 
     def _start_job_inner(self, raw_cfg: Dict[str, Any], xmode="", items20=None,preview=False) -> Dict[str, Any]:
 
+        if not isinstance(raw_cfg, dict):
+            return dict(ok=False, error=_tr(self._lang, "Neplatná úloha.", "Invalid job."))
         raw_cfg=dict(raw_cfg)
+        for flag in sorted(_JOB_FLAGS.intersection(raw_cfg)):
+            if type(raw_cfg[flag]) is not bool:
+                return dict(ok=False, error=_tr(self._lang,
+                    f"Volba {flag} musí být ano/ne.", f"Expected a boolean for {flag}."))
+        if raw_cfg.get("apply") and getattr(self, "_integrity_storage_failed", False):
+            return dict(ok=False, error=_tr(self._lang,
+                "Blokace zápisu po selhání evidence integrity. Zkontroluj disk a zálohu.",
+                "Writes blocked after integrity journal failure. Check the drive and backup."))
         opts=dict(self._opt20)
         try:
             req_method = configure_method(raw_cfg, opts, xmode, self._admin_mode, self._lang)

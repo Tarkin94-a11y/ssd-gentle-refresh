@@ -1,4 +1,6 @@
-# SSD Gentle Refresh 15.0.3 • First measurements
+# SSD Gentle Refresh 15.0.4 • First measurements
+
+> **Local v15.0.4 is unreleased.** A VirusTotal report for the v15.0.3 EXE showed three detections, including Microsoft. Avoid running that EXE pending review and keep Windows protections enabled. [Test scope](TESTS_15_0_4.md)
 
 **[Watch the 47-second Wizard demo](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/main/assets/videos/wizard-v15.0.3-en.mp4)** · English MP4, 2.2 MB. Follow a simulated 16 GiB scan, review three files totaling 4 GiB and compare their read speeds after refresh.
 
