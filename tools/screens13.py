@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 s=(root/'tests/test_ui_100.py').read_text('utf-8-sig')
 exec(s[s.index('class MockUI'):s.index('w=webview.create_window')])
 m=MockUI()
-code=next((root/'src').glob('ssd*15.0.4*.py')).read_text('utf8')
+code=next((root/'src').glob('ssd*15.0.5*.py')).read_text('utf8')
 ui=next(ast.literal_eval(x.value) for x in ast.parse(code).body if isinstance(x,ast.Assign) and getattr(x.targets[0],'id',None)=='HTML_UI')
 english='--english' in sys.argv
 out=root/'docs'/'v13_2_1'
@@ -21,7 +21,7 @@ post=[None if not a else [a[0]*(.025 if i%7 else .7) if i%29 else 45,0,a[2]] for
 delta=[None if not a else [round(a[0]-b[0],1),0,a[2]] for a,b in zip(pre,post)]
 v['cells']=pre
 effect=dict(total=24,sha=24,mapped=24,allocation=24,verified=24,eligible=24,recovered=20,improved=2,slow=1,regressed=1,unknown=0,longterm=0,gain=46.2,bytes=6*2**30,details=[])
-data=dict(get_init_info=dict(m.get_init_info(),version='15.0.4',stable=True,can_install=True,admin=False,privileges={}),lab_options=m.lab_options(),lab_view=v,comparison12=dict(effect=effect,panels=[pre,post,delta]),calibration=dict(avg=4375,p5=2625,median=8750,count=39,reference=11240))
+data=dict(get_init_info=dict(m.get_init_info(),version='15.0.5',stable=True,can_install=True,admin=False,privileges={}),lab_options=m.lab_options(),lab_view=v,comparison12=dict(effect=effect,panels=[pre,post,delta]),calibration=dict(avg=4375,p5=2625,median=8750,count=39,reference=11240))
 errors=[]
 with sync_playwright() as pw:
  br=pw.chromium.launch(channel='msedge',headless=True)
@@ -35,7 +35,6 @@ with sync_playwright() as pw:
  page.evaluate('''()=>{xo.calibrate12=true;applyUiMode('ez');state.lastDrives=['D','C','G'].map((l,i)=>({drive:l+':'+String.fromCharCode(92),temp_c:44+i,free_gb:800,used_pct:56,health_pct:99,model:i==2?'Lexar NM790':'Crucial T700',bus_type:'NVMe',pcie_cur_gen:5,pcie_cur_width:4}));window.pywebview.api={wizard_check:async (target,guid,version)=>({version,guid,space:true,smart:'ok',temp:44,free:800*2**30}),ez_volume:async p=>({root:p,system:p.startsWith('C'),guid:p}),poll_state:async()=>({}),set_ui_mode:async()=>{}};selectDrive(state.lastDrives[0].drive)}''')
  page.wait_for_timeout(550);page.evaluate("document.querySelectorAll('.toast').forEach(x=>x.style.display='none')")
  print(errors,page.locator('#guide13').inner_text()[:250])
- page.evaluate("if(!document.body.classList.contains('festive13'))holiday13Toggle()")
  page.set_viewport_size(dict(width=1380,height=1000))
  if english:
   page.evaluate("()=>{state.lang='en';applyStaticI18n();wRefresh()}")
@@ -45,10 +44,6 @@ with sync_playwright() as pw:
    assert 'Průvodce' not in page.locator('#guide13').inner_text()
   page.screenshot(path=out/(step+('-en' if english else '')+'.png'))
  capture('start13')
- page.click('#holiday13')
- assert not page.evaluate("document.body.classList.contains('festive13')||document.body.classList.contains('sky131')")
- page.click('#holiday13')
- assert page.evaluate("document.body.classList.contains('festive13')")
  page.evaluate("""()=>{
  clearTimeout(state.pollTimer);state.running=false;state.ready=true;state.lastInitInfo.admin=true;
  window.writes=0;window.runs=0;window.armed=false;
@@ -143,23 +138,7 @@ with sync_playwright() as pw:
   for width in [1020,1244,1600]:
    page.set_viewport_size(dict(width=width,height=820))
    page.wait_for_timeout(120)
-   assert page.evaluate('''()=>{
-    const r=id=>document.querySelector(id).getBoundingClientRect(),l=r('#garland13'),f=r('#sky131'),t=r('.topbar');
-    const layout=()=>['.topbar','.brand','.top-actions','#holiday13'].map(id=>r(id).toJSON());
-    const before=JSON.stringify(layout());
-    const b=r('#holiday13'),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2).closest('#holiday13');
-    holiday13Toggle();
-    const same=before===JSON.stringify(layout());
-    holiday13Toggle();
-    return hit&&same&&l.width>0&&f.width>0&&l.right<=f.left+0.5&&Math.abs(l.width+f.width-t.width)<4&&f.top<b.top&&f.bottom>b.bottom
-   }''')
-   page.wait_for_timeout(240)
-   if mode=='advanced' and width==1244:page.locator('.topbar').screenshot(path=out/'holiday-pro.png')
- page.emulate_media(reduced_motion='reduce')
- page.wait_for_function("!document.body.classList.contains('sky131')")
- assert page.locator('#garland13').is_visible()
- page.emulate_media(reduced_motion='no-preference')
- page.wait_for_function("document.body.classList.contains('sky131')")
+   assert page.locator(".topbar").is_visible()
  page.set_viewport_size(dict(width=1280,height=790))
  page.evaluate("selectDrive(state.lastDrives[0].drive)")
  page.wait_for_timeout(450)

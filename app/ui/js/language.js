@@ -2,9 +2,6 @@ function applyStaticI18n() {
   for(const [selector,caption] of [['.ui-mode-switch',t('language.mode')],['.lang-switch:not(.ui-mode-switch)',t('language.language')],['#ezDrive',t('language.drive')],['#lab20 button[aria-label]',t('wizard.close')]]){
     document.querySelector(selector)?.setAttribute('aria-label',caption)
   }
-  if(state.ready)fireworks131();
-  $('holiday13').title=t('language.christmas_theme_lights_fireworks');
-  $('holiday13').setAttribute('aria-label',$('holiday13').title);
   $('scanAllFiles').textContent=t('language.scan_all_files_read_only');
   $('scanAllFiles').title=t('language.includes_windows_small_files_always_limited_70');
   $('updateNow11').textContent=t('language.updates');

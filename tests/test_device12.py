@@ -55,7 +55,8 @@ class Device(unittest.TestCase):
             for theme in ['light','dark']:m.apply_win11_frame_theme('test',theme,True)
             self.assertTrue(dwm.DwmSetWindowAttribute.called)
     def test_start(self):
-        view=MagicMock()
+        view=MagicMock(WebViewException=ValueError)
+        self.enterContext(patch.dict(os.environ,LOCALAPPDATA=str(self.home)))
         api=MagicMock(_theme='light',_admin_mode=False)
         with patch.dict(sys.modules,webview=view),patch.object(m,'RefreshBackendAPI',return_value=api),patch.object(m.tempfile,'gettempdir',return_value=str(self.home)),patch.object(m.ctypes,'windll'),patch.object(m.threading,'Thread'),patch.object(sys,'argv',['candidate']):
             m.main()
@@ -63,9 +64,15 @@ class Device(unittest.TestCase):
             self.assertTrue(view.start.called)
             self.assertTrue(api._shutdown_graceful.called)
             self.assertTrue(api._after_exit.called)
-            view.start.side_effect=[TypeError(),None]
+            view.start.side_effect=[PermissionError("profile denied"),None]
             m.main()
             self.assertEqual(view.start.call_count,3)
+            self.assertEqual(Path(view.start.call_args.kwargs['storage_path']).parent,self.home)
+            # Never launch a second UI for a programming error in the pinned backend.
+            view.start.side_effect=TypeError("unexpected backend error")
+            with self.assertRaises(SystemExit),patch.object(m,'user32'):
+                m.main()
+            self.assertEqual(view.start.call_count,4)
     def test_game_catalog(self):
         game=self.home/'steamapps/common/example'
         game.mkdir(parents=True)

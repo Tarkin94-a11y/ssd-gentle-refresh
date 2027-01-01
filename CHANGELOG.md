@@ -1,5 +1,12 @@
 # Changelog
 
+## v15.0.5 · WebView2 startup recovery
+
+- Validate a unique local WebView2 profile for each launch and retry once in a temporary directory if startup fails. Report the failing paths and error codes in Czech or English.
+- Remove the seasonal toolbar button, lights, fireworks and related settings. Light and dark themes remain available.
+
+- [Test results and limits](docs/TESTS_15_0_5.md) · [English guide](docs/GUIDE_15_EN.md) · [Český návod](docs/GUIDE_15_CS.md)
+
 ## v15.0.4
 
 - Choose a minimum file size in Wizard → Target. Automatic keeps 4 MiB on Windows volumes and 8 MiB elsewhere. Choose all non-empty files, 1, 16, 64 MiB or a custom whole number. A change invalidates the previous Wizard selection. Refresh uses the confirmed scan queue with all safeguards and the write cap intact.

@@ -48,6 +48,9 @@ jobs:
       - run: python -m coverage run --source=src tools/regression.py
       - run: python -m coverage report
       - run: python -X utf8 tests/test_ui_100.py
+      - name: WebView2 control replacement with injected first failure
+        timeout-minutes: 2
+        run: python -X utf8 tools/webview_retry_smoke.py
       - run: python -X utf8 -m coverage run --source=src --append tools/probe.py
       - run: python -X utf8 tools/probe.py --modules
       - run: python -X utf8 -m coverage run --source=src --append tools/calibration_scan.py

@@ -74,6 +74,7 @@ backup/protection
 core/trim
 core/backend
 ui/tray
+ui/webview_profile
 main
 """.split()
 def portable_unit(name):
