@@ -4,7 +4,7 @@
 
 <h1 align="center">SSD Gentle Refresh</h1>
 
-> **v15.0.5** · **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](docs/TESTS_15_0_5.md)
+> **v16.0** · **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](docs/TESTS_16_0.md)
 
 <p align="center">
   <strong>Které soubory se z tvého SSD čtou pomalu?</strong><br />
@@ -13,33 +13,33 @@
 
 <p align="center">
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest"><img alt="Stáhnout pro Windows" src="https://img.shields.io/badge/St%C3%A1hnout-Windows_10%2F11_x64-087f72?style=for-the-badge" /></a>
-  <a href="docs/GUIDE_15_CS.md"><img alt="První měření" src="https://img.shields.io/badge/N%C3%A1vod-Prvn%C3%AD_m%C4%9B%C5%99en%C3%AD-0969da?style=for-the-badge" /></a>
-  <a href="https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/main/assets/videos/wizard-v15.0.3-en.mp4"><img alt="Video v angličtině · 47 s · simulovaná data" src="https://img.shields.io/badge/Video_EN-47_s_%C2%B7_simulace-0f766e?style=for-the-badge" /></a>
+  <a href="docs/GUIDE_16_CS.md"><img alt="První měření" src="https://img.shields.io/badge/N%C3%A1vod-Prvn%C3%AD_m%C4%9B%C5%99en%C3%AD-0969da?style=for-the-badge" /></a>
+  <a href="https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/main/assets/videos/wizard-v15.0.3-en.mp4"><img alt="Video v angličtině · 47 s · simulovaná data" src="https://img.shields.io/badge/Video_EN-47_s_%C2%B7_simulace-0f766e?style=for-the-badge" /></a> (v15.0.3)
 </p>
 
 <p align="center">
   Windows 10/11 x64 · <a href="LICENSE">GPL-3.0-only</a> · Přenosné EXE · Výchozí režim offline · NVMe / SATA / USB<br />
   <a href="README.md">English README</a> ·
   <a href="CHANGELOG.md">Novinky</a> ·
-  <a href="docs/TESTS_15_0_5.md">Výsledky testů</a> ·
+  <a href="docs/TESTS_16_0.md">Výsledky testů</a> ·
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions">Diskuse</a>
 </p>
 
 **Začni měřením bez přepisu souborů.** V této ukázce Průvodce přečetl 16 GiB a našel tři pomalé soubory. Jejich obnova by znamenala odhadem 4 GiB zápisů. Můžeš skončit u měření, nastavit limit zápisů nebo vybrat jednotlivé soubory v režimu Pro.
 
-[![Výsledek měření se třemi pomalými soubory a odhadem zápisů](assets/screenshots/v15.0.3/cs/wizard.png)](assets/screenshots/v15.0.3/cs/wizard.png)
+![Nastavení průvodce](assets/screenshots/v16.0/cs/wizard.png)
 
-*Všechny snímky zachycují v15.0.3 s ukázkovými daty. Skutečné rychlosti i přínos obnovy závisí na disku a jeho zatížení.*
+*Všechny snímky zachycují v16.0 s ukázkovými daty. Skutečné rychlosti i přínos obnovy závisí na disku a jeho zatížení.*
 
 ## Proč se starší soubory někdy čtou pomaleji?
 
 Benchmark může ukázat vysokou rychlost, a přesto se jeden herní archiv načítá pomalu. V paměti NAND se časem může změnit napětí, podle kterého řadič rozlišuje uložené hodnoty. Pokud oprava chyb při prvním čtení nestačí, řadič může stejná data přečíst znovu s jiným nastavením. Výsledná data mohou být správná, jen na ně čekáš déle.
 
-**Zkus stejnou složku změřit dvakrát v klidu.** Všímej si, zda se propad opakuje u stejných souborů. Rychlost ovlivňuje i teplota a práce na pozadí. [Jak výsledky vyhodnotit](docs/GUIDE_15_CS.md#retention)
+**Zkus stejnou složku změřit dvakrát v klidu.** Všímej si, zda se propad opakuje u stejných souborů. Rychlost ovlivňuje i teplota a práce na pozadí. [Jak výsledky vyhodnotit](docs/GUIDE_16_CS.md#retention)
 
 ## První měření
 
-1. [Stáhni EXE a soubor .sha256](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest) ze stejného vydání a [ověř kontrolní součet](docs/GUIDE_15_CS.md). EXE zatím nemá digitální podpis a instalace přímo z aplikace je vypnutá. Ochrany Windows ponech zapnuté.
+1. [Stáhni EXE a soubor .sha256](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest) ze stejného vydání a [ověř kontrolní součet](docs/GUIDE_16_CS.md). EXE zatím nemá digitální podpis a instalace přímo z aplikace je vypnutá. Ochrany Windows ponech zapnuté.
 2. **V horní liště vyber Průvodce.** Při prvním spuštění se otevře režim Pro. Vyber menší složku a spusť Scan. Průvodce zkontroluje disk a navrhne nastavení.
 3. **Prohlédni si nálezy.** Oranžové sloupce označují skupiny s pomalým čtením. Skutečný rozsah měření zjistíš podle počtu přečtených bajtů a přeskočených souborů. Obnovu musíš potvrdit.
 4. **Porovnej výsledek.** Po obnově můžeš znovu změřit dotčené soubory a naplánovat pozdější kontrolu, abys zjistil, jak dlouho zlepšení vydrželo.
@@ -52,8 +52,6 @@ Benchmark může ukázat vysokou rychlost, a přesto se jeden herní archiv nač
 
 V **Benchmarku** vyber pomalou oblast. Pokud máš odpovídající mapu z měření souborů na NTFS, Pro zobrazí soubory, které do oblasti zasahují. V ukázce jde o archiv `textures.pak`. Výběr ve frontě můžeš zúžit bez spuštění obnovy. Benchmark vyžaduje správce a čte fyzický disk napříč oddíly.
 
-[![Dvě měření a nalezený herní archiv](assets/screenshots/v15.0.3/cs/benchmark.png)](assets/screenshots/v15.0.3/cs/benchmark.png)
-
 ## Co najdeš v režimu Pro
 
 | Co tě zajímá | Kam se podívat |
@@ -64,7 +62,9 @@ V **Benchmarku** vyber pomalou oblast. Pokud máš odpovídající mapu z měře
 | Vyplatí se obnova? | **Obnova** odhadne čas ušetřený při jednom čtení a umožní omezit objem logických zápisů. Selektivní přesun NTFS se může zaměřit na pomalé části souboru. |
 | Vydrželo zlepšení? | **Heatmapa** ukáže stav před obnovou, po ní i rozdíl. V **Historii** sleduj opakovaná měření a následné kontroly až po 180 dnech. |
 
-[![Přehled disků a zkratky v režimu Pro](assets/screenshots/v15.0.3/cs/overview.png)](assets/screenshots/v15.0.3/cs/overview.png)
+[![Přehled disků a zkratky v režimu Pro](assets/screenshots/v16.0/cs/overview.png)](assets/screenshots/v16.0/cs/overview.png)
+
+![Scan s ukázkovými výsledky](assets/screenshots/v16.0/cs/scan.png)
 
 ## Jak sdílet výsledky
 
@@ -72,19 +72,17 @@ Po měření nebo obnově zvol **Sdílet výsledky**. Zkontroluj anglický souhr
 
 [Opakovaná měření](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/2) · [Výsledky obnovy](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/3) · [Návrhy funkcí](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/4) · [Časté dotazy](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/5) · [Anketa o SSD](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/7)
 
-![Náhled souhrnu z ukázkového měření](assets/screenshots/v15.0.3/cs/community.png)
-
 **Průvodce → Cíl → Minimální velikost souboru.** Automatika použije 4 MiB na systémovém svazku a 8 MiB jinde. Vyber 1, 16 nebo 64 MiB, všechny neprázdné soubory (0 MiB) nebo vlastní celé číslo v MiB. Například 16 MiB zahrne i soubor o velikosti přesně 16 MiB. Menší soubory mohou měření prodloužit a zkreslit. Po změně spusť nový Scan. Refresh pracuje jen s nalezenou frontou po potvrzení. Výluky a limit zápisu zůstávají v platnosti. Volba platí pro tuto relaci a nemění režim Pro ani Quick Scan.
 
-**Novinky ve v15.0.5** · Aplikace ověří přístup ke složce WebView2. Při chybě inicializace zkusí nový profil v dočasné složce. Odstranili jsme vánoční efekty i jejich tlačítko.
+**Novinky ve v16.0** · Průvodce i režim Pro mají nový světlý vzhled Silica. V přehledu zkontroluj model disku a teplotu, na kartě Scan pak nastavení měření. Přepínač motivu jsme odstranili.
 
-## Jak jsme otestovali v15.0.5
+## Jak jsme otestovali v16.0
 
 - **696 regresních testů** prošlo v modulární aplikaci i v samostatném skriptu.
-- Prošlo **542 kontrol rozhraní WebView2**, 67 samostatných importů a kontrola spuštění výsledného EXE.
+- Prošlo **544 kontrol rozhraní WebView2**, 67 samostatných importů a kontrola spuštění výsledného EXE.
 - Při simulovaných operacích jsme ověřili přerušení, selhání zápisu žurnálu i zastaralé mapy disků. Součástí těchto testů nebyla obnova živého systému, fyzický benchmark ani TRIM.
 
-Na vývoji a revizích se podílely OpenAI Codex a Google Gemini. Podrobnosti najdeš v [testovacím reportu](docs/TESTS_15_0_5.md) a [záznamu sestavení pro Windows](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml).
+Na vývoji a revizích se podílely OpenAI Codex a Google Gemini. Podrobnosti najdeš v [testovacím reportu](docs/TESTS_16_0.md) a [záznamu sestavení pro Windows](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml).
 
 ## Výběr metody
 
@@ -125,7 +123,7 @@ Limit zápisu sleduje logický objem operací aplikace. Ověření clusterů se 
 
 ## Návody a podpora
 
-[První měření](docs/GUIDE_15_CS.md) · [Technická specifikace](docs/TECHNICAL_SPEC_CS.txt) · [Přehled vydání](docs/RELEASES_CS.md) · [Archiv postupů pro starší verze](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v15.0.1/README_CS.md) · [Sestavení ze zdroje](docs/BUILD_12.md)
+[První měření](docs/GUIDE_16_CS.md) · [Technická specifikace](docs/TECHNICAL_SPEC_CS.txt) · [Přehled vydání](docs/RELEASES_CS.md) · [Archiv postupů pro starší verze](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/blob/v15.0.1/README_CS.md) · [Sestavení ze zdroje](docs/BUILD_12.md)
 
 [Bezpečnost](SECURITY.md) · [Soukromí](PRIVACY.md) · [Podepisování](CODE_SIGNING.md) · [Odinstalace](docs/UNINSTALL.md)
 

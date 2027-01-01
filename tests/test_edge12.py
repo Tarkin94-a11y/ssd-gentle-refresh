@@ -126,7 +126,7 @@ class Edges(unittest.TestCase):
         with patch.object(m,'game_guard',return_value=False):
             self.assertFalse(self.a.game_selection([]).get('game_root'))
         with patch.object(m,'_app_binary',return_value=self.home/'other.exe'):
-            self.assertIn('error',self.a.install_update('v15.1','a'*64))
+            self.assertIn('error',self.a.install_update('v16.1','a'*64))
         self.a._running=True
         self.assertIn('error',self.a.probe_drive_threshold(str(self.home)))
         self.assertIn('error',self.a.verify_refresh('bad'))
@@ -157,7 +157,7 @@ class Edges(unittest.TestCase):
         stable.write_bytes(b'old')
         new=self.home/'next.exe'
         new.write_bytes(b'new')
-        info=dict(m._binary_info(new),newer=True,tag='v15.1')
+        info=dict(m._binary_info(new),newer=True,tag='v16.1')
         with patch.object(m,'_app_binary',return_value=stable),patch.object(m,'latest_release',return_value=info),patch.object(m,'_cached_release',return_value=new),patch.object(m.threading,'Timer',side_effect=RuntimeError('timer')):
             self.assertIn('error',self.a.install_update(info['tag'],'bad'))
             self.assertIn('error',self.a.install_update(info['tag'],info['sha256'],on_exit=True))

@@ -18,7 +18,7 @@ const state = {
   saveCfgTimer: null,
   running: false,
   paused: false,
-  theme: "dark",
+  theme: "light",
   uiMode: "advanced",
   graphVer: -1,
   points: [],

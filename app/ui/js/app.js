@@ -73,12 +73,7 @@ async function pollLoop() {
 async function initApp() {
   if (state.ready) return;
   state.ready = true;wPaint();
-  try {
-    const savedTheme = localStorage.getItem("ssd_gr_theme");
-    applyTheme(savedTheme === "light" ? "light" : "dark", false);
-  } catch (_) {
-    applyTheme("dark", false);
-  }
+  applyTheme();
   try {
     const savedLang = localStorage.getItem("ssd_gr_lang");
     if (savedLang === "en" || savedLang === "cs") state.lang = savedLang;
@@ -89,15 +84,13 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((t('app.init_error')) + e, "err");
-    info = { version: "15.0.5", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "16.0", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   restore11(info.layout11);
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
-  if (info.theme === "light" || info.theme === "dark") applyTheme(info.theme, false);
   applyUiMode(info.ui_mode === "ez" ? "ez" : "advanced", false);
   $("verLabel").textContent = "v" + info.version;
-  window.pywebview.api.set_theme(state.theme);
   state.lastDrives = info.drives || [];
   manualProfile=info.last_config?.manual_profile===true;
   applySavedConfig(info.last_config);

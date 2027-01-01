@@ -115,7 +115,7 @@ class RefreshBackendAPI(
         self._progress: Dict[str, Any] = self._empty_progress()
         self._config_data: Dict[str, Any] = self._load_config_file()
         self._lang: str = normalize_lang(self._config_data.get("lang", DEFAULT_LANG))
-        self._theme: str = "light" if self._config_data.get("theme") == "light" else "dark"
+        self._theme: str = "light"
         self._ui_mode: str = "ez" if self._config_data.get("ui_mode") == "ez" else "advanced"
         self._status = _tr(self._lang, "Připraveno.", "Ready.")
         self._opt20=x_manifest(self)
