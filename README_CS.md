@@ -4,7 +4,7 @@
 
 <h1 align="center">SSD Gentle Refresh</h1>
 
-> **Lokální náhled v15.0.5** · **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](docs/TESTS_15_0_5.md)
+> **v15.0.5** · **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](docs/TESTS_15_0_5.md)
 
 <p align="center">
   <strong>Které soubory se z tvého SSD čtou pomalu?</strong><br />
@@ -76,13 +76,15 @@ Po měření nebo obnově zvol **Sdílet výsledky**. Zkontroluj anglický souhr
 
 **Průvodce → Cíl → Minimální velikost souboru.** Automatika použije 4 MiB na systémovém svazku a 8 MiB jinde. Vyber 1, 16 nebo 64 MiB, všechny neprázdné soubory (0 MiB) nebo vlastní celé číslo v MiB. Například 16 MiB zahrne i soubor o velikosti přesně 16 MiB. Menší soubory mohou měření prodloužit a zkreslit. Po změně spusť nový Scan. Refresh pracuje jen s nalezenou frontou po potvrzení. Výluky a limit zápisu zůstávají v platnosti. Volba platí pro tuto relaci a nemění režim Pro ani Quick Scan.
 
-## Jak jsme otestovali v15.0.4
+**Novinky ve v15.0.5** · Aplikace ověří přístup ke složce WebView2. Při chybě inicializace zkusí nový profil v dočasné složce. Odstranili jsme vánoční efekty i jejich tlačítko.
 
-- **689 regresních testů** prošlo v modulární aplikaci i v samostatném skriptu.
-- Prošlo **542 kontrol rozhraní WebView2**, 66 samostatných importů a kontrola spuštění výsledného EXE.
+## Jak jsme otestovali v15.0.5
+
+- **696 regresních testů** prošlo v modulární aplikaci i v samostatném skriptu.
+- Prošlo **542 kontrol rozhraní WebView2**, 67 samostatných importů a kontrola spuštění výsledného EXE.
 - Při simulovaných operacích jsme ověřili přerušení, selhání zápisu žurnálu i zastaralé mapy disků. Součástí těchto testů nebyla obnova živého systému, fyzický benchmark ani TRIM.
 
-Na vývoji a revizích se podílely OpenAI Codex a Google Gemini. Podrobnosti najdeš v [testovacím reportu](docs/TESTS_15_0_4.md) a [záznamu sestavení pro Windows](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml).
+Na vývoji a revizích se podílely OpenAI Codex a Google Gemini. Podrobnosti najdeš v [testovacím reportu](docs/TESTS_15_0_5.md) a [záznamu sestavení pro Windows](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml).
 
 ## Výběr metody
 

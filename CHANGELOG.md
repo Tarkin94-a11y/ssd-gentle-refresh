@@ -1,9 +1,11 @@
 # Changelog
 
-## v15.0.5 (unreleased)
+## v15.0.5 · WebView2 startup recovery
 
 - Validate a unique local WebView2 profile for each launch and retry once in a temporary directory if startup fails. Report the failing paths and error codes in Czech or English.
 - Remove the seasonal toolbar button, lights, fireworks and related settings. Light and dark themes remain available.
+
+- [Test results and limits](docs/TESTS_15_0_5.md) · [English guide](docs/GUIDE_15_EN.md) · [Český návod](docs/GUIDE_15_CS.md)
 
 ## v15.0.4
 
