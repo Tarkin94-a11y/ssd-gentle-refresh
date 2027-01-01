@@ -93,4 +93,4 @@ class WebViewStartup(unittest.TestCase):
     def test_plain_ui(self):
         for marker in ('holiday13','holidayStage','fireworks131','sgr_festive13','garland13'):
             self.assertNotIn(marker,m.HTML_UI)
-        self.assertIn('btnTheme',m.HTML_UI)
+        self.assertNotIn('btnTheme',m.HTML_UI)

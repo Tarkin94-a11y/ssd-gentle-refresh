@@ -1,5 +1,16 @@
 # Changelog
 
+## v16.0 · Silica
+
+- Wizard and Pro share a single light interface. A saved dark preference from an older release no longer switches the theme at startup.
+- The overview groups shortcuts and shows the drive model, capacity and available health and temperature readings alongside a bus illustration. Use the actual model and drive letter to confirm the target.
+- Updated chart colors, spacing and compact layouts. The previous navigation, scan thresholds, refresh methods and confirmation steps are unchanged.
+- Updated the portable script, Windows executable metadata, update tests and illustrated guides. Screenshots use simulated data.
+
+[English guide](docs/GUIDE_16_EN.md) · [Czech guide](docs/GUIDE_16_CS.md) · [Test scope](docs/TESTS_16_0.md)
+
+![Silica overview](assets/screenshots/v16.0/en/overview.png)
+
 ## v15.0.5 · WebView2 startup recovery
 
 - Validate a unique local WebView2 profile for each launch and retry once in a temporary directory if startup fails. Report the failing paths and error codes in Czech or English.

@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="cs" data-theme="dark">
+<html lang="cs" data-theme="light">
 <head>
 <meta charset="utf-8">
 <!-- pywebview generates bridge functions at runtime. Keep content and connections local. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v15.0.5</title>
+<title>SSD Gentle Refresh v16.0</title>
 <style>
 /* @include css/theme.css */
 /* @include css/controls.css */
@@ -26,7 +26,7 @@
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v15.0.5</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v16.0</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">{{brandSub}}</div>
       </div>
     </div>
@@ -46,7 +46,6 @@
       </div>
       <button type="button" class="btn btn-icon" id="communityBtn" onclick="openCommunity153()" aria-label="Community"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 4h15v11H9l-5 4v-4H3zM20 9h2v11l-4-3h-6"/><path d="M6 9h2m2 0h2m2 0h2"/></svg></button>
       <button id="btnTray" type="button" class="btn btn-icon" data-i18n-title="trayTitle" aria-label="{{trayTitle}}" onclick="hideTray14()"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11m-5-5 5 5 5-5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg></button>
-      <button id="btnTheme"   class="btn btn-icon" data-i18n-title="themeTitle" title="{{themeTitle}}" onclick="toggleTheme()"></button>
       <button id="btnDiag" class="btn btn-sm" data-i18n="btnDiag" data-i18n-title="btnDiagTitle" title="{{initial.btnDiagTitle}}" onclick="openDiagnostics()">{{btnDiag}}</button>
       <button id="btnRefreshDrives" class="btn btn-sm" data-i18n="btnDrives" data-i18n-title="btnDrivesTitle" title="{{btnDrivesTitle}}" onclick="refreshDrives()">{{btnDrives}}</button>
     </div>
@@ -485,6 +484,7 @@
 /* @include css/pro.css */
 /* @include css/navigation.css */
 /* @include css/community.css */
+/* @include css/silica.css */
 </style>
 <dialog id="community153" aria-labelledby="communityTitle153"></dialog>
 <dialog id="review6" style="max-height:85vh;overflow:auto;color:var(--text);background:var(--surface);margin:auto;width:min(640px,92vw);border:1px solid var(--border);padding:24px;border-radius:16px;line-height:1.75"></dialog><dialog id="lab20" aria-label="SSD Lab"><div class="xline"><strong style="font-size:20px">SSD Lab</strong><span id="xstate" style="flex:1"></span><button class="btn" onclick="$('lab20').close()" aria-label="Close">✕</button></div><nav id="xnav"></nav><div id="xbody"></div><div id="xnote" role="status"></div><div id="xfoot" class="xline"></div></dialog>

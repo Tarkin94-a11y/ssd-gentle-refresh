@@ -87,7 +87,7 @@ class PreferencesAPI:
         return {
             "version": 1,
             "lang": DEFAULT_LANG,
-            "theme": "dark",
+            "theme": "light",
             "ui_mode": "advanced",
             "last": {
                 "manual_profile": False,
@@ -123,8 +123,6 @@ class PreferencesAPI:
             if isinstance(raw, dict):
                 if raw.get("lang") in SUPPORTED_LANGS:
                     data["lang"] = str(raw["lang"])
-                if raw.get("theme") in ("dark", "light"):
-                    data["theme"] = str(raw["theme"])
                 if raw.get("ui_mode") in ("ez", "advanced"):
                     data["ui_mode"] = str(raw["ui_mode"])
                 data["setup111"] = raw.get("setup111") is True
@@ -256,7 +254,7 @@ class PreferencesAPI:
         return {"ok": True, "ui_mode": m}
 
     def set_theme(self, theme: str) -> Dict[str, Any]:
-        t = "light" if theme == "light" else "dark"
+        t = "light"
         with self._lock:
             self._commit_config1322(theme=t)
             self._theme = t

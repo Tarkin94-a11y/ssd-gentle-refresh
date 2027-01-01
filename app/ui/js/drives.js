@@ -1,3 +1,23 @@
+function mkDisk(i, d) {
+  if (d.media_type === "HDD") return "";
+  const bus = String(d.bus_type || "").toUpperCase();
+  if (bus === "NVME") return '<svg class="diskArt" aria-hidden="true" viewBox="0 0 170 128"><g transform="translate(29 9) rotate(29) skewX(-15)"><rect width="156" height="43" rx="5" fill="#263951"/><path d="M1 40h154" stroke="#799bb1" stroke-width="2"/><path d="M151 3v26m0 4v5" stroke="#d7ad53" stroke-width="10"/><circle cx="7" cy="21" r="4" stroke="#d7ad53" fill="#c6ddea"/><path d="M16 5h36v30H16zM57 5h36v30H57zM104 6h30v28h-30z" fill="#142234" stroke="#526982"/><path d="M108 12h22m-22 4h22m-22 4h15" stroke="#afbecd"/></g></svg>';
+  return `<svg class="diskArt" aria-hidden="true" viewBox="0 0 170 128">
+<defs>
+<linearGradient id="top${i}" x2=".95" y2=".6"><stop stop-color="#f8ffff"/><stop offset=".32" stop-color="#d8e3ec"/><stop offset=".7" stop-color="${['#acbac9','#77a3ce','#91b8b2'][i%3]}"/><stop offset="1" stop-color="#d5dde7"/></linearGradient>
+<linearGradient id="rim${i}"><stop stop-color="#657683"/><stop offset=".43" stop-color="#8d9bac"/><stop offset=".48" stop-color="#edf6fa"/><stop offset=".53" stop-color="#637281"/><stop offset=".94" stop-color="#455264"/><stop offset="1" stop-color="#8698a6"/></linearGradient>
+<linearGradient id="strip${i}"><stop stop-color="#222c35"/><stop offset="1" stop-color="#566676"/></linearGradient>
+</defs>
+<g transform="translate(82 14) scale(1 .60) rotate(38)">
+${Array.from({length:12},(_,k)=>`<rect x="${k*.62}" y="${k*.79}" width="98" height="118" rx="14" fill="url(#rim${i})"/>`).join('')}
+<rect width="98" height="118" rx="14" fill="url(#top${i})" stroke="white" stroke-width="1.5"/>
+<rect x="4" y="4" width="90" height="110" rx="11" fill="none" stroke="#64788c" stroke-opacity=".23"/>
+${Array.from({length:17},(_,j)=>`<path d="M12 ${16+j*4}h74" stroke="#486078" opacity=".22" stroke-width="1.2"/><path d="M12 ${17+j*4}h74" stroke="white" opacity=".48"/>`).join('')}
+<rect x="12" y="89" width="74" height="16" rx="5" fill="url(#strip${i})"/>
+<rect x="70" y="95" width="10" height="4" rx="2" fill="#70ffcc"/>
+<text x="18" y="101" font-size="10" font-family="Segoe UI" font-weight="600" fill="white" letter-spacing="2">${bus.includes("USB") ? "USB" : "SSD"}</text></g></svg>`;
+}
+
 function renderDrives(drives) {
   state.lastDrives = drives || [];
   drive15();
@@ -58,14 +78,14 @@ function renderDrives(drives) {
       <div class="drive-card ${isAct ? "active" : ""}" tabindex="0" role="button" data-drive="${escapeHtml(d.drive)}" data-didx="${dIdx}" onmouseenter="showDriveTip(event,Number(this.dataset.didx))" onmousemove="moveDriveTip(event)" onmouseleave="hideDriveTip()" onfocus="showDriveTipEl(this,Number(this.dataset.didx))" onblur="hideDriveTip()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectDrive(this.dataset.drive);}" onclick="selectDrive(this.dataset.drive)">
         <div class="drive-top">
           <div class="drive-letter">${escapeHtml(d.drive)}${d.is_system ? '<span class="drive-tag">OS</span>' : ""}${hddTag}${fsTag}${busTag}${genTag}${fmtTag}${healthWarn}${alignWarn}</div>
-          <div class="drive-temp-wrap">
+        </div>
+        <div class="drive-model"><span class="drive-model-name">${escapeHtml(model)}</span><span class="drive-model-right">${healthPill}<span class="drive-temp-wrap">
             ${extraSensors ? `<span class="drive-temp-sub">${escapeHtml(extraSensors)}</span>` : ""}
             <span class="drive-temp ${tempCls}">${tempTxt}</span>
-          </div>
-        </div>
-        <div class="drive-model"><span class="drive-model-name">${escapeHtml(model)}</span><span class="drive-model-right">${healthPill}${physTxt ? `<span class="drive-phys">${escapeHtml(physTxt)}</span>` : ""}</span></div>
+          </span>${physTxt ? `<span class="drive-phys">${escapeHtml(physTxt)}</span>` : ""}</span></div>
         <div class="bar"><span style="width:${Math.min(100, Math.max(0, d.used_pct || 0))}%"></span></div>
         <div class="drive-cap"><span>${escapeHtml(t("drvUsed", { u: d.used_gb, p: d.used_pct }))}</span><span>${escapeHtml(t("drvFree", { f: d.free_gb }))}</span></div>
+        ${mkDisk(dIdx,d)}
       </div>`;
   }).join("");
   hideDriveTip();

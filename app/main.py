@@ -47,7 +47,7 @@ def main() -> None:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v15.0.5")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v16.0")
     except Exception:
         pass
 
@@ -134,7 +134,7 @@ def main() -> None:
             title = "Python.NET" if "python.runtime" in str(exc).casefold() else "Windows UI"
             msg = profiles.message() if profiles.errors else f"{title} initialization failed.\n{exc}"
             user32.MessageBoxW(None, msg,
-                               "SSD Gentle Refresh v15.0.5", 0x10)
+                               "SSD Gentle Refresh v16.0", 0x10)
         sys.exit(1)
     finally:
         if api._tray is not None:

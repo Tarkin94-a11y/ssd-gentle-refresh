@@ -465,5 +465,8 @@ editMin('32');ok(!$('wScanStart').disabled&&collectConfig().min_size_mb==='32','
 state.applyMode=true;ok(collectConfig().min_size_mb==='32','refresh minimum');
 state.applyMode=false;wiz.scope=wScope();wiz.scan={count:1};wiz.version=state.dryQueueVer;
 chooseMin('auto');ok(!wiz.scan&&collectConfig().min_size_mb==='8','invalidate old selection');
+applyTheme('dark',false);
+ok(document.documentElement.dataset.theme==='light'&&!document.getElementById('btnTheme'),'Silica ignores previous theme');
+ok(mkDisk(5,{bus_type:'USB'}).includes('>USB<')&&!mkDisk(5,{}).includes('undefined')&&!mkDisk(0,{media_type:'HDD'}),'disk illustrations');
 return tests
 })()

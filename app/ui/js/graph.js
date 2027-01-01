@@ -12,7 +12,7 @@ function chartPalette() {
   if (state.theme === "light") {
     return {
       bg: "#fafcff", plot: "#ffffff", grid: "#e3e9f2", axis: "#526074", text: "#141923",
-      avg: "#0284c7", p5: "#d97706", p5Line: "rgba(217,119,6,0.55)",
+      avg: "#1556c7", p5: "#d97706", p5Line: "rgba(217,119,6,0.55)",
       cold: "#ea580c", after: "#059669", err: "#dc2626", thresh: "#dc2626", p5Thresh: "#b45309",
       errOutline: "#141923", afterOutline: "#ecfdf5",
     };
@@ -306,7 +306,7 @@ function renderChartToContext(ctx, w, h, opts = { forExport: false }) {
   if (opts.forExport) {
     ctx.fillStyle = pal.text;
     ctx.font = '700 16px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "15.0.5"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
+    ctx.fillText(`SSD Gentle Refresh v${state.lastInitInfo?.version || "16.0"}  |  ${t("targetLbl", { p: shortenPath(state.targetLabel, 56) })}`, x0, 22);
     ctx.fillStyle = pal.avg;
     ctx.font = '12.5px "Cascadia Code", Consolas, monospace';
     ctx.fillText($("graphSummary").textContent, x0, 42);

@@ -124,7 +124,7 @@ function queue15(){
 }
 function home15(){
  const focused=[...$('home15').querySelectorAll('button')].indexOf(document.activeElement);
- const card=(i,title,note,action)=>'<button class="homeCard15" onclick="'+action+'">'+icon15(i)+'<b>'+title+'　→</b><span>'+note+'</span></button>';
+ const card=(i,title,note,action)=>'<button class="homeCard15" onclick="'+action+'">'+icon15(i)+'<b>'+title+'</b><span>'+note+'</span></button>';
  $('home15').innerHTML='<h2>'+cs15('Přehled disků','Drive overview')+'</h2><div id="homeDrives15"></div><div class="cards15">'+
  card(1,'Benchmark',cs15('Čtení fyzického disku a porovnání rychlostí','Read the physical disk and compare speeds'),'page15(1)')+
  card(2,cs15('Sken souborů','File scan'),cs15('Změřit rychlost souborů a sestavit frontu','Measure file speeds and prepare a queue'),'page15(2)')+
