@@ -72,7 +72,7 @@ async function pollLoop() {
 
 async function initApp() {
   if (state.ready) return;
-  state.ready = true;holiday13Init();initSky131();wPaint();
+  state.ready = true;wPaint();
   try {
     const savedTheme = localStorage.getItem("ssd_gr_theme");
     applyTheme(savedTheme === "light" ? "light" : "dark", false);
@@ -89,7 +89,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((t('app.init_error')) + e, "err");
-    info = { version: "15.0.4", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "15.0.5", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   restore11(info.layout11);

@@ -4,7 +4,7 @@
 
 <h1 align="center">SSD Gentle Refresh</h1>
 
-> **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](docs/TESTS_15_0_4.md)
+> **Local preview v15.0.5** · **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](docs/TESTS_15_0_5.md)
 
 <p align="center">
   <strong>Your SSD benchmarks well. Which files still read slowly?</strong><br />
@@ -21,7 +21,7 @@
   Windows 10/11 x64 · <a href="LICENSE">GPL-3.0-only</a> · Portable EXE · Offline by default · NVMe / SATA / USB<br />
   <a href="README_CS.md">Czech documentation</a> ·
   <a href="CHANGELOG.md">What’s new</a> ·
-  <a href="docs/TESTS_15_0_4.md">Test report</a> ·
+  <a href="docs/TESTS_15_0_5.md">Test report</a> ·
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions">Discussions</a>
 </p>
 

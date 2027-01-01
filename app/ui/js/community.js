@@ -3,7 +3,7 @@ function shareLabel153(){return cs15('Sdílet výsledky','Share results')}
 // Only numbers cross into the user-visible Markdown. No serialized job fields.
 function summary153(r,e){
  const apply=r.mode==='APPLY', s=(apply?r.data?.stats:r.stats)||{};
- const rows=['**SSD Gentle Refresh v15.0.4 · '+(apply?'Refresh':'Scan')+'**'];
+ const rows=['**SSD Gentle Refresh v15.0.5 · '+(apply?'Refresh':'Scan')+'**'];
  function add(label,value,unit=''){
    if(Number.isFinite(value)&&value>=0)rows.push('- '+label+': '+value+unit);
  }

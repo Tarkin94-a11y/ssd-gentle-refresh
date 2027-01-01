@@ -1,9 +1,7 @@
 import ctypes
 import os
 import re
-import shutil
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -11,9 +9,10 @@ from app.core.backend import RefreshBackendAPI
 from app.core.locks import apply_win11_frame_theme
 from app.core.windows import SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, kernel32, user32
 from app.ui.document import HTML_UI
+from app.ui.webview_profile import WebViewProfiles
 from app.updater.install import STABLE_EXE, _app_binary, _prune_updates, _update_worker
 
-def protect_webview(window, document):
+def protect_webview(window, document, profiles=None):
     """The privileged bridge belongs only to the initial NavigateToString document."""
     import base64
     expected = 'data:text/html;charset=utf-8;base64,' + base64.b64encode(document.encode('utf8')).decode('ascii')
@@ -23,6 +22,8 @@ def protect_webview(window, document):
                 args.Cancel = True
         try:
             window.native.webview.NavigationStarting += navigating
+            if profiles is not None:
+                profiles.attach(window, navigating)
         except Exception:
             # No privileged page without its navigation boundary.
             window.native.Close()
@@ -40,29 +41,13 @@ def main() -> None:
     except Exception:
         pass
 
-    wv2_dir = ""
-    for _base in (tempfile.gettempdir(), os.environ.get("LOCALAPPDATA") or ""):
-        if not _base:
-            continue
-        try:
-            cand = tempfile.mkdtemp(prefix="SSDGentleRefresh_WebView2_",dir=_base)
-            wv2_dir = cand
-            break
-        except OSError:
-            continue
-    if not wv2_dir:
-        try:
-            wv2_dir = tempfile.mkdtemp(prefix="SSDGentleRefresh_wv2_")
-        except OSError:
-            wv2_dir = ""
-
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:
         pass
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v15.0.4")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SSDGentleRefresh.v15.0.5")
     except Exception:
         pass
 
@@ -109,7 +94,8 @@ def main() -> None:
         background_color=start_bg,
         hidden=probe,
     )
-    protect_webview(window, HTML_UI)
+    profiles = WebViewProfiles(api._admin_mode, api._lang)
+    protect_webview(window, HTML_UI, profiles)
     api._window = window
 
     def _watch_start():
@@ -140,20 +126,15 @@ def main() -> None:
     ).start()
 
     try:
-        try:
-            if wv2_dir:
-                webview.start(gui="edgechromium", storage_path=wv2_dir, private_mode=False)
-            else:
-                webview.start(gui="edgechromium")
-        except TypeError:
-            if wv2_dir:
-                os.environ["WEBVIEW2_USER_DATA_FOLDER"] = wv2_dir
-            webview.start(gui="edgechromium")
+        profiles.start(webview)
+        if profiles.failed:
+            raise RuntimeError(profiles.message())
     except Exception as exc:
         if not probe and user32 is not None:
             title = "Python.NET" if "python.runtime" in str(exc).casefold() else "Windows UI"
-            user32.MessageBoxW(None, f"{title} initialization failed.\n{exc}",
-                               "SSD Gentle Refresh v15.0.4", 0x10)
+            msg = profiles.message() if profiles.errors else f"{title} initialization failed.\n{exc}"
+            user32.MessageBoxW(None, msg,
+                               "SSD Gentle Refresh v15.0.5", 0x10)
         sys.exit(1)
     finally:
         if api._tray is not None:
@@ -166,8 +147,7 @@ def main() -> None:
             api._after_exit()
         except Exception as exc:
             if not probe and user32 is not None:user32.MessageBoxW(None,str(exc),"SSD Gentle Refresh · Update",0x10)
-        if wv2_dir and os.path.isdir(wv2_dir):
-            shutil.rmtree(wv2_dir, ignore_errors=True)
+        profiles.cleanup()
 
 
 def entrypoint() -> None:
