@@ -16475,6 +16475,12 @@ const I18N = {
     "wizard.windows_volume_v4_fixed_safeguards": "Systémový svazek → V4 s pevnými ochranami.",
     "wizard.selective_block_refresh_enabled_v3": "Selektivní bloková obnova je aktivní → V3.",
     "wizard.data_volume_v1_copy_verification": "Datový svazek → V1 s ověřením kopie.",
+    "wizard.min_file": "Minimální velikost souboru",
+    "wizard.min_auto": "Automaticky",
+    "wizard.min_all": "Všechny neprázdné soubory",
+    "wizard.min_custom": "Vlastní",
+    "wizard.min_error": "Zadej celé číslo od 0 do 1 000 000 000.",
+    "wizard.min_hint": "Platí pro Scan a následnou obnovu. Výluky zůstávají aktivní. U malých souborů může měření trvat déle a být méně přesné.",
     "wizard.why_these_settings": "Proč právě toto nastavení?",
     "wizard.sample_will_be_measured_before_scan_threshold": "Před Scanem změřím vzorek. Zobrazený práh je zatím předběžný.",
     "wizard.adaptive_baseline": " · adaptivní základ",
@@ -17504,6 +17510,12 @@ const I18N = {
     "wizard.windows_volume_v4_fixed_safeguards": "Windows volume → V4 with fixed safeguards.",
     "wizard.selective_block_refresh_enabled_v3": "Selective block refresh is enabled → V3.",
     "wizard.data_volume_v1_copy_verification": "Data volume → V1 with copy verification.",
+    "wizard.min_file": "Minimum file size",
+    "wizard.min_auto": "Automatic",
+    "wizard.min_all": "All non-empty files",
+    "wizard.min_custom": "Custom",
+    "wizard.min_error": "Enter a whole number from 0 to 1,000,000,000.",
+    "wizard.min_hint": "Applies to Scan and subsequent Refresh. Exclusions still apply. Small files can take longer to scan and give less accurate readings.",
     "wizard.why_these_settings": "Why these settings?",
     "wizard.sample_will_be_measured_before_scan_threshold": "A sample will be measured before Scan. This threshold is provisional.",
     "wizard.adaptive_baseline": " · adaptive baseline",
@@ -18203,7 +18215,7 @@ function renderHelp() {
 }
 /* js/wizard.js */
 // The guide presents the existing EZ policy. Only onStartClick can submit a job.
-const wiz={cap:120,step:0,busy:false,scan:null,result:null,approved:false,scope:'',version:-1,stamp:'',estimate:null};
+const wiz={minimum:'auto',customMin:'8',cap:120,step:0,busy:false,scan:null,result:null,approved:false,scope:'',version:-1,stamp:'',estimate:null};
 // Wizard-specific view state. Saved reports are read-only and never enter wiz.scan.
 function wReset(){
  Object.assign(wiz,{reference:null,check:null,readyCheck:null,step:0,scan:null,result:null,estimate:null,approved:false,stamp:'',live:'',effect:null,details:'',maps:null,version:-1,started:'',progress:'',probe:null,scope:'',guid:null})
@@ -18356,7 +18368,32 @@ function wMaps(panels){
  }).join('')+'<p>'+t('wizard.matched_blocks_at_original_positions_green_difference')+'</p>')
 }
 
-function wScope(){return JSON.stringify([$('targetInput').value.trim(),gameState(),!!xo.selective,xo.min_age||0,xo.exclude||'',!!xo.adaptive,!!xo.calibrate12])}
+function wMinimum(system){
+ return wiz.minimum==='auto'?(system?'4':'8'):wiz.minimum==='custom'?wiz.customMin:wiz.minimum
+}
+function wSizeValid(){
+ const n=wMinimum(state.ezVolume?.system);
+ return /^\d+$/.test(n)&&Number(n)<=1000000000
+}
+function wSizeChange(value,custom=false){
+ if(wiz.busy||state.running||wiz.step!==0)return;
+ if(custom)wiz.customMin=value;
+ else wiz.minimum=value;
+ wInvalidate();
+ if(custom){
+  $('wScanStart').disabled=!wSizeValid()||!state.ready;
+  $('wSizeError').hidden=wSizeValid()
+ }else wRefresh()
+}
+function wSizePicker(system){
+ const disabled=wiz.busy?' disabled':'';
+ const opts=[['auto',t('wizard.min_auto')+' ('+(system?4:8)+' MiB)'],['0',t('wizard.min_all')],...['1','16','64'].map(n=>[n,n+' MiB']),['custom',t('wizard.min_custom')]];
+ return '<div class="wTools"><label>'+t('wizard.min_file')+' <select class="input" style="width:auto;max-width:100%" id="wMinSize" onchange="wSizeChange(this.value)"'+disabled+'>'+
+ opts.map(([v,label])=>'<option value="'+v+'"'+(wiz.minimum===v?' selected':'')+'>'+xe(label)+'</option>').join('')+'</select></label>'+
+ (wiz.minimum==='custom'?'<label>MiB <input id="wMinCustom" class="input" style="width:105px" type="number" min="0" max="1000000000" step="1" required value="'+xe(wiz.customMin)+'" oninput="wSizeChange(this.value,true)"'+disabled+'></label><span id="wSizeError" role="alert" '+(wSizeValid()?'hidden':'')+'>'+t('wizard.min_error')+'</span>':'')+
+ '</div><p>'+t('wizard.min_hint')+'</p>'
+}
+function wScope(){return JSON.stringify([$('targetInput').value.trim(),gameState(),wiz.minimum,wMinimum(state.ezVolume?.system),!!xo.selective,xo.min_age||0,xo.exclude||'',!!xo.adaptive,!!xo.calibrate12])}
 function wPage(n){wInvalidate();if((n===2&&!wiz.scan)||(n===3&&!wiz.estimate)||(n===4&&!wiz.result))n=0;wiz.step=n;wiz.approved=false;wiz.stamp='';wPaint();$('guide13').scrollTop=0}
 function wPro(tab){setUiMode('advanced');switchTab(tab)}
 function wLab(n){if(!$('lab20').open)$('lab20').showModal();xrender(n)}
@@ -18404,7 +18441,7 @@ async function wChoose(){
 }
 function wCanWrite(){return !wBlock()&&wiz.step===3&&wiz.approved&&wiz.estimate&&wiz.check?.guid===wiz.guid&&wiz.check.version===wiz.version&&wiz.estimate.bytes<=wiz.cap*2**30&&state.dryQueue?.selected_count>0&&state.dryQueue.selected_count===state.dryQueue.count}
 async function wStart(write){
- if(wiz.busy||state.running||queueBusy()||state.uiMode!=='ez'||!state.ready)return;
+ if(!wSizeValid()||wiz.busy||state.running||queueBusy()||state.uiMode!=='ez'||!state.ready)return;
  const v=state.ezVolume;
  if(!v?.guid||v.target!==$('targetInput').value.trim()||v.error||write&&!wCanWrite())return;
  wiz.busy=true;wPaint();
@@ -18467,13 +18504,14 @@ function wPaint(){
  const disks=ds.map((x,i)=>'<button class="wDrive '+(x===d?'now':'')+'" '+(wiz.busy?'disabled':'')+' onclick="selectDrive(state.lastDrives['+i+'].drive)"><b>'+xe(x.drive)+'　'+xe(x.temp_c??'–')+' °C</b><small>'+xe(x.model)+'</small><div class="wLine"><i style="width:'+Math.min(100,Math.max(0,+x.used_pct||0))+'%"></i></div>'+t('wizard.free')+' '+xe(x.free_gb)+' GiB<br>'+t('dtLblHealth')+' '+xe(x.health_pct??'–')+' %</button>').join('');
  body=card(t('wizard.drive_folder'),'<div class="wDrives">'+disks+'</div>'+tools(B(t('wizard.choose_folder'),'browseFolder()'),B(t('wizard.reload_drives'),'refreshDrives()'),B(t('wizard.last_scan'),'wHistory()'))+path+
  (gameRoot?note(t('wizard.game_mode_folders')+gameRoots.length+(gameArchives?t('wizard.archives_only'):'')+tools(B(t('wizard.clear_game_selection'),'clearGames()'))):'')+
- '<div class="wTask">'+B(t('wizard.start_scan'),'wStart(false)',true,!valid||!state.ready)+B('Quick Scan','quickOpen()',false,!valid)+B(t('wizard.game_library'),'openGames()')+lab(14,'Benchmark')+'</div>'+
+ (valid?wSizePicker(v.system):'')+
+ '<div class="wTask">'+B(t('wizard.start_scan'),'wStart(false)',true,!valid||!state.ready||!wSizeValid()).replace('<button','<button id="wScanStart"')+B('Quick Scan','quickOpen()',false,!valid)+B(t('wizard.game_library'),'openGames()')+lab(14,'Benchmark')+'</div>'+
  (wiz.waiting?xbtn(t('wizard.stop_waiting'),'wiz.waiting=false','btn btn-danger'):'')+
  '<p>'+t('wizard.scan_measures_eligible_files_builds_queue_quick')+'</p>');
  const profile=valid?ezProfile(v):null;
  if(valid){let cfg=collectConfig();cfg.apply=false;cfg.method=v.system?'safe':'replace';labPolicy(cfg);
  const why=cfg.method==='safe'?t('wizard.windows_volume_v4_fixed_safeguards'):cfg.method==='move'?t('wizard.selective_block_refresh_enabled_v3'):t('wizard.data_volume_v1_copy_verification');
- side=card(t('wizard.why_these_settings'),note(why)+(xo.calibrate12?note(t('wizard.sample_will_be_measured_before_scan_threshold')):'')+stats([['AVG',profile.threshold+' MB/s'],['P5',Math.round(profile.threshold*.6)+' MB/s']])+'<p>'+xe(profile.label)+(xo.adaptive?t('wizard.adaptive_baseline'):'')+' · '+t('wizard.block')+' 16 MiB · min. '+cfg.min_size_mb+' MiB</p>'+
+ side=card(t('wizard.why_these_settings'),note(why)+(xo.calibrate12?note(t('wizard.sample_will_be_measured_before_scan_threshold')):'')+stats([['AVG',profile.threshold+' MB/s'],['P5',Math.round(profile.threshold*.6)+' MB/s']])+'<p>'+xe(profile.label)+(xo.adaptive?t('wizard.adaptive_baseline'):'')+' · '+t('wizard.block')+' 16 MiB</p>'+
  (xo.diagnostic?note(t('wizard.diagnostics_only_refresh_disabled'),true):'')+
  (d.temp_c>=60?note(t('wizard.let_drive_cool_before_calibrating'),true):'')+
  (v.system&&!state.lastInitInfo?.admin?note(t('wizard.scan_available_v4_refresh_requires_elevation'),true):'')+
@@ -20077,7 +20115,7 @@ function collectConfig(forSave = false) {
       calibrated12:!!(xo.calibrate12&&volume?.calibration?.avg),
       smart_guard:isOs || qMethod==='safe' || !!xo.selective,
       method: isOs || qMethod==="safe" ? "safe" : (qMethod || "replace"),
-      min_size_mb: isOs ? "4" : "8",
+      min_size_mb: wMinimum(isOs),
       max_write_gb: String(wiz.cap),
       block_mb: "16",
       include_system: isOs,

@@ -1,12 +1,14 @@
 # SSD Gentle Refresh 15.0.4 • První měření
 
-> **Lokální v15.0.4 zatím nebyla vydána.** U EXE v15.0.3 zaznamenal VirusTotal tři detekce včetně Microsoftu. Do vyjasnění doporučujeme EXE nespouštět a ponechat ochrany Windows zapnuté. [Rozsah testů](TESTS_15_0_4.md)
+> **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](TESTS_15_0_4.md)
 
 **[Průvodce za 47 sekund](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/main/assets/videos/wizard-v15.0.3-en.mp4)** · Anglické video, MP4, 2,2 MB. Na simulovaných datech uvidíš měření 16 GiB, výběr tří souborů o velikosti 4 GiB a kontrolu po obnově.
 
+**Průvodce → Cíl → Minimální velikost souboru.** Automatika použije 4 MiB na systémovém svazku a 8 MiB jinde. Vyber 1, 16 nebo 64 MiB, všechny neprázdné soubory (0 MiB) nebo vlastní celé číslo v MiB. Například 16 MiB zahrne i soubor o velikosti přesně 16 MiB. Menší soubory mohou měření prodloužit a zkreslit. Po změně spusť nový Scan. Refresh pracuje jen s nalezenou frontou po potvrzení. Výluky a limit zápisu zůstávají v platnosti. Volba platí pro tuto relaci a nemění režim Pro ani Quick Scan.
+
 **v15.0.3** Tabulka ukazuje nejvýše 100 souborů. Do výběru se zahrnou všechny odpovídající položky fronty včetně těch mimo náhled. Při neúplné mapě nebo změně cíle aplikace výběr neuloží. Po obnově spusť nový sken. V grafu se pohybuj šipkami, klávesami Home a End.
 
-Stáhni EXE a soubor .sha256 ze stejného vydání. V PowerShellu porovnej výstup příkazu `Get-FileHash .\SSDGentleRefresh_v15.0.3.exe` s kontrolním součtem. EXE není podepsané. Ochrany Windows nech zapnuté.
+Stáhni EXE a soubor .sha256 ze stejného vydání. V PowerShellu porovnej výstup příkazu `Get-FileHash .\SSDGentleRefresh_v15.0.4.exe` s kontrolním součtem. EXE není podepsané. Ochrany Windows nech zapnuté.
 
 ## 1. Přehled a Sken
 
