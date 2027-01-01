@@ -4,9 +4,9 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v15.0.3_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v15.0.4_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != '98cc9475f2135149b914fb5ee169c9c78e1eec8c81ec8166f1f257e9138ec222':
+if hashlib.sha256(raw).hexdigest() != 'fc5121e470898151953965268c204182ad796d76f58774185d121c2120ac6884':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 if '--modules' in sys.argv:
     from modular_fixture import application as m
@@ -25,7 +25,7 @@ class Audit(unittest.TestCase):
         self.files = Mock(return_value=[(r'C:\test\a', N, 1, 0, 0, 1)])
         self.ctx = Mock(return_value=Mock(cluster_size=4096, total_clusters=999999))
         self.scan = Mock(return_value=(500, 300, 0, N, 'sha'))
-        self.enterContext(patch.multiple(m, kernel32=self.k, is_admin=lambda:False,
+        self.enterContext(patch.multiple(m, kernel32=self.k, advapi32=None, is_admin=lambda:False,
             get_app_dir=lambda:folder, v4_maintenance=Mock(return_value=[]), set_prevent_sleep=Mock(), atexit=Mock(),
             tempfile=NS(gettempdir=lambda:folder), AlignedBuffer=Mock(return_value=unittest.mock.MagicMock()),
             VolumeMoveContext=self.ctx, move_file_via_ntfs=self.move,

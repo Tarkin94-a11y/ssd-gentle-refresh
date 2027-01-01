@@ -1,10 +1,14 @@
-# SSD Gentle Refresh 15.0.3 • First measurements
+# SSD Gentle Refresh 15.0.4 • First measurements
+
+> **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](TESTS_15_0_4.md)
 
 **[Watch the 47-second Wizard demo](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/main/assets/videos/wizard-v15.0.3-en.mp4)** · English MP4, 2.2 MB. Follow a simulated 16 GiB scan, review three files totaling 4 GiB and compare their read speeds after refresh.
 
+**Wizard → Target → Minimum file size.** Automatic uses 4 MiB on the Windows volume and 8 MiB elsewhere. Choose 1, 16 or 64 MiB, all non-empty files (0 MiB), or a custom whole number in MiB. A 16 MiB minimum includes files exactly 16 MiB in size. Small files may take longer to scan and give less accurate readings. Run a fresh Scan after changing the minimum. Refresh uses the resulting queue after confirmation. Exclusions and the write cap still apply. This session setting leaves Pro and Quick Scan unchanged.
+
 **v15.0.3** The table shows up to 100 matching files. Selection includes every matching queued file, even beyond the preview. Incomplete maps and target changes block selection. Scan again after refresh. Use the arrow keys, Home and End on the chart.
 
-Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v15.0.3.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
+Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v15.0.4.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
 
 ## 1. Overview and Scan
 

@@ -59,7 +59,7 @@ class TrimAPI:
             }
         try:
             with closing(x_db(self)) as db:
-                if not queue_volume(vol_info) or active_hold(db,x_disk_id(vol_info)):
+                if getattr(self, "_integrity_storage_failed", False) or not queue_volume(vol_info) or active_hold(db,x_disk_id(vol_info)):
                     return dict(ok=False,error=_tr(self._lang,'TRIM blokován. Ověř svazek a alarmy.','TRIM blocked. Check volume and alerts.'))
         except (sqlite3.Error,OSError) as exc:return dict(ok=False,error=str(exc))
         phys_nums = vol_info.get("phys_nums") or []
@@ -150,7 +150,7 @@ class TrimAPI:
             current=resolve_volume_info(drive+'\\')
             if not _trim_volume1322(current,expected or {},drive):raise ValueError('TRIM volume changed')
             with closing(x_db(self)) as db:
-                if active_hold(db,x_disk_id(current)):raise ValueError('TRIM blocked')
+                if getattr(self, "_integrity_storage_failed", False) or active_hold(db,x_disk_id(current)):raise ValueError('TRIM blocked')
             proc = subprocess.Popen(
                 [defrag_exe, drive, "/L", "/U", "/V"],
                 stdout=subprocess.PIPE,

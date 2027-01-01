@@ -4,6 +4,8 @@
 
 <h1 align="center">SSD Gentle Refresh</h1>
 
+> **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](docs/TESTS_15_0_4.md)
+
 <p align="center">
   <strong>Your SSD benchmarks well. Which files still read slowly?</strong><br />
   Scan a game library or folder, refresh only the slow files you choose, and measure the difference.
@@ -19,7 +21,7 @@
   Windows 10/11 x64 · <a href="LICENSE">GPL-3.0-only</a> · Portable EXE · Offline by default · NVMe / SATA / USB<br />
   <a href="README_CS.md">Czech documentation</a> ·
   <a href="CHANGELOG.md">What’s new</a> ·
-  <a href="docs/TESTS_15_0_3.md">Test report</a> ·
+  <a href="docs/TESTS_15_0_4.md">Test report</a> ·
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions">Discussions</a>
 </p>
 
@@ -72,15 +74,17 @@ Choose **Share results** after a scan or refresh. Review the English summary, se
 
 ![Preview of a simulated scan summary](assets/screenshots/v15.0.3/en/community.png)
 
-## How v15.0.3 was tested
+**Wizard → Target → Minimum file size.** Automatic uses 4 MiB on the Windows volume and 8 MiB elsewhere. Choose 1, 16 or 64 MiB, all non-empty files (0 MiB), or a custom whole number in MiB. A 16 MiB minimum includes files exactly 16 MiB in size. Small files may take longer to scan and give less accurate readings. Run a fresh Scan after changing the minimum. Refresh uses the resulting queue after confirmation. Exclusions and the write cap still apply. This session setting leaves Pro and Quick Scan unchanged.
+
+## How v15.0.4 was tested
 
 [![Windows regression and build](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml/badge.svg?branch=main)](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml)
 
-- **681 regression tests** passed on both the modular application and the standalone script.
-- **531 WebView2 checks** passed, along with 66 independent imports and a packaged EXE startup check.
+- **689 regression tests** passed on both the modular application and the standalone script.
+- **542 WebView2 checks** passed, along with 66 independent imports and a packaged EXE startup check.
 - **Failure scenarios** included cancellation, failed journal writes and stale device maps. These used simulated operations. The release checks did not perform a live system refresh, physical benchmark or TRIM.
 
-Development and review involved OpenAI Codex and Google Gemini. See the [test report](docs/TESTS_15_0_3.md) and [Windows build for this release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml) for the recorded results.
+Development and review involved OpenAI Codex and Google Gemini. See the [test report](docs/TESTS_15_0_4.md) and [Windows build for this release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml) for the recorded results.
 
 ## Choosing a method
 

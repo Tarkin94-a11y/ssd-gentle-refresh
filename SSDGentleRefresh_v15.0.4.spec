@@ -6,6 +6,7 @@ import sys
 
 sys.path.insert(0, SPECPATH)
 from tools.ui_bundle import render_ui
+from tools.native_deps import checked_binaries
 
 generated = Path(workpath) / "embedded"
 generated.mkdir(parents=True, exist_ok=True)
@@ -16,7 +17,7 @@ generated.mkdir(parents=True, exist_ok=True)
 a = Analysis(
     ['app/__main__.py'],
     pathex=[SPECPATH, str(generated)],
-    binaries=[],
+    binaries=checked_binaries(),
     datas=[('assets/ssd_felcar.ico', '.')],
     hiddenimports=[],
     hookspath=[],
@@ -37,7 +38,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='SSDGentleRefresh_v15.0.3',
+    name='SSDGentleRefresh_v15.0.4',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

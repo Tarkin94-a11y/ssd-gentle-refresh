@@ -160,7 +160,7 @@ function collectConfig(forSave = false) {
       calibrated12:!!(xo.calibrate12&&volume?.calibration?.avg),
       smart_guard:isOs || qMethod==='safe' || !!xo.selective,
       method: isOs || qMethod==="safe" ? "safe" : (qMethod || "replace"),
-      min_size_mb: isOs ? "4" : "8",
+      min_size_mb: wMinimum(isOs),
       max_write_gb: String(wiz.cap),
       block_mb: "16",
       include_system: isOs,

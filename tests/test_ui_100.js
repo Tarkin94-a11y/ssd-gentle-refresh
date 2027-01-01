@@ -448,5 +448,22 @@ $('community153').close();
 openCommunity153({mode:'APPLY',data:{stats:{refreshed_files:4},status:'SECRET'}},{paired:2,before_avg:300,after_avg:1200});
 ok($('community153').querySelector('textarea').value.includes('1200 MB/s')&&!!$('community153').querySelector('[data-link=refresh]'),'refresh topic and speed');
 $('community153').close();
+state.uiMode='ez';state.running=false;state.ready=true;state.applyMode=false;wReset();
+state.ezVolume={target:$('targetInput').value.trim(),guid:'TEST',system:true};wRefresh();
+ok(collectConfig().min_size_mb==='4'&&$('wMinSize').value==='auto','wizard system minimum');
+state.ezVolume.system=false;wRefresh();
+ok(collectConfig().min_size_mb==='8','wizard data minimum');
+const chooseMin=v=>{$('wMinSize').value=v;$('wMinSize').dispatchEvent(new Event('change'))};
+for(const n of ['0','1','16','64']){
+ chooseMin(n);ok(collectConfig().min_size_mb===n,'wizard min '+n)
+}
+chooseMin('custom');
+const editMin=v=>{$('wMinCustom').value=v;$('wMinCustom').dispatchEvent(new Event('input'))};
+editMin('-1');ok($('wScanStart').disabled,'reject negative minimum');
+editMin('');ok($('wScanStart').disabled,'reject empty minimum');
+editMin('32');ok(!$('wScanStart').disabled&&collectConfig().min_size_mb==='32','custom minimum');
+state.applyMode=true;ok(collectConfig().min_size_mb==='32','refresh minimum');
+state.applyMode=false;wiz.scope=wScope();wiz.scan={count:1};wiz.version=state.dryQueueVer;
+chooseMin('auto');ok(!wiz.scan&&collectConfig().min_size_mb==='8','invalidate old selection');
 return tests
 })()

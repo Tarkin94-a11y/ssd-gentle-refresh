@@ -11,7 +11,7 @@ from app.core.jobs import JobAPI
 from app.core.queue import QueueAPI
 from app.core.selection import x_manifest
 from app.core.windows import (
-    DEFAULT_LANG, VERSION, _tr, enable_privileges, get_app_dir, is_admin, normalize_lang,
+    DEFAULT_LANG, VERSION, _tr, get_app_dir, is_admin, normalize_lang,
 )
 from app.core.worker import WorkerAPI
 from app.diagnostics.api import DiagnosticAPI
@@ -38,13 +38,10 @@ class RefreshBackendAPI(
     def __init__(self):
         self._window = None
         self._tray = None
+        self._integrity_storage_failed = False
         self._win_title = ""
         self._admin_mode = is_admin()
-        self._privs = (
-            enable_privileges(["SeBackupPrivilege", "SeManageVolumePrivilege"])
-            if self._admin_mode
-            else {}
-        )
+        self._privs = {}  # Only individual worker threads request optional privileges.
         base_dir = get_app_dir()
         self._portable_mode = True
         try:

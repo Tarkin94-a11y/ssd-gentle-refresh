@@ -101,6 +101,7 @@ class Edges(unittest.TestCase):
             for _ in range(2):
                 self.assertRaises(SystemExit,m.main)
             self.assertEqual(fake._update_stage,stage)
+            user.MessageBoxW.assert_not_called()
             sys.argv[2]='wrong'
             self.assertRaises(ValueError,m.main)
             sys.argv[2]='sgr20.update-'+'2'*32

@@ -51,6 +51,7 @@ class DesktopAPI:
         return {
             "version": VERSION,
             "admin": self._admin_mode,
+            "workerPrivileges": True,
             "privileges": {
                 "SeBackupPrivilege": bool(self._privs.get("SeBackupPrivilege")),
                 "SeManageVolumePrivilege": bool(self._privs.get("SeManageVolumePrivilege")),

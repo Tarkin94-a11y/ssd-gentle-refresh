@@ -1,5 +1,6 @@
 """Negative checks use disposable files. Never launch a modified executable."""
 import hashlib
+import os
 import json
 from pathlib import Path
 import tempfile
@@ -81,7 +82,7 @@ class ReleaseChecks(unittest.TestCase):
             checks.check_source(self.version)
 
     def test_wrong_windows_version(self):
-        exe = checks.ROOT / 'dist' / self.name
+        exe = Path(os.environ.get('SGR_TEST_DIST', checks.ROOT / 'dist')) / self.name
         with self.assertRaisesRegex(ValueError, 'Wrong binary FileVersion'):
             checks.check_metadata(exe, '0.0.0')
 

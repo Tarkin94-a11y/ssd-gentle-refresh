@@ -46,3 +46,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Native dependencies for v15.0.4 on Windows x64
+
+Run `python tools/native_deps.py` and `python tools/test_runtime.py` before packaging. The build stages [OpenSSL 3.5.10 from CPython](https://github.com/python/cpython-bin-deps/tree/ef8a8d56d8eb5285bef39a1c6c9887f48b9b9d58/amd64) and [SQLite 3.55.0](https://sqlite.org/2026/sqlite-dll-win-x64-3550000.zip) under build/native-x64. SHA-256 pins cover each input and the OpenSSL notice. The SQLite archive also has a SHA3-256 pin. A mismatch stops the build. Review upstream changes before updating pins. The installer Python environment and source runs keep their own DLLs.
