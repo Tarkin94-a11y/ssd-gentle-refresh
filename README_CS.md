@@ -27,7 +27,7 @@
 
 **Začni měřením bez přepisu souborů.** V této ukázce Průvodce přečetl 16 GiB a našel tři pomalé soubory. Jejich obnova by znamenala odhadem 4 GiB zápisů. Můžeš skončit u měření, nastavit limit zápisů nebo vybrat jednotlivé soubory v režimu Pro.
 
-![Nastavení průvodce](assets/screenshots/v16.0/cs/wizard.png)
+![Průvodce našel v ukázkovém skenu 16 GiB tři pomalé soubory](assets/screenshots/v16.0/cs/results.png)
 
 *Všechny snímky zachycují v16.0 s ukázkovými daty. Skutečné rychlosti i přínos obnovy závisí na disku a jeho zatížení.*
 
@@ -38,6 +38,8 @@ Benchmark může ukázat vysokou rychlost, a přesto se jeden herní archiv nač
 **Zkus stejnou složku změřit dvakrát v klidu.** Všímej si, zda se propad opakuje u stejných souborů. Rychlost ovlivňuje i teplota a práce na pozadí. [Jak výsledky vyhodnotit](docs/GUIDE_16_CS.md#retention)
 
 ## První měření
+
+[Výběr cíle a velikosti souborů v průvodci](assets/screenshots/v16.0/cs/wizard.png)
 
 1. [Stáhni EXE a soubor .sha256](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest) ze stejného vydání a [ověř kontrolní součet](docs/GUIDE_16_CS.md). EXE zatím nemá digitální podpis a instalace přímo z aplikace je vypnutá. Ochrany Windows ponech zapnuté.
 2. **V horní liště vyber Průvodce.** Při prvním spuštění se otevře režim Pro. Vyber menší složku a spusť Scan. Průvodce zkontroluje disk a navrhne nastavení.
@@ -51,6 +53,8 @@ Benchmark může ukázat vysokou rychlost, a přesto se jeden herní archiv nač
 ## Od propadu v grafu ke konkrétnímu souboru
 
 V **Benchmarku** vyber pomalou oblast. Pokud máš odpovídající mapu z měření souborů na NTFS, Pro zobrazí soubory, které do oblasti zasahují. V ukázce jde o archiv `textures.pak`. Výběr ve frontě můžeš zúžit bez spuštění obnovy. Benchmark vyžaduje správce a čte fyzický disk napříč oddíly.
+
+![Zvýrazněný propad v benchmarku se překrývá se souborem textures.pak](assets/screenshots/v16.0/cs/benchmark.png)
 
 ## Co najdeš v režimu Pro
 
@@ -66,11 +70,22 @@ V **Benchmarku** vyber pomalou oblast. Pokud máš odpovídající mapu z měře
 
 ![Scan s ukázkovými výsledky](assets/screenshots/v16.0/cs/scan.png)
 
+V této samostatné ukázce se 20 z 24 obnovených souborů vrátilo nad práh rychlosti. Mapa vpravo ukazuje, kde podíl pomalých dat klesl (zelená) nebo vzrostl (červená). Pro šedé oblasti chybí srovnatelné měření.
+
+![Podíl pomalých dat před obnovou, po obnově a rozdíl v procentních bodech](assets/screenshots/v16.0/cs/heatmap.png)
+
 ## Jak sdílet výsledky
 
 Po měření nebo obnově zvol **Sdílet výsledky**. Zkontroluj anglický souhrn, klikni na **Kopírovat** a otevři **Diskuse k výsledkům**. Příspěvek odešleš sám na GitHubu. Souhrn obsahuje číselné výsledky bez cest, názvů souborů, identifikátorů disků a protokolů.
 
 [Opakovaná měření](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/2) · [Výsledky obnovy](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/3) · [Návrhy funkcí](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/4) · [Časté dotazy](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/5) · [Anketa o SSD](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/7)
+
+<details>
+<summary>Zobrazit náhled sdílení</summary>
+
+![Náhled souhrnu před zkopírováním](assets/screenshots/v16.0/cs/community.png)
+
+</details>
 
 **Průvodce → Cíl → Minimální velikost souboru.** Automatika použije 4 MiB na systémovém svazku a 8 MiB jinde. Vyber 1, 16 nebo 64 MiB, všechny neprázdné soubory (0 MiB) nebo vlastní celé číslo v MiB. Například 16 MiB zahrne i soubor o velikosti přesně 16 MiB. Menší soubory mohou měření prodloužit a zkreslit. Po změně spusť nový Scan. Refresh pracuje jen s nalezenou frontou po potvrzení. Výluky a limit zápisu zůstávají v platnosti. Volba platí pro tuto relaci a nemění režim Pro ani Quick Scan.
 

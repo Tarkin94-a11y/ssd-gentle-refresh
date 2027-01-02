@@ -27,7 +27,7 @@
 
 **Start with a read-only scan.** In this example, the Wizard reads 16 GiB and flags three files. Refreshing them would write an estimated 4 GiB. You can stop here, set a write limit, or open Pro to pick individual files.
 
-![Wizard setup](assets/screenshots/v16.0/en/wizard.png)
+![Wizard findings for a simulated 16 GiB scan with three slow files](assets/screenshots/v16.0/en/results.png)
 
 *All screenshots show v16.0 with simulated data. The figures illustrate the workflow. Results depend on your drive and workload.*
 
@@ -38,6 +38,8 @@ A fast benchmark can coexist with a slow game archive. Over time, the voltage th
 **Scan the same folder twice while the drive is idle.** Look for dips in the same files. Temperature and background activity can also slow reads. [How to interpret the results](docs/GUIDE_16_EN.md#retention)
 
 ## Your first scan
+
+[Wizard target and file size settings](assets/screenshots/v16.0/en/wizard.png)
 
 1. **Download** the EXE and its `.sha256` file from the [same release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest). [Verify the checksum](docs/GUIDE_16_EN.md). The EXE is unsigned and in-app installation is disabled. Keep Windows protections enabled.
 2. **Choose Wizard** in the header. New installations open in Pro. Pick a small folder and start Scan. The Wizard checks the drive and suggests settings.
@@ -51,6 +53,8 @@ A fast benchmark can coexist with a slow game archive. Over time, the voltage th
 ## From a dip in the chart to a file on disk
 
 Select a slow region in **Benchmark**. With a matching NTFS scan map, Pro shows which files overlap it. Here the dip falls inside `textures.pak`. You can narrow the refresh queue to matching files without writing anything. Benchmark reads the physical disk across partitions and requires administrator access.
+
+![The highlighted benchmark dip overlaps textures.pak](assets/screenshots/v16.0/en/benchmark.png)
 
 ## Explore Pro
 
@@ -66,11 +70,22 @@ Select a slow region in **Benchmark**. With a matching NTFS scan map, Pro shows 
 
 ![Scan with simulated results](assets/screenshots/v16.0/en/scan.png)
 
+In this separate example, 20 of 24 refreshed files returned above the speed threshold. The right-hand map shows where the share of slow bytes fell (green) or rose (red). Grey areas have no matching measurements.
+
+![Slow bytes before and after refresh and the difference in percentage points](assets/screenshots/v16.0/en/heatmap.png)
+
 ## Share your measurements
 
 Choose **Share results** after a scan or refresh. Review the English summary, select **Copy**, then **Discuss results**. Paste and submit it yourself on GitHub. The summary includes numeric results and omits paths, file names, drive identifiers and logs.
 
 [Repeated scans](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/2) · [Refresh results](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/3) · [Feature requests](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/4) · [FAQ](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/5) · [SSD poll](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/7)
+
+<details>
+<summary>Preview the sharing dialog</summary>
+
+![Preview the summary before copying it](assets/screenshots/v16.0/en/community.png)
+
+</details>
 
 **Wizard → Target → Minimum file size.** Automatic uses 4 MiB on the Windows volume and 8 MiB elsewhere. Choose 1, 16 or 64 MiB, all non-empty files (0 MiB), or a custom whole number in MiB. A 16 MiB minimum includes files exactly 16 MiB in size. Small files may take longer to scan and give less accurate readings. Run a fresh Scan after changing the minimum. Refresh uses the resulting queue after confirmation. Exclusions and the write cap still apply. This session setting leaves Pro and Quick Scan unchanged.
 
