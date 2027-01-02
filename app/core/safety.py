@@ -146,7 +146,7 @@ def x_excluded(path,opt):
         if game_private(p,opt) or game_sensitive12(p):return True
         if not any(p.startswith(os.path.normcase(root).rstrip('\\')+'\\')
                    for root in opt.get('game_roots',[opt['game_root']])):return True
-        if opt.get('game_archives') and not p.endswith(('.pak','.zip','.vpk','.ucas','.utoc','.ba2','.bsa','.rpf','.bundle','.arc','.big','.mpq','.forge','.dat','.bin','.assets')):return True
+        if opt.get('game_archives') and not p.endswith(('.iso','.pak','.zip','.vpk','.ucas','.utoc','.ba2','.bsa','.rpf','.bundle','.arc','.big','.mpq','.forge','.dat','.bin','.assets')):return True
     patterns=[x.strip().lower().replace('/','\\') for x in opt['exclude'].replace(';','\n').splitlines() if x.strip()]
     for group in selected_exclusions(opt,opt['safe']):
         patterns.extend(EXCLUSION_GROUPS[group])

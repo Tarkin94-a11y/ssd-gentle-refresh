@@ -34,6 +34,8 @@ class WorkerApply:
         trig_lbl, trig_short = format_trigger_tag(
             file.avg_mb, file.p5_mb, self.trig_thresh, self.trig_p5_thresh, self.full_refresh, self.avg_only
         )
+        if self.use_dry_queue and file.cand.get("trigger") == "ISO":
+            trig_lbl = trig_short = "ISO"
         trig_suffix = f" | {trig_lbl}" if trig_lbl else ""
 
         if is_cloud_entry(file.attrs, file.reparse_tag):

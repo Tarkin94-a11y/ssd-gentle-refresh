@@ -1,8 +1,8 @@
-# SSD Gentle Refresh 16.2 • First measurements
+# SSD Gentle Refresh 16.2.1 • First measurements
 
-**New in v16.0** · Silica brings a light interface to Wizard and Pro. Check drive identity and temperature on the overview, then open Scan to review your settings. The theme switch has been removed.
+**New in v16.2.1** · Scan now double-checks slow stretches in ISO images of at least 1 GiB, even when the average and P5 pass. The game archive filter includes ISO files. Look for **ISO** in the queue before deciding what to refresh.
 
-> **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](TESTS_16_2.md)
+> **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](TESTS_16_2_1.md)
 
 WebView2 uses a fresh folder under `%LOCALAPPDATA%\SSDGentleRefresh\WebView2` on each launch. A failed initialization gets one temporary folder fallback. If startup still fails, report the error code and whether you ran as administrator. Redact your username from paths before sharing.
 
@@ -12,7 +12,7 @@ WebView2 uses a fresh folder under `%LOCALAPPDATA%\SSDGentleRefresh\WebView2` on
 
 The table shows up to 100 matching files. Selection includes every matching queued file, even beyond the preview. Incomplete maps and target changes block selection. Scan again after refresh. Use the arrow keys, Home and End on the chart.
 
-Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v16.2.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
+Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v16.2.1.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
 
 ![Wizard target and file size settings](../assets/screenshots/v16.0/en/wizard.png)
 
@@ -27,6 +27,14 @@ Open **Scan**, choose a small folder, review the speed threshold and minimum fil
 ![Scan](../assets/screenshots/v16.0/en/scan.png)
 
 ![Wizard findings for a simulated 16 GiB scan with three slow files](../assets/screenshots/v16.0/en/results.png)
+
+### Checking a large ISO image
+
+1. Choose the folder containing the image and run a regular **Scan**. Leave **Average only** off. Existing filters still apply.
+2. If AVG and P5 pass, Scan looks for consecutive full blocks below the P5 speed threshold. The same region must remain slow on reread for at least 128 MiB and at least two blocks. At 16 MiB per block that means eight blocks. Scattered dips do not add up.
+3. Review the **ISO** trigger in the queue and the confirmed MiB in the log. Scan does not write to the image. Back up important files and check the write budget before confirming. V1 replaces the entire file and needs space for a copy plus 512 MiB. Only selective NTFS Move limits the move to verified ranges.
+
+A repeatable slowdown alone does not establish NAND degradation. Compare the same file again under similar load.
 
 ## 2. Benchmark and Heatmap
 

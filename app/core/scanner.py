@@ -316,9 +316,11 @@ def confirm_slow_zone(
     buf: AlignedBuffer,
     block_size: int,
     use_backup_semantics: bool = False,
+    *, scan_identity=None,
 ) -> float:
     from app.core.safety import x_throttle
-    time.sleep(0.05)
+    if scan_identity is None:
+        time.sleep(0.05)
     flags = FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_NO_BUFFERING | FILE_FLAG_OPEN_NO_RECALL
     if use_backup_semantics:
         flags |= FILE_FLAG_BACKUP_SEMANTICS
@@ -328,6 +330,8 @@ def confirm_slow_zone(
         raise ctypes.WinError(ctypes.get_last_error())
 
     try:
+        if scan_identity is not None:
+            check_move_handle(h, scan_identity)
         if offset > 0:
             if not kernel32.SetFilePointerEx(h, ctypes.c_int64(offset), None, FILE_BEGIN):
                 raise ctypes.WinError(ctypes.get_last_error())
@@ -340,6 +344,8 @@ def confirm_slow_zone(
             raise ctypes.WinError(ctypes.get_last_error())
 
         n = bytes_read.value
+        if scan_identity is not None and n != block_size:
+            raise SourceModifiedError("Short ISO block during retest")
         if n == 0:
             raise SourceModifiedError("File shrank below slowest block offset during retest.")
         x_throttle(n)

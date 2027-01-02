@@ -2,7 +2,7 @@
 from pathlib import Path
 import tempfile,hashlib,types,shutil,sys,sqlite3
 old=Path(sys.argv[1]).resolve()
-new=Path('dist/SSDGentleRefresh_v16.2.exe').resolve()
+new=Path('dist/SSDGentleRefresh_v16.2.1.exe').resolve()
 s=(old/'ssd_gentle_refresh_v13.2.2_webview.py').read_bytes()
 assert hashlib.sha256(s).hexdigest()=='98b31bf2217ed1b85bc3224cf620c7ad58bb0977cb93c9956c9f7d360f99ac81'
 exe=old/'SSDGentleRefresh_v13.2.2.exe'
@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as d:
     with m.closing(m.x_db(api)) as db:
         db.execute("insert into runs values('legacy',1,'test','test','DRY-RUN','{}')")
         db.commit()
-    info=dict(m._binary_info(new),tag='v16.2',name=new.name,newer=True)
+    info=dict(m._binary_info(new),tag='v16.2.1',name=new.name,newer=True)
     stage=m._stage_update(stable,info,new)
     m._replace_and_test(stable,stage,info,False)
     assert m._binary_info(stable)==m._binary_info(new)

@@ -166,6 +166,8 @@ class WorkerMove:
         trig_lbl, trig_short = format_trigger_tag(
             before_avg, before_p5, self.trig_thresh, self.trig_p5_thresh, self.full_refresh, self.avg_only
         )
+        if self.use_dry_queue and file.cand.get("trigger") == "ISO":
+            trig_lbl = trig_short = "ISO"
         trig_suffix = f" | {trig_lbl}" if trig_lbl else ""
 
         def _sub_cb(lo: float, hi: float, label: str):
