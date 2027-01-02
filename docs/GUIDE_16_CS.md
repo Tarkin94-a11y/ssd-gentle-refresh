@@ -14,6 +14,8 @@ Tabulka ukazuje nejvýše 100 souborů. Do výběru se zahrnou všechny odpovíd
 
 Stáhni EXE a soubor .sha256 ze stejného vydání. V PowerShellu porovnej výstup příkazu `Get-FileHash .\SSDGentleRefresh_v16.0.exe` s kontrolním součtem. EXE není podepsané. Ochrany Windows nech zapnuté.
 
+![Výběr cíle a velikosti souborů v průvodci](../assets/screenshots/v16.0/cs/wizard.png)
+
 ## 1. Přehled a Sken
 
 Po prvním spuštění bez uložených předvoleb se otevře režim Pro. V horní liště lze kdykoli zvolit Průvodce. V Přehledu porovnej model, písmeno jednotky a volné místo. Dva oddíly mohou ležet na stejném SSD.
@@ -24,13 +26,19 @@ Pro první zkoušku otevři **Sken**, vyber menší složku a ověř práh rychl
 
 ![Měření](../assets/screenshots/v16.0/cs/scan.png)
 
+![Průvodce našel v ukázkovém skenu 16 GiB tři pomalé soubory](../assets/screenshots/v16.0/cs/results.png)
+
 ## 2. Benchmark a Heatmapa
 
 Benchmark vyžaduje správce a čte fyzický disk včetně dalších oddílů. Vzorek je rychlejší, úplný průchod může trvat hodiny. Pro srovnání si ponech první výsledek jako referenci a v téže relaci zopakuj měření se stejnými parametry a při podobné zátěži.
 
-
+![Zvýrazněný propad v benchmarku se překrývá se souborem textures.pak](../assets/screenshots/v16.0/cs/benchmark.png)
 
 Klikni na pomalou oblast. Pokud má aplikace platnou mapu z odpovídajícího skenu NTFS, zobrazí až 100 překrývajících se souborů podle velikosti překryvu. Při změně rozložení disku nebo po obnově zopakuj sken. Prázdný seznam nedokazuje, že v oblasti nejsou data. V **Heatmapě** zkontroluj rozsah měření. Jeden propad rychlosti sám o sobě neprokazuje degradaci.
+
+V této samostatné ukázce se 20 z 24 obnovených souborů vrátilo nad práh rychlosti. Mapa vpravo ukazuje, kde podíl pomalých dat klesl (zelená) nebo vzrostl (červená). Pro šedé oblasti chybí srovnatelné měření.
+
+![Podíl pomalých dat před obnovou, po obnově a rozdíl v procentních bodech](../assets/screenshots/v16.0/cs/heatmap.png)
 
 ## 3. Obnova, Historie a Nastavení
 
@@ -50,11 +58,11 @@ Po měření nebo obnově zvol **Sdílet výsledky**. Zkontroluj anglický souhr
 
 [Opakovaná měření](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/2) · [Výsledky obnovy](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/3) · [Návrhy funkcí](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/4) · [Časté dotazy](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/5) · [Anketa o SSD](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/7)
 
-
-
 Bublina v horní liště otevře komunitní odkazy i bez výsledku. Po obnově se rychlosti před a po zobrazí jen pro ověřené dvojice. Rychlost naměřenou bezprostředně po zápisu může ovlivnit mezipaměť. Pro srovnání po čase zopakuj měření.
 
 <a id="retention"></a>
+
+![Náhled souhrnu před zkopírováním](../assets/screenshots/v16.0/cs/community.png)
 
 ## Proč se může čtení časem zpomalit
 

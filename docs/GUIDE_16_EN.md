@@ -14,6 +14,8 @@ The table shows up to 100 matching files. Selection includes every matching queu
 
 Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v16.0.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
 
+![Wizard target and file size settings](../assets/screenshots/v16.0/en/wizard.png)
+
 ## 1. Overview and Scan
 
 New installations open in Pro. Switch to the Wizard in the header or keep your saved preference. In Overview, check the model, drive letter and free space. Multiple volumes may share one SSD.
@@ -24,13 +26,19 @@ Open **Scan**, choose a small folder, review the speed threshold and minimum fil
 
 ![Scan](../assets/screenshots/v16.0/en/scan.png)
 
+![Wizard findings for a simulated 16 GiB scan with three slow files](../assets/screenshots/v16.0/en/results.png)
+
 ## 2. Benchmark and Heatmap
 
 Benchmark requires administrator access and reads the physical disk, including other partitions. Sampling is quicker. A full pass can take hours. Keep the first result as a reference and repeat with matching settings and similar load in the same session.
 
-
+![The highlighted benchmark dip overlaps textures.pak](../assets/screenshots/v16.0/en/benchmark.png)
 
 Select a slow region. With a matching NTFS scan map, the panel lists up to 100 overlapping files ordered by overlap. Scan again after layout changes or refresh. An empty list does not prove a region is empty. Check **Heatmap** for coverage. A single dip cannot establish degradation.
+
+In this separate example, 20 of 24 refreshed files returned above the speed threshold. The right-hand map shows where the share of slow bytes fell (green) or rose (red). Grey areas have no matching measurements.
+
+![Slow bytes before and after refresh and the difference in percentage points](../assets/screenshots/v16.0/en/heatmap.png)
 
 ## 3. Refresh, History and Settings
 
@@ -50,11 +58,11 @@ Choose **Share results** after a scan or refresh. Review the English summary, se
 
 [Repeated scans](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/2) · [Refresh results](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/3) · [Feature requests](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/4) · [FAQ](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/5) · [SSD poll](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions/7)
 
-
-
 Use the speech bubble in the toolbar to reach the community even before scanning. After refresh, the summary shows before and after speeds only for verified pairs. Caching can affect immediate reads. Repeat the measurement later to check whether the improvement lasts.
 
 <a id="retention"></a>
+
+![Preview the summary before copying it](../assets/screenshots/v16.0/en/community.png)
 
 ## Why read speed can change over time
 
