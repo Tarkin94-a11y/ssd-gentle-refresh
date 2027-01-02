@@ -261,6 +261,7 @@ def scan_file_blocks(
                 trial=[speed_mb_s]
                 for _ in range(2):
                     check_pause_and_stop(stop_event,pause_event)
+                    if getattr(session,'guard12',None):session.guard12(display_path(win_path))
                     if not kernel32.SetFilePointerEx(h,ctypes.c_int64(offset),None,FILE_BEGIN):
                         raise ctypes.WinError(ctypes.get_last_error())
                     t0=time.perf_counter()

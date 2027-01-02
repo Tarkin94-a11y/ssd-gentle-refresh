@@ -84,21 +84,21 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((t('app.init_error')) + e, "err");
-    info = { version: "16.2.3", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "16.2.4", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   restore11(info.layout11);
   if (info.lang === "en" || info.lang === "cs") state.lang = info.lang;
   applyUiMode(info.ui_mode === "ez" ? "ez" : "advanced", false);
   $("verLabel").textContent = "v" + info.version;
-  state.lastDrives = info.drives || [];
+  state.lastDrives = Array.isArray(info.drives) ? info.drives.filter(validDrive) : [];
   manualProfile=info.last_config?.manual_profile===true;
   applySavedConfig(info.last_config);
   state.customProfiles = info.custom_profiles || {};
   applyStaticI18n();
   syncDryQueue(info.dry_queue, info.dry_queue_ver);
-  if (info.drives && info.drives.length && !$("targetInput").value.trim()) {
-    $("targetInput").value = info.drives[0].drive;
+  if (state.lastDrives.length && !$("targetInput").value.trim()) {
+    $("targetInput").value = state.lastDrives[0].drive;
   }
   highlightActiveDrive();
   setupHints();

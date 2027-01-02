@@ -386,6 +386,8 @@ for(const lang of ['cs','en']){
  page15(4);ok(visible15('hmBody')&&!visible15('btnStart'),'map15');
  await page15(5);ok(visible15('packs12')&&xt===11,'games15');
  await page15(6);ok(visible15('xbody')&&xt===1,'history15');
+ renderDrives([null,{}, {drive:''}, {drive:'D:'+String.fromCharCode(92),model:'Valid'}]);
+ ok(state.lastDrives.length===1&&$('pick15').value.startsWith('D:'),'invalid drives ignored');
  await page15(8);
  ok(current15===8&&xt===1&&$('nav15').children[8].textContent==='SSD Lab'&&$('xnav').children.length===13&&!$('xnav').textContent.includes(t('reports.settings')),'lab panel');
  $('xnav').lastElementChild.click();
@@ -394,6 +396,12 @@ for(const lang of ['cs','en']){
  ok(visible15('xxdiagnostic')&&$('xnav').hidden,'wizard calibration');
  $('lab20').close();wLab(8);
  ok(!$('xnav').hidden&&$('xnav').children.length===13&&xt===8,'wizard lab');
+ showToast('lab test','err');
+ ok($('lab20').contains($('toast'))&&visible15('toast'),'toast inside lab');
+ const answered=openModal('Test','Question');
+ ok($('modalBg').matches(':modal')&&visible15('modalConfirmBtn'),'nested confirmation');
+ $('modalCancelBtn').click();
+ ok(!await answered&&$('lab20').open,'return to lab');
  applyUiMode('advanced');
  ok(current15===8&&xt===13,'restore lab after wizard');
  await page15(7);ok(visible15('xxdiagnostic')&&xt===0,'settings15');

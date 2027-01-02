@@ -104,7 +104,7 @@ function pickDrive15(path){
  else if(current15===4)loadHeatmapTab();
 }
 function drive15(){
- const list=state.lastDrives||[],pick=$('pick15'),target=$('targetInput').value.trim();
+ const list=(state.lastDrives||[]).filter(validDrive),pick=$('pick15'),target=$('targetInput').value.trim();
  const match=list.find(d=>normDriveVal(target).startsWith(normDriveVal(d.drive)));
  const opts=list.map(d=>[d.drive,d.drive+'　'+(d.model||t('drvLocal'))]);
  const exact=opts.find(([v])=>normDriveVal(v)===normDriveVal(target));

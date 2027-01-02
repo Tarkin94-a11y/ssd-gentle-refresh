@@ -12,13 +12,14 @@ from app.methods.v4_system import v4_alarm, v4_maintenance, v4_peak
 
 class WorkerThermal:
     def check_sample(self, sample):
-        required = bool(self.session and (self.session.strict or (self.apply_mode and self.session.opt.get('smart_guard'))))
+        required = bool(self.session and (self.session.strict or self.session.opt.get('smart_guard')))
         guard_sample(sample, self.lang, writing=self.apply_mode, required=required,
                      confirmed=self.cfg.get('wearConfirmed'),
                      on_unsafe=lambda value: v4_alarm(self.session, value, 'SMART / temperature'))
 
     def check_thermal_guard(self, cur_file: str, force_now: bool = False, sample=None) -> None:
-        if not self.target_drive_letter or (not self.apply_mode and not self.thermal_guard):
+        if not self.target_drive_letter or (not self.apply_mode and not self.thermal_guard
+                and not (self.session and (self.session.strict or self.session.opt.get('smart_guard')))):
             return
         now_th = time.perf_counter()
         if self.apply_mode and (self.cfg.get('full4') or (self.session and self.session.opt['safe'] and not self.cfg.get('data_only4'))) and now_th>=self.next_maintenance_check:

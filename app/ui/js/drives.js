@@ -25,7 +25,9 @@ function mkDisk(i, d) {
   return `<svg class="diskArt" data-art="${escapeHtml(art.id)}" aria-hidden="true" viewBox="0 0 180 120"><g transform="translate(80 10) scale(1 0.56) rotate(36)"><rect x="7" y="10" width="96" height="118" rx="12" fill="#334155" opacity="0.8"/><rect x="3" y="5" width="96" height="118" rx="12" fill="#64748b"/><rect width="96" height="118" rx="12" fill="${art.top}" stroke="${art.accent}" stroke-opacity="0.7" stroke-width="2"/><rect x="6" y="6" width="84" height="106" rx="9" fill="${art.body}" opacity="0.65"/><rect x="14" y="16" width="68" height="6" rx="3" fill="${art.accent}"/><rect x="14" y="27" width="44" height="3" rx="1.5" fill="${art.stripe}" opacity="0.7"/><rect x="14" y="84" width="68" height="20" rx="5" fill="#1e293b"/><rect x="66" y="92" width="10" height="4" rx="2" fill="#5eead4"/><text x="19" y="98" font-size="11" font-family="Segoe UI,sans-serif" font-weight="700" fill="#f8fafc" letter-spacing="0.6">${label}</text><text x="48" y="60" text-anchor="middle" font-size="13" font-family="Segoe UI,sans-serif" font-weight="700" fill="${ink}" opacity="0.7">2.5"</text></g></svg>`;
 }
 
+function validDrive(d){return typeof d?.drive==='string' && !!normDriveVal(d.drive.trim())}
 function renderDrives(drives) {
+  drives = Array.isArray(drives)?drives.filter(validDrive):[];
   state.lastDrives = drives || [];
   drive15();
   if(!manualProfile&&!state.running)autoProfile();
@@ -231,6 +233,7 @@ function highlightActiveDrive() {
 }
 
 function selectDrive(drive) {
+  if(!validDrive({drive}))return;
   if (state.running) return;
   restoreGames();$("targetInput").value = drive;
   manualProfile=false;autoProfile(true);

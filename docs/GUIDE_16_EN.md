@@ -1,8 +1,8 @@
-# SSD Gentle Refresh 16.2.3 • First measurements
+# SSD Gentle Refresh 16.2.4 • First measurements
 
 **New in v16.2.3** · In Pro, open **SSD Lab** beside **Settings** for 13 tools, from SMART history to Benchmark. Calibration, limits and exclusions stay in Settings.
 
-> **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](TESTS_16_2_3.md)
+> **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](TESTS_16_2_4.md)
 
 WebView2 uses a fresh folder under `%LOCALAPPDATA%\SSDGentleRefresh\WebView2` on each launch. A failed initialization gets one temporary folder fallback. If startup still fails, report the error code and whether you ran as administrator. Redact your username from paths before sharing.
 
@@ -12,7 +12,7 @@ WebView2 uses a fresh folder under `%LOCALAPPDATA%\SSDGentleRefresh\WebView2` on
 
 The table shows up to 100 matching files. Selection includes every matching queued file, even beyond the preview. Incomplete maps and target changes block selection. Scan again after refresh. Use the arrow keys, Home and End on the chart.
 
-Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v16.2.3.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
+Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v16.2.4.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
 
 ![Wizard target and file size settings](../assets/screenshots/v16.2.3/en/wizard.png)
 

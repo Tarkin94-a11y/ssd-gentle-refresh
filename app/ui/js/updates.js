@@ -42,7 +42,7 @@ function firstSetup111(){
 }
 function renderUpdates(b){
  const info=state.lastInitInfo,stable=!!(info?.stable&&info?.can_install&&info?.publisher_ready!==false);
- b.innerHTML='<h3>GitHub Releases · v'+xe(info?.version||'16.2.3')+'</h3><p>'+
+ b.innerHTML='<h3>GitHub Releases · v'+xe(info?.version||'16.2.4')+'</h3><p>'+
  t('updates.no_account_needed_checks_read_github_metadata')+'</p>'+
  updateOption('checkStartup',t('updates.check_at_startup'),xo.check_updates)+
  updateOption('autoDownload111',t('updates.automatically_download_after_startup_check'),xo.auto_download)+

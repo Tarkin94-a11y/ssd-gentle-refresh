@@ -1,5 +1,11 @@
 # Changelog
 
+## v16.2.4 · Scan safeguards and Wizard fixes
+
+- ISO and selective scans now check pause, stop and enabled temperature and SMART safeguards before each slow-block reread, including repeated attempts. Retest progress updates as blocks finish. Sensor polling retains its regular interval.
+- In the Wizard, alerts and confirmation prompts appear above SSD Lab. Cancelling the prompt returns to the open panel.
+- The drive picker ignores missing or blank drive identifiers at startup and when refreshing the list. An empty identifier can no longer match every target.
+
 ## v16.2.3 · SSD Lab in Pro
 
 - Open SSD Lab next to Settings. All 13 tools are available from the same panel, starting with History and SMART.

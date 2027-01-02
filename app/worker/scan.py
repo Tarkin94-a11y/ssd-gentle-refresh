@@ -257,6 +257,8 @@ class WorkerScan:
                 confirm_tag = "bez jitter filtru"
             elif is_slow_avg:
                 try:
+                    check_pause_and_stop(self.api._stop_event,self.api._pause_event)
+                    self.check_thermal_guard(file.clean_path)
                     retest_mb = confirm_slow_zone(
                         file.win_path, slowest_off, self.buf, self.block_size,
                         use_backup_semantics=self.use_backup_semantics,
@@ -315,6 +317,7 @@ class WorkerScan:
                         for p_off in cand_offsets:
                             check_pause_and_stop(self.api._stop_event, self.api._pause_event)
                             try:
+                                self.check_thermal_guard(file.clean_path)
                                 sp = confirm_slow_zone(
                                     file.win_path, p_off, self.buf, self.block_size,
                                     use_backup_semantics=self.use_backup_semantics,
@@ -376,6 +379,8 @@ class WorkerScan:
                 confirm_tag = _tr(self.lang, f"avg pod prahem, retest {retest_mb:.0f} MB/s", f"avg below threshold, retest {retest_mb:.0f} MB/s")
             else:
                 try:
+                    check_pause_and_stop(self.api._stop_event,self.api._pause_event)
+                    self.check_thermal_guard(file.clean_path)
                     retest_mb = confirm_slow_zone(
                         file.win_path, slowest_off, self.buf, self.block_size,
                         use_backup_semantics=self.use_backup_semantics,
