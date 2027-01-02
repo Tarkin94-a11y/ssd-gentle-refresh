@@ -1,8 +1,8 @@
-# SSD Gentle Refresh 16.0 • První měření
+# SSD Gentle Refresh 16.0.1 • První měření
 
 **Novinky ve v16.0** · Průvodce i režim Pro mají nový světlý vzhled Silica. V přehledu zkontroluj model disku a teplotu, na kartě Scan pak nastavení měření. Přepínač motivu jsme odstranili.
 
-> **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](TESTS_16_0.md)
+> **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](TESTS_16_0_1.md)
 
 WebView2 při každém spuštění použije novou složku v `%LOCALAPPDATA%\SSDGentleRefresh\WebView2`. Při chybě zkusí jednou dočasnou složku. Pokud se okno neotevře, pošli kód chyby a uveď, jestli aplikace běžela jako správce. Před sdílením skryj uživatelské jméno v cestě.
 
@@ -12,7 +12,7 @@ WebView2 při každém spuštění použije novou složku v `%LOCALAPPDATA%\SSDG
 
 Tabulka ukazuje nejvýše 100 souborů. Do výběru se zahrnou všechny odpovídající položky fronty včetně těch mimo náhled. Při neúplné mapě nebo změně cíle aplikace výběr neuloží. Po obnově spusť nový sken. V grafu se pohybuj šipkami, klávesami Home a End.
 
-Stáhni EXE a soubor .sha256 ze stejného vydání. V PowerShellu porovnej výstup příkazu `Get-FileHash .\SSDGentleRefresh_v16.0.exe` s kontrolním součtem. EXE není podepsané. Ochrany Windows nech zapnuté.
+Stáhni EXE a soubor .sha256 ze stejného vydání. V PowerShellu porovnej výstup příkazu `Get-FileHash .\SSDGentleRefresh_v16.0.1.exe` s kontrolním součtem. EXE není podepsané. Ochrany Windows nech zapnuté.
 
 ![Výběr cíle a velikosti souborů v průvodci](../assets/screenshots/v16.0/cs/wizard.png)
 

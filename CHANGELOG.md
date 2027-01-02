@@ -1,5 +1,14 @@
 # Changelog
 
+## v16.0.1 · WebView2 profile ACL and header cleanup
+
+- Create WebView2 profile directories on Windows with an explicit protected DACL (`SYSTEM`, `Administrators`, and the process `TokenUser` SID) instead of `mkdtemp(mode=0o700)`, preventing filtered user-token access failures under elevated launches.
+- Pre-create the `EBWebView` subdirectory (appended by EdgeChrome) and verify write/read/delete access inside `EBWebView`.
+- Remove the duplicate `SSD Lab` button and redundant user/admin pill badge from the top toolbar in Silica (`SSD Lab` remains tab 8 in navigation; privilege status stays in the window title bar `[Správce]` / `[Standardní uživatel]` or `[Administrator]` / `[Standard user]`). `labLabel()` now sets its mode tooltip and accent color on that navigation tab.
+- Added unit tests covering nested `EBWebView` access denial and removal of the duplicate header controls.
+
+[English guide](docs/GUIDE_16_EN.md) · [Czech guide](docs/GUIDE_16_CS.md) · [Test scope](docs/TESTS_16_0_1.md)
+
 ## v16.0 · Silica
 
 - Wizard and Pro share a single light interface. A saved dark preference from an older release no longer switches the theme at startup.

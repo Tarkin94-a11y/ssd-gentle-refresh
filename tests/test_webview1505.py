@@ -36,7 +36,9 @@ class WebViewStartup(unittest.TestCase):
         self.assertIn('_admin_',second.name)
         self.assertIn('_user_',first.name)
         self.assertEqual(first.parent,self.root/'SSDGentleRefresh'/'WebView2')
-        self.assertFalse(list(first.iterdir()))
+        for folder in (first, second):
+            self.assertEqual(list(folder.iterdir()), [folder/'EBWebView'])
+            self.assertFalse(list((folder/'EBWebView').iterdir()))
         self.p.cleanup()
         self.assertTrue(second.is_dir())
         self.assertFalse(first.exists())
@@ -45,6 +47,18 @@ class WebViewStartup(unittest.TestCase):
         (self.root/'SSDGentleRefresh').touch()
         self.assertEqual(Path(self.p.next_path()).parent,self.root)
         self.assertIsNone(self.p.next_path())
+
+    def test_nested_directory_denied(self):
+        original = Path.mkdir
+        def deny_first(path, *args, **kwargs):
+            if path.name == 'EBWebView' and len(self.p.created) == 1:
+                raise PermissionError('nested profile inaccessible')
+            return original(path, *args, **kwargs)
+        with patch.object(Path, 'mkdir', deny_first):
+            result = Path(self.p.next_path())
+        self.assertEqual(result.parent, self.root)
+        self.assertTrue((result/'EBWebView').is_dir())
+        self.assertIn('nested profile inaccessible', self.p.errors[0])
 
     def test_write_readback(self):
         with patch.object(Path,'read_bytes',return_value=b'wrong'):

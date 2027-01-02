@@ -47,11 +47,11 @@ for (const lang of ['cs','en']){
  ok(collectConfig(true).excluded_groups.join()==='mail','profile');
  $('preOS').click();
  ok(exclusionInputs().every(el=>el.checked&&el.disabled),'lock');
- ok(isSafeMethod()&&$('chkSmart').checked&&$('chkSmart').disabled,'OS');
+ ok(isSafeMethod()&&$('chkSmart').checked&&$('chkSmart').disabled&&!$('labBtn')&&!$('adminBadge'),'OS safeguards without duplicate header controls');
  applySavedConfig({method:'safe',verify_move_sha:false,ignore_log:true,auto_trim:true,thermal_max_c:95});
  setControlsDisabled(true);setControlsDisabled(false);
  ok($('chkVerifySha').disabled&&$('chkVerifySha').checked&&!$('chkIgnoreLog').checked&&$('thermalMaxInput').value==='70','locked');
- xo.diagnostic=true;labLabel();ok($('segApply').disabled&&$('btnTrim').disabled,'diag');
+ xo.diagnostic=true;labLabel();ok($('segApply').disabled&&$('btnTrim').disabled&&$('nav15').children[7].title.includes(t('lab.read_only')),'diag');
  ok(collectConfig(true).thermal_max_c==='95','preserve thermal preference under V4');
  chooseMethod('move');ok($('thermalMaxInput').value==='95','restore thermal limit after V4');ok($('chkAutoTrim').disabled,'diag trim');
  const reset=resetDefaults();$('modalConfirmBtn').click();await reset;
@@ -63,7 +63,7 @@ for (const lang of ['cs','en']){
  for(let i=0;i<20 && !state.ezVolume;i++)await new Promise(resolve=>setTimeout(resolve,100));
  const visible=id=>$(id).getClientRects().length>0;
  ok(visible('guide13')&&!!$('guide13').querySelector('.wDrive')&&!visible('btnStart'),'output');
- ok(!visible('tab-graph')&&!visible('drivesStrip')&&!visible('labBtn')&&!visible('methodSelect'),'minimal');
+ ok(!visible('tab-graph')&&!visible('drivesStrip')&&!$('labBtn')&&!visible('methodSelect'),'minimal');
  ok($('brandSub').textContent===(state.lang==='en'?'Audited by GPT-6.3 Astra':'Auditováno GPT-6.3 Astra'),'header');
  ok(collectConfig().method==='safe'&&$('ezMethod').textContent.includes('v4'),'OS '+$('ezMethod').textContent);
  const ezC=state.lastDrives[0],ezD=state.lastDrives[1];
@@ -108,7 +108,7 @@ for (const lang of ['cs','en']){
  setMode(false);
  state.dryQueue={count:0};
  applyUiMode('advanced');
- ok(!visible('methodSelect')&&visible('methodCard')&&visible('labBtn'),'pro')
+ ok(!visible('methodSelect')&&visible('methodCard')&&!$('labBtn')&&$('nav15').children[7].getClientRects().length>0,'pro')
 }
 const examples=Array(512).fill(null);examples[0]=[25,50];
 for(const kind of ['speed','latency','age','slow','errors','refresh','gain']){
