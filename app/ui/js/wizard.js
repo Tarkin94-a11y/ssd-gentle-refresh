@@ -289,7 +289,7 @@ function wPaint(){
  body=card(t('wizard.drive_folder'),'<div class="wDrives">'+disks+'</div>'+tools(B(t('wizard.choose_folder'),'browseFolder()'),B(t('wizard.reload_drives'),'refreshDrives()'),B(t('wizard.last_scan'),'wHistory()'))+path+
  (gameRoot?note(t('wizard.game_mode_folders')+gameRoots.length+(gameArchives?t('wizard.archives_only'):'')+tools(B(t('wizard.clear_game_selection'),'clearGames()'))):'')+
  (valid?wSizePicker(v.system):'')+
- '<div class="wTask">'+B(t('wizard.start_scan'),'wStart(false)',true,!valid||!state.ready||!wSizeValid()).replace('<button','<button id="wScanStart"')+B('Quick Scan','quickOpen()',false,!valid)+B(t('wizard.game_library'),'openGames()')+lab(14,'Benchmark')+'</div>'+
+ '<div class="wTask">'+B(t('wizard.start_scan'),'wStart(false)',true,!valid||!state.ready||!wSizeValid()).replace('<button','<button id="wScanStart"')+B(t('wizard.game_library'),'openGames()')+lab(13,'Benchmark')+'</div>'+
  (wiz.waiting?xbtn(t('wizard.stop_waiting'),'wiz.waiting=false','btn btn-danger'):'')+
  '<p>'+t('wizard.scan_measures_eligible_files_builds_queue_quick')+'</p>');
  const profile=valid?ezProfile(v):null;

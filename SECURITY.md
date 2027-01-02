@@ -8,7 +8,7 @@ This build has no pinned certificates. Installation via the updater is disabled.
 
 ## Local diagnostics (v11.0+)
 
-Selected game folder paths and filters are stored locally in settings and scan queues. Review paths before sharing reports. File history can contain paths, modification times, block offsets, logical addresses and measurements. Device survey history retains up to 30 passes per device layout even when file history is disabled. Local game discovery reads available manifests, registry entries and standard installation directories. The game guard checks process paths locally. Review reports before sharing. Neither Quick Scan creates a refresh queue. The LBA scan reads across partitions.
+Selected game folder paths and filters are stored locally in settings and scan queues. Review paths before sharing reports. File history can contain paths, modification times, block offsets, logical addresses and measurements. Device survey history retains up to 30 passes per device layout even when file history is disabled. Local game discovery reads available manifests, registry entries and standard installation directories. The game guard checks process paths locally. Review reports before sharing. The LBA scan reads across partitions.
 
 ## Offline & Privacy Guarantee
 - **Offline by default** — the updater contacts GitHub only on request or if the user opts into startup checks. In Pro, clicking Updates next to Defaults immediately requests release metadata. Downloading requires a separate click. The updater sends a versioned User-Agent and does not send scan results, file names, disk telemetry or a GitHub access token.

@@ -2,7 +2,7 @@ async function xrender(tab){
  cancelBenchmark151();
  const navFocus=$('xnav').contains(document.activeElement);
  const gen=++xgen;xt=tab;xnote('');
- const tabs=[t('reports.settings'),t('reports.history_smart'),t('reports.schedule'),t('reports.recovery'),t('reports.help'),t('language.updates'),t('wizard.latency_lba'),t('wizard.age_files'),t('wizard.coverage'),t('reports.budget'),t('wizard.results_v1_v4'),t('queue.games'),t('wizard.connection'),'Quick Scan','Benchmark'];
+ const tabs=[t('reports.settings'),t('reports.history_smart'),t('reports.schedule'),t('reports.recovery'),t('reports.help'),t('language.updates'),t('wizard.latency_lba'),t('wizard.age_files'),t('wizard.coverage'),t('reports.budget'),t('wizard.results_v1_v4'),t('queue.games'),t('wizard.connection'),'Benchmark'];
  $('xnav').innerHTML=tabs.map((v,i)=>xbtn(v,'xrender('+i+')','btn btn-sm '+(tab===i?'chosen':''))).join('');
  if($('lab20').classList.contains('inline15'))subnav15(tab);
  if(navFocus)$('xnav').querySelector('.chosen')?.focus({preventScroll:true});
@@ -12,7 +12,7 @@ async function xrender(tab){
  if(tab===0){b.innerHTML=xform(xfields())+xnum('min_age',t('reports.minimum_file_age_days_scan_0_all'))+'<h3>'+t('reports.limits_0_disables_limit')+'</h3><div class="xline">'+xnum('rate','MB/s')+xnum('interval',t('reports.days_between_refreshes'))+'</div><h3>'+t('reports.exclusions_one_path_pattern_per_line')+'</h3><textarea class="input" id="xxexclude" placeholder="*.vhdx&#10;D:\\Archive">'+xe(xo.exclude)+'</textarea>';
  const syncAuto=()=>{if($('xxauto')){const locked=!!($('xxdiagnostic')?.checked??xo.diagnostic);$('xxauto').disabled=locked;if(locked)$('xxauto').checked=false}};
  $('xxdiagnostic')?.addEventListener('change',syncAuto);syncAuto();return}
- if(tab>=7){try{await [insights12,coverage12,budget12,outcomes12,games12,link12,sample12,benchmark131][tab-7](b,gen)}catch(e){if(gen===xgen)b.textContent=String(e)}return}
+ if(tab>=7){try{await [insights12,coverage12,budget12,outcomes12,games12,link12,benchmark131][tab-7](b,gen)}catch(e){if(gen===xgen)b.textContent=String(e)}return}
  if(tab===6){diagPanel(b,gen);return}
  if(tab===5){renderUpdates(b);return}
  if(tab===4){b.innerHTML=help12()+xhelp();return}

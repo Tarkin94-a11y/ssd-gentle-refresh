@@ -52,18 +52,8 @@ class Revision(unittest.TestCase):
    m._finish_group(child)
    self.assertIsNotNone(child.poll())
 
- def test_invalid_quick(self):
+ def test_invalid_queue_selection(self):
   api=types.SimpleNamespace(_lock=threading.RLock(),_running=False,_starting=False,_closing=False,_probing=False)
-  def check(path):
-   self.assertFalse(api._lock._is_owned())
-   return False
-  with patch.object(m.os.path,'isdir',side_effect=check) as test:
-   for arg in (True,'1000',float('nan'),float('inf')):
-    self.assertIn('error',m.RefreshBackendAPI.quick_files(api,'Q:\\',threshold=arg))
-   test.assert_not_called()
-   self.assertIn('error',m.RefreshBackendAPI.quick_files(api,'Q:\\',threshold=42))
-   test.assert_called_once()
-   self.assertFalse(api._starting)
   api._dry_queue_ver=1
   api._last_dry_candidates=[dict(path='a',enabled=False),dict(path='b',enabled=True)]
   self.assertFalse(m.RefreshBackendAPI.update_dry_queue_selection(api,None,expected_version=1)['ok'])
@@ -109,14 +99,3 @@ class Revision(unittest.TestCase):
     m.run113(sys.executable,['-c','import time;time.sleep(15)'],40)
    self.assertLess(time.monotonic()-start,10)
    timer.join()
-
- def test_quick_lock(self):
-  api=types.SimpleNamespace(_lock=threading.RLock(),_running=False,_starting=False,_closing=False,_probing=False)
-  observed=[]
-  def probe(root):
-   observed.append(api._lock._is_owned())
-   raise OSError('Unavailable')
-  with patch.object(m.os.path,'isdir',return_value=True),patch.object(m,'resolve_volume_info',side_effect=probe):
-   self.assertIn('error',m.RefreshBackendAPI.quick_files(api,'Q:/test'))
-  self.assertEqual(observed,[False])
-  self.assertFalse(api._starting)

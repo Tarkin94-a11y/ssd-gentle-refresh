@@ -1,5 +1,13 @@
 # Changelog
 
+## v16.2 · Remove Quick Scan
+
+- Removed the unused **Quick Scan** sampling feature across the Wizard, EZ mode, Overview quick links, SSD Lab tab, tray/status labels, `app/diagnostics/sample.py`, `quick_files()` (`app/diagnostics/api.py`), active translations/help/guides, `README*`, `SECURITY.md`, `tools/calibration_scan.py`, and tests.
+- Re-indexed the SSD Lab `Benchmark` tab from `14` to `13` (`reports.js`, `navigation.js`, `wizard.js`, `tests/test_ui_100.js`).
+- Preserved the queue-selection validation check as `test_invalid_queue_selection` in `tests/test_revision131.py`.
+
+[English guide](docs/GUIDE_16_EN.md) · [Czech guide](docs/GUIDE_16_CS.md) · [Test scope](docs/TESTS_16_2.md)
+
 ## v16.1 · SVG disk design catalog
 
 - Added `app/ui/js/disk_catalog.js` with 30 regex rules matching popular SSD series (Crucial, Samsung, WD/SanDisk, Kingston, Lexar, Seagate, Corsair, Sabrent, SK hynix/Solidigm, Kioxia, ADATA/XPG, TeamGroup, MSI, Gigabyte) to 6 original vector silhouettes (`m2-heatsink`, `m2-label`, `m2-bare`, `sata`, `usb`, `hdd`) — 100 % offline with no third-party photos or logos.

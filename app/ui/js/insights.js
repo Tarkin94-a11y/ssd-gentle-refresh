@@ -2,7 +2,6 @@ const api12=()=>window.pywebview.api;
 const gib12=n=>n==null?'—':(n/2**30).toFixed(3);
 const ages12=['0–29','30–89','90–179','180–364','365–729','730+','?'];
 
-function quickOpen(){if(!$('lab20').open)$('lab20').showModal();xrender(13)}
 function advice12(key){
  return ({
  health:t('insights.smart_warning_i_o_error_back_up'),

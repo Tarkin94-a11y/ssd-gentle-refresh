@@ -43,7 +43,6 @@ methods/v2_hybrid
 methods/v3_move
 methods/dispatch
 analytics/report
-diagnostics/sample
 diagnostics/all_files
 diagnostics/api
 updater/api

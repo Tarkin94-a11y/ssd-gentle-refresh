@@ -42,39 +42,6 @@ async function coverage12(b,gen,stamp=0){
 }
 
 
-async function sample12(b,gen){
- const target=$('targetInput').value.trim(),api=api12();
- const ez=state.uiMode==='ez';
- const valid=()=>gen===xgen&&$('lab20').open;
- let profile;
- if(ez){
-  b.textContent=t('target.checking_target');
-  const volume=await api.ez_volume(target);
-  if(!valid())return;
-  if(volume.error||!volume.root||target!==$('targetInput').value.trim()){
-   b.textContent=volume.error||t('diagnostics.check_target');return
-  }
-  profile=ezProfile(volume)
- }
- const threshold=ez?profile.threshold:Number($('thresholdInput').value.replace(',','.'));
- b.innerHTML='<h3>Quick Scan · '+xe(target)+'</h3><p>'+t('diagnostics.samples_by_file_size_age_read_only')+' '+xn(threshold)+' MB/s'+(profile?' · '+xe(profile.label):'')+'</p>'+
- '<div class="xline"><select id="qdepth" class="input"><option value="25">Quick 0.25%</option><option value="200">Standard 2%</option><option value="1000">Extended 10%</option></select><button class="btn btn-primary" id="qstart">Quick Scan</button><button class="btn" id="qpause">⏯</button><button class="btn" id="qstop">Stop</button></div><div id="qresults"></div>';
- async function poll(){
-  if(!valid())return;
-  const r=await api.quick_files('',25,threshold||1000);if(!valid())return;
-  $('qstart').disabled=r.running;$('qstop').disabled=$('qpause').disabled=!r.running;
-  const d=r.info;
-  if(d.state)$('qresults').innerHTML='<p>'+xe(d.root)+' · '+xe(d.state)+' · '+d.read+' / '+d.eligible+' · '+gib12(d.bytes)+' GiB · '+t('diagnostics.slow_samples')+' '+d.slow+' · '+t('progress.skipped')+' '+d.skipped+'</p>'+
-   (d.slow?t('diagnostics.run_regular_scan_folder_before_refresh'):'')+
-   xtable([t('heatmap.file'),t('insights.days'),'Offset B',t('diagnostics.first_mb_s'),'MB/s'],d.rows.map(v=>[xe(v[0]),ages12[v[1]],v[2],v[3],v[4]]));
-  if(r.running)setTimeout(()=>poll().catch(xnote),600)
- }
- $('qstart').onclick=async()=>{if(!target||!valid())return;if(target!==$('targetInput').value.trim())return xrender(13);const r=await api.quick_files(target,+$('qdepth').value,threshold,gameRoot,gameArchives,gameState());if(r.error)xnote(r.error);else poll().catch(xnote)};
- $('qpause').onclick=()=>api.toggle_pause('sample');$('qstop').onclick=()=>api.stop_job('sample');
- await poll()
-}
-
-
 function latencyChart(edges,series){
  const counts=series.map(([label,arr])=>arr.reduce((a,b)=>a+b,0));
  if(!counts.some(Boolean))return t('diagnostics.no_measurements');

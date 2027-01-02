@@ -4,7 +4,7 @@
 
 <h1 align="center">SSD Gentle Refresh</h1>
 
-> **v16.1** · **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](docs/TESTS_16_1.md)
+> **v16.2** · **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](docs/TESTS_16_2.md)
 
 <p align="center">
   <strong>Které soubory se z tvého SSD čtou pomalu?</strong><br />
@@ -21,7 +21,7 @@
   Windows 10/11 x64 · <a href="LICENSE">GPL-3.0-only</a> · Přenosné EXE · Výchozí režim offline · NVMe / SATA / USB<br />
   <a href="README.md">English README</a> ·
   <a href="CHANGELOG.md">Novinky</a> ·
-  <a href="docs/TESTS_16_1.md">Výsledky testů</a> ·
+  <a href="docs/TESTS_16_2.md">Výsledky testů</a> ·
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions">Diskuse</a>
 </p>
 
@@ -61,7 +61,7 @@ V **Benchmarku** vyber pomalou oblast. Pokud máš odpovídající mapu z měře
 | Co tě zajímá | Kam se podívat |
 |---|---|
 | Mohu zkontrolovat jen hry? | V části **Hry** vyber knihovny, složky nebo jen archivy. Kontrola spuštěných klientů pomáhá předejít konfliktům při aktualizaci. |
-| Běží disk podle očekávání? | **Přehled** ukazuje teplotu a dostupné údaje SMART. Zkontroluj rychlost a šířku linky PCIe nebo vyzkoušej rychlý vzorek v Quick Scanu. |
+| Běží disk podle očekávání? | **Přehled** ukazuje teplotu a dostupné údaje SMART. Zkontroluj rychlost a šířku linky PCIe nebo spusť Scan či Benchmark jen pro čtení. |
 | Je pomalá jen část velkého souboru? | **Scan** porovná průměr s pátým percentilem P5. V SSD Labu můžeš prozkoumat latenci bloků, stáří souborů i pokrytí měřením. |
 | Vyplatí se obnova? | **Obnova** odhadne čas ušetřený při jednom čtení a umožní omezit objem logických zápisů. Selektivní přesun NTFS se může zaměřit na pomalé části souboru. |
 | Vydrželo zlepšení? | **Heatmapa** ukáže stav před obnovou, po ní i rozdíl. V **Historii** sleduj opakovaná měření a následné kontroly až po 180 dnech. |
@@ -87,17 +87,17 @@ Po měření nebo obnově zvol **Sdílet výsledky**. Zkontroluj anglický souhr
 
 </details>
 
-**Průvodce → Cíl → Minimální velikost souboru.** Automatika použije 4 MiB na systémovém svazku a 8 MiB jinde. Vyber 1, 16 nebo 64 MiB, všechny neprázdné soubory (0 MiB) nebo vlastní celé číslo v MiB. Například 16 MiB zahrne i soubor o velikosti přesně 16 MiB. Menší soubory mohou měření prodloužit a zkreslit. Po změně spusť nový Scan. Refresh pracuje jen s nalezenou frontou po potvrzení. Výluky a limit zápisu zůstávají v platnosti. Volba platí pro tuto relaci a nemění režim Pro ani Quick Scan.
+**Průvodce → Cíl → Minimální velikost souboru.** Automatika použije 4 MiB na systémovém svazku a 8 MiB jinde. Vyber 1, 16 nebo 64 MiB, všechny neprázdné soubory (0 MiB) nebo vlastní celé číslo v MiB. Například 16 MiB zahrne i soubor o velikosti přesně 16 MiB. Menší soubory mohou měření prodloužit a zkreslit. Po změně spusť nový Scan. Refresh pracuje jen s nalezenou frontou po potvrzení. Výluky a limit zápisu zůstávají v platnosti. Volba platí pro tuto relaci a nemění režim Pro.
 
 **Novinky ve v16.0** · Průvodce i režim Pro mají nový světlý vzhled Silica. V přehledu zkontroluj model disku a teplotu, na kartě Scan pak nastavení měření. Přepínač motivu jsme odstranili.
 
-## Jak jsme otestovali v16.1
+## Jak jsme otestovali v16.2
 
 - **697 regresních testů** prošlo v modulární aplikaci i v samostatném skriptu.
 - Prošlo **544 kontrol rozhraní WebView2**, 67 samostatných importů a kontrola spuštění výsledného EXE.
 - Při simulovaných operacích jsme ověřili přerušení, selhání zápisu žurnálu i zastaralé mapy disků. Součástí těchto testů nebyla obnova živého systému, fyzický benchmark ani TRIM.
 
-Na vývoji a revizích se podílely OpenAI Codex a Google Gemini. Podrobnosti najdeš v [testovacím reportu](docs/TESTS_16_1.md) a [záznamu sestavení pro Windows](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml).
+Na vývoji a revizích se podílely OpenAI Codex a Google Gemini. Podrobnosti najdeš v [testovacím reportu](docs/TESTS_16_2.md) a [záznamu sestavení pro Windows](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml).
 
 ## Výběr metody
 
