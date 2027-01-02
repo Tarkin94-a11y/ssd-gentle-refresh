@@ -31,7 +31,7 @@ async function xsave(){
  const enabled=!xo.auto_profile&&res.options.auto_profile;xo=res.options;calibratedHint12();updateEzDrives12();labLabel();highlightActiveDrive();if(enabled)autoProfile(true);await xrender(xt);xnote(t('updates.saved'))}catch(e){xnote(e)}
 }
 function xtable(h,rows){return '<table><thead><tr>'+h.map(v=>'<th>'+xe(v)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
-function labOpen(){xr='';xc=-1;xq='';if(!$('lab20').open)$('lab20').showModal();xrender(0)}
+function labOpen(){xr='';xc=-1;xq='';if(!$('lab20').open)$('lab20').showModal();xrender(1)}
 function xchoose(id){
  xr=id;xc=-1;
  if($('tab-heatmap')?.classList.contains('active'))loadHeatmapTab();

@@ -104,7 +104,7 @@ function applyUiMode(mode, notifyBackend = false) {
     const saved=state.proPage15;
     state.proPage15=null;
     if($('lab20').open)$('lab20').close();
-    if(saved?.inline!=null)inline15(saved.inline);
+    if(saved?.inline!=null)inline15(saved.inline,saved.page===labPage15);
     else if(saved?.page===0)page15(0);
     else switchTab(state.proTab);
     setLogFilter(state.proFilter || 'all');

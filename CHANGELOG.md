@@ -1,5 +1,15 @@
 # Changelog
 
+## v16.2.3 · SSD Lab in Pro
+
+- Open SSD Lab next to Settings. All 13 tools are available from the same panel, starting with History and SMART.
+- Calibration, limits and exclusions remain in Settings. The Wizard opens calibration directly and restores the previous Pro panel on return.
+- Updated both guides, the ISO walkthrough and all 18 screenshots with simulated data. Scan thresholds, ISO detection and V1–V4 are unchanged.
+
+![SSD Lab in Pro with simulated history](assets/screenshots/v16.2.3/en/lab.png)
+
+[English guide](docs/GUIDE_16_EN.md) · [Czech guide](docs/GUIDE_16_CS.md) · [Test scope](docs/TESTS_16_2_3.md)
+
 ## v16.2.2 · Clearer Refresh confirmation
 
 - Direct and queued Refresh confirmations show the localized method name instead of an internal identifier such as `move`.

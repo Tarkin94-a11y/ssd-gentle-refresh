@@ -4,7 +4,7 @@
 
 <h1 align="center">SSD Gentle Refresh</h1>
 
-> **v16.2.2** · **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](docs/TESTS_16_2_2.md)
+> **v16.2.3** · **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](docs/TESTS_16_2_3.md)
 
 <p align="center">
   <strong>Které soubory se z tvého SSD čtou pomalu?</strong><br />
@@ -21,15 +21,15 @@
   Windows 10/11 x64 · <a href="LICENSE">GPL-3.0-only</a> · Přenosné EXE · Výchozí režim offline · NVMe / SATA / USB<br />
   <a href="README.md">English README</a> ·
   <a href="CHANGELOG.md">Novinky</a> ·
-  <a href="docs/TESTS_16_2_2.md">Výsledky testů</a> ·
+  <a href="docs/TESTS_16_2_3.md">Výsledky testů</a> ·
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions">Diskuse</a>
 </p>
 
 **Začni měřením bez přepisu souborů.** V této ukázce Průvodce přečetl 16 GiB a našel tři pomalé soubory. Jejich obnova by znamenala odhadem 4 GiB zápisů. Můžeš skončit u měření, nastavit limit zápisů nebo vybrat jednotlivé soubory v režimu Pro.
 
-![Průvodce našel v ukázkovém skenu 16 GiB tři pomalé soubory](assets/screenshots/v16.0/cs/results.png)
+![Průvodce našel v ukázkovém skenu 16 GiB tři pomalé soubory](assets/screenshots/v16.2.3/cs/results.png)
 
-*Všechny snímky zachycují v16.0 s ukázkovými daty. Skutečné rychlosti i přínos obnovy závisí na disku a jeho zatížení.*
+*Všechny snímky zachycují v16.2.3 s ukázkovými daty. Skutečné rychlosti i přínos obnovy závisí na disku a jeho zatížení.*
 
 ## Proč se starší soubory někdy čtou pomaleji?
 
@@ -39,7 +39,7 @@ Benchmark může ukázat vysokou rychlost, a přesto se jeden herní archiv nač
 
 ## První měření
 
-[Výběr cíle a velikosti souborů v průvodci](assets/screenshots/v16.0/cs/wizard.png)
+[Výběr cíle a velikosti souborů v průvodci](assets/screenshots/v16.2.3/cs/wizard.png)
 
 1. [Stáhni EXE a soubor .sha256](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest) ze stejného vydání a [ověř kontrolní součet](docs/GUIDE_16_CS.md). EXE zatím nemá digitální podpis a instalace přímo z aplikace je vypnutá. Ochrany Windows ponech zapnuté.
 2. **V horní liště vyber Průvodce.** Při prvním spuštění se otevře režim Pro. Vyber menší složku a spusť Scan. Průvodce zkontroluje disk a navrhne nastavení.
@@ -54,7 +54,7 @@ Benchmark může ukázat vysokou rychlost, a přesto se jeden herní archiv nač
 
 V **Benchmarku** vyber pomalou oblast. Pokud máš odpovídající mapu z měření souborů na NTFS, Pro zobrazí soubory, které do oblasti zasahují. V ukázce jde o archiv `textures.pak`. Výběr ve frontě můžeš zúžit bez spuštění obnovy. Benchmark vyžaduje správce a čte fyzický disk napříč oddíly.
 
-![Zvýrazněný propad v benchmarku se překrývá se souborem textures.pak](assets/screenshots/v16.0/cs/benchmark.png)
+![Zvýrazněný propad v benchmarku se překrývá se souborem textures.pak](assets/screenshots/v16.2.3/cs/benchmark.png)
 
 ## Co najdeš v režimu Pro
 
@@ -66,13 +66,17 @@ V **Benchmarku** vyber pomalou oblast. Pokud máš odpovídající mapu z měře
 | Vyplatí se obnova? | **Obnova** odhadne čas ušetřený při jednom čtení a umožní omezit objem logických zápisů. Selektivní přesun NTFS se může zaměřit na pomalé části souboru. |
 | Vydrželo zlepšení? | **Heatmapa** ukáže stav před obnovou, po ní i rozdíl. V **Historii** sleduj opakovaná měření a následné kontroly až po 180 dnech. |
 
-[![Přehled disků a zkratky v režimu Pro](assets/screenshots/v16.0/cs/overview.png)](assets/screenshots/v16.0/cs/overview.png)
+**Novinky ve v16.2.3** · V Pro otevři **SSD Lab** hned vedle **Nastavení**. Na jednom místě najdeš 13 nástrojů od historie SMART až po benchmark. Kalibrace, limity a výluky zůstávají v Nastavení.
 
-![Scan s ukázkovými výsledky](assets/screenshots/v16.0/cs/scan.png)
+![SSD Lab · Historie a SMART](assets/screenshots/v16.2.3/cs/lab.png)
+
+[![Přehled disků a zkratky v režimu Pro](assets/screenshots/v16.2.3/cs/overview.png)](assets/screenshots/v16.2.3/cs/overview.png)
+
+![Scan s ukázkovými výsledky](assets/screenshots/v16.2.3/cs/scan.png)
 
 V této samostatné ukázce se 20 z 24 obnovených souborů vrátilo nad práh rychlosti. Mapa vpravo ukazuje, kde podíl pomalých dat klesl (zelená) nebo vzrostl (červená). Pro šedé oblasti chybí srovnatelné měření.
 
-![Podíl pomalých dat před obnovou, po obnově a rozdíl v procentních bodech](assets/screenshots/v16.0/cs/heatmap.png)
+![Podíl pomalých dat před obnovou, po obnově a rozdíl v procentních bodech](assets/screenshots/v16.2.3/cs/heatmap.png)
 
 ## Jak sdílet výsledky
 
@@ -83,21 +87,19 @@ Po měření nebo obnově zvol **Sdílet výsledky**. Zkontroluj anglický souhr
 <details>
 <summary>Zobrazit náhled sdílení</summary>
 
-![Náhled souhrnu před zkopírováním](assets/screenshots/v16.0/cs/community.png)
+![Náhled souhrnu před zkopírováním](assets/screenshots/v16.2.3/cs/community.png)
 
 </details>
 
 **Průvodce → Cíl → Minimální velikost souboru.** Automatika použije 4 MiB na systémovém svazku a 8 MiB jinde. Vyber 1, 16 nebo 64 MiB, všechny neprázdné soubory (0 MiB) nebo vlastní celé číslo v MiB. Například 16 MiB zahrne i soubor o velikosti přesně 16 MiB. Menší soubory mohou měření prodloužit a zkreslit. Po změně spusť nový Scan. Refresh pracuje jen s nalezenou frontou po potvrzení. Výluky a limit zápisu zůstávají v platnosti. Volba platí pro tuto relaci a nemění režim Pro.
 
-**Novinky ve v16.2.2** · Při potvrzení obnovy se zobrazí název metody z nabídky. Duplicitní řádek SSD Lab jsme odstranili. Sken i obnova fungují stejně jako ve v16.2.1.
-
-## Jak jsme otestovali v16.2.2
+## Jak jsme otestovali v16.2.3
 
 - **708 regresních testů** prošlo v modulární aplikaci i v samostatném skriptu.
-- Prošlo **545 kontrol rozhraní WebView2**, 66 samostatných importů a kontrola spuštění výsledného EXE.
+- Prošlo **555 kontrol rozhraní WebView2**, 66 samostatných importů a kontrola spuštění výsledného EXE.
 - Při simulovaných operacích jsme ověřili přerušení, selhání zápisu žurnálu i zastaralé mapy disků. Součástí těchto testů nebyla obnova živého systému, fyzický benchmark ani TRIM.
 
-Na vývoji a revizích se podílely OpenAI Codex a Google Gemini. Podrobnosti najdeš v [testovacím reportu](docs/TESTS_16_2_2.md) a [záznamu sestavení pro Windows](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml).
+Na vývoji a revizích se podílely OpenAI Codex a Google Gemini. Podrobnosti najdeš v [testovacím reportu](docs/TESTS_16_2_3.md) a [záznamu sestavení pro Windows](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml).
 
 ## Výběr metody
 
@@ -122,7 +124,7 @@ V režimu **Průvodce** aplikace rozpozná svazek Windows a zvolí V4 pro systé
 - Na systémovém svazku aplikace před spuštěním hledá procesy aktualizací, instalací a správy ovladačů. Při nálezu nebo nedostupném výpisu můžeš obnovu odložit, zopakovat kontrolu nebo vybrat **Jen data**. Tato volba zpracuje pouze běžné soubory s jediným odkazem pod Users mimo AppData. Ostatní položky zůstanou ve frontě. Přítomnost procesu je orientační a údržba může začít i později.
 - V4 vyžaduje místní NTFS s písmenem, GUID a jedním fyzickým diskem. Vynucuje Move, SHA-256, kontrolu clusterů, výluky a teplotní limit 70 °C. Auto-TRIM zůstává vypnutý i při zapnuté volbě SSD Lab. Dočasný konflikt sdílení se před zahájením přesunu zkusí ještě jednou. Nedostupné položky z fronty se mohou zpracovat později.
 - Po alarmu SMART nebo závažné chybě média ve V4 se v místní databázi uloží blokace Refresh pro V1–V4 na daném svazku. Nejprve zachraň data a zkontroluj stav disku. Blokaci odstraní úspěšný nový Scan V4 s vyhovující telemetrií. Platí pro tuto databázi a GUID svazku. Ruční TRIM je samostatná funkce.
-- V SSD Lab lze nezávisle zapnout **Ověřit po restartu** pro budoucí soubory ověřené SHA. Aplikaci po restartu otevři a ponech spuštěnou. Plánovač každou minutu kontroluje odhad času startu Windows s tolerancí dvou minut. Kontrola čte soubory, měří rychlost a ověřuje SHA. Výsledek ukládá do databáze. Ruční spuštění může vyřídit i budoucí kontroly.
+- V Plánování lze nezávisle zapnout **Ověřit po restartu** pro budoucí soubory ověřené SHA. Aplikaci po restartu otevři a ponech spuštěnou. Plánovač každou minutu kontroluje odhad času startu Windows s tolerancí dvou minut. Kontrola čte soubory, měří rychlost a ověřuje SHA. Výsledek ukládá do databáze. Ruční spuštění může vyřídit i budoucí kontroly.
 - Souhrn V4 a HTML report zobrazí soubory a bajty ověřené SHA, počet shodných clusterů, chyby mapy, nejvyšší vzorkovanou teplotu, změnu zdraví a chyb média a nedokončené kontroly. Pomlčka znamená nedostupný údaj. Výsledek popisuje logické přesuny v NTFS.
 
 ## Přesuny a pokračování

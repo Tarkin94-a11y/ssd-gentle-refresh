@@ -1,7 +1,8 @@
 // Route the Pro screens through the original controls and Lab renderers.
 let current15=2;
 const cs15=(cs,en)=>state.lang==='cs'?cs:en;
-const icons15=['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','M3 19V5M3 19h18M6 14l5-6 4 4 6-8','M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6','M20 10a8 8 0 1 0-1 7M20 4v6h-6','M3 4h18v16H3zM9 4v16M15 4v16M3 12h18','M7 6h10q4 0 5 12-1 4-6-2H8q-5 6-6 2Q3 6 7 6M6 11h5M8.5 8.5v5M16 12h.2M18 10h.2','M4 10a8 8 0 1 1 1 7M4 4v6h6M12 7v5l3 2','M3 6h5m4 0h9M3 12h11m4 0h3M3 18h4m4 0h10M8 4h4v4H8zM14 10h4v4h-4zM7 16h4v4H7z'];
+const icons15=['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','M3 19V5M3 19h18M6 14l5-6 4 4 6-8','M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6','M20 10a8 8 0 1 0-1 7M20 4v6h-6','M3 4h18v16H3zM9 4v16M15 4v16M3 12h18','M7 6h10q4 0 5 12-1 4-6-2H8q-5 6-6 2Q3 6 7 6M6 11h5M8.5 8.5v5M16 12h.2M18 10h.2','M4 10a8 8 0 1 1 1 7M4 4v6h6M12 7v5l3 2','M3 6h5m4 0h9M3 12h11m4 0h3M3 18h4m4 0h10M8 4h4v4H8zM14 10h4v4h-4zM7 16h4v4H7z','M8 3h8M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8'];
+const labPage15=8;
 const groups15=[[12],[13,6],[7,8],[9,3],[],[11],[1,10],[0,2,5,4]];
 function icon15(i){
  return '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons15[i]+'"/></svg>';
@@ -41,6 +42,7 @@ function labels15(){
  $('communityBtn').setAttribute('aria-label',$('communityBtn').title=cs15('Komunita','Community'));
  const names=cs15(['Přehled','Benchmark','Sken','Obnova','Heatmapa','Hry','Historie','Nastavení'],
                   ['Overview','Benchmark','Scan','Refresh','Heatmap','Games','History','Settings']);
+ names.push('SSD Lab');
  $('nav15').setAttribute('aria-label',cs15('Hlavní panely','Main panels'));
  $('xnav').setAttribute('aria-label',cs15('Nástroje panelu','Panel tools'));
  names.forEach((name,i)=>{
@@ -158,7 +160,7 @@ function subnav15(tab){
   $('xnav').insertAdjacentHTML('afterbegin',xbtn([cs15('Přehled','Overview'),'',cs15('Sken','Scan'),cs15('Obnova','Refresh'),'','',t('tabHistory')][owner],owner===6?'switchTab(&quot;history&quot;)':'page15('+owner+')'));
  }
 }
-async function inline15(tab){
+async function inline15(tab,labPage=false){
  const lab=$('lab20');
  if(state.uiMode==='ez')return wLab(tab);
  hideDriveTip();
@@ -166,6 +168,8 @@ async function inline15(tab){
  if(!lab.open){
   document.body.classList.add('lab15');lab.classList.add('inline15');lab.setAttribute('role','region');lab.show();
  }
+ if(labPage)mark15(labPage15);
+ else if(current15===labPage15)mark15(groups15.findIndex(g=>g.includes(tab)));
  await xrender(tab);
 }
 function page15(i){
@@ -179,6 +183,7 @@ function page15(i){
  }
  if(i===4)return switchTab('heatmap');
  if(i===0){leave15();mark15(0);return}
- if(i===6){xr='';xq='';xc=-1}
+ if(i===6||i===labPage15){xr='';xq='';xc=-1}
+ if(i===labPage15)return inline15(1,true);
  return inline15(groups15[i][0]);
 }

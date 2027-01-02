@@ -4,7 +4,7 @@
 
 <h1 align="center">SSD Gentle Refresh</h1>
 
-> **v16.2.2** · **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](docs/TESTS_16_2_2.md)
+> **v16.2.3** · **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](docs/TESTS_16_2_3.md)
 
 <p align="center">
   <strong>Your SSD benchmarks well. Which files still read slowly?</strong><br />
@@ -21,15 +21,15 @@
   Windows 10/11 x64 · <a href="LICENSE">GPL-3.0-only</a> · Portable EXE · Offline by default · NVMe / SATA / USB<br />
   <a href="README_CS.md">Czech documentation</a> ·
   <a href="CHANGELOG.md">What’s new</a> ·
-  <a href="docs/TESTS_16_2_2.md">Test report</a> ·
+  <a href="docs/TESTS_16_2_3.md">Test report</a> ·
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions">Discussions</a>
 </p>
 
 **Start with a read-only scan.** In this example, the Wizard reads 16 GiB and flags three files. Refreshing them would write an estimated 4 GiB. You can stop here, set a write limit, or open Pro to pick individual files.
 
-![Wizard findings for a simulated 16 GiB scan with three slow files](assets/screenshots/v16.0/en/results.png)
+![Wizard findings for a simulated 16 GiB scan with three slow files](assets/screenshots/v16.2.3/en/results.png)
 
-*All screenshots show v16.0 with simulated data. The figures illustrate the workflow. Results depend on your drive and workload.*
+*All screenshots show v16.2.3 with simulated data. The figures illustrate the workflow. Results depend on your drive and workload.*
 
 ## Why can older files read more slowly?
 
@@ -39,7 +39,7 @@ A fast benchmark can coexist with a slow game archive. Over time, the voltage th
 
 ## Your first scan
 
-[Wizard target and file size settings](assets/screenshots/v16.0/en/wizard.png)
+[Wizard target and file size settings](assets/screenshots/v16.2.3/en/wizard.png)
 
 1. **Download** the EXE and its `.sha256` file from the [same release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest). [Verify the checksum](docs/GUIDE_16_EN.md). The EXE is unsigned and in-app installation is disabled. Keep Windows protections enabled.
 2. **Choose Wizard** in the header. New installations open in Pro. Pick a small folder and start Scan. The Wizard checks the drive and suggests settings.
@@ -54,7 +54,7 @@ A fast benchmark can coexist with a slow game archive. Over time, the voltage th
 
 Select a slow region in **Benchmark**. With a matching NTFS scan map, Pro shows which files overlap it. Here the dip falls inside `textures.pak`. You can narrow the refresh queue to matching files without writing anything. Benchmark reads the physical disk across partitions and requires administrator access.
 
-![The highlighted benchmark dip overlaps textures.pak](assets/screenshots/v16.0/en/benchmark.png)
+![The highlighted benchmark dip overlaps textures.pak](assets/screenshots/v16.2.3/en/benchmark.png)
 
 ## Explore Pro
 
@@ -66,13 +66,17 @@ Select a slow region in **Benchmark**. With a matching NTFS scan map, Pro shows 
 | Is a refresh worth the writes? | **Refresh** estimates time saved per read and lets you cap logical writes. Selective NTFS moves can target slow ranges within a file. |
 | Did the change last? | **Heatmap** compares before, after and differences. **History** tracks repeat measurements and follow-up checks up to 180 days. |
 
-[![Pro drive overview and shortcuts](assets/screenshots/v16.0/en/overview.png)](assets/screenshots/v16.0/en/overview.png)
+**New in v16.2.3** · In Pro, open **SSD Lab** beside **Settings** for 13 tools, from SMART history to Benchmark. Calibration, limits and exclusions stay in Settings.
 
-![Scan with simulated results](assets/screenshots/v16.0/en/scan.png)
+![SSD Lab · History and SMART](assets/screenshots/v16.2.3/en/lab.png)
+
+[![Pro drive overview and shortcuts](assets/screenshots/v16.2.3/en/overview.png)](assets/screenshots/v16.2.3/en/overview.png)
+
+![Scan with simulated results](assets/screenshots/v16.2.3/en/scan.png)
 
 In this separate example, 20 of 24 refreshed files returned above the speed threshold. The right-hand map shows where the share of slow bytes fell (green) or rose (red). Grey areas have no matching measurements.
 
-![Slow bytes before and after refresh and the difference in percentage points](assets/screenshots/v16.0/en/heatmap.png)
+![Slow bytes before and after refresh and the difference in percentage points](assets/screenshots/v16.2.3/en/heatmap.png)
 
 ## Share your measurements
 
@@ -83,23 +87,21 @@ Choose **Share results** after a scan or refresh. Review the English summary, se
 <details>
 <summary>Preview the sharing dialog</summary>
 
-![Preview the summary before copying it](assets/screenshots/v16.0/en/community.png)
+![Preview the summary before copying it](assets/screenshots/v16.2.3/en/community.png)
 
 </details>
 
 **Wizard → Target → Minimum file size.** Automatic uses 4 MiB on the Windows volume and 8 MiB elsewhere. Choose 1, 16 or 64 MiB, all non-empty files (0 MiB), or a custom whole number in MiB. A 16 MiB minimum includes files exactly 16 MiB in size. Small files may take longer to scan and give less accurate readings. Run a fresh Scan after changing the minimum. Refresh uses the resulting queue after confirmation. Exclusions and the write cap still apply. This session setting leaves Pro unchanged.
 
-**New in v16.2.2** · The Refresh confirmation now shows the method name from the interface and removes the duplicate SSD Lab line. Scan and refresh behavior are unchanged.
-
-## How v16.2.2 was tested
+## How v16.2.3 was tested
 
 [![Windows regression and build](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml/badge.svg?branch=main)](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml)
 
 - **708 regression tests** passed on both the modular application and the standalone script.
-- **545 WebView2 checks** passed, along with 66 independent imports and a packaged EXE startup check.
+- **555 WebView2 checks** passed, along with 66 independent imports and a packaged EXE startup check.
 - **Failure scenarios** included cancellation, failed journal writes and stale device maps. These used simulated operations. The release checks did not perform a live system refresh, physical benchmark or TRIM.
 
-Development and review involved OpenAI Codex and Google Gemini. See the [test report](docs/TESTS_16_2_2.md) and [Windows build for this release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml) for the recorded results.
+Development and review involved OpenAI Codex and Google Gemini. See the [test report](docs/TESTS_16_2_3.md) and [Windows build for this release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml) for the recorded results.
 
 ## Choosing a method
 
