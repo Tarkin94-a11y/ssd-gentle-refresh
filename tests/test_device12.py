@@ -10,6 +10,7 @@ class Device(unittest.TestCase):
         self.enterContext(patch.object(m,'is_admin',return_value=False))
         self.api=m.RefreshBackendAPI()
         self.enterContext(patch.object(m,'system32_113',return_value=m.system32_113()))
+        self.native_kernel32=m.kernel32
         self.k=self.enterContext(patch.object(m,'kernel32'))
         self.u=self.enterContext(patch.object(m,'user32'))
         self.k.DeviceIoControl.return_value=0
@@ -55,6 +56,8 @@ class Device(unittest.TestCase):
             for theme in ['light','dark']:m.apply_win11_frame_theme('test',theme,True)
             self.assertTrue(dwm.DwmSetWindowAttribute.called)
     def test_start(self):
+        # Profile creation uses CreateDirectoryW in the isolated temporary directory.
+        self.enterContext(patch.object(m,'kernel32',self.native_kernel32))
         view=MagicMock(WebViewException=ValueError)
         self.enterContext(patch.dict(os.environ,LOCALAPPDATA=str(self.home)))
         api=MagicMock(_theme='light',_admin_mode=False)

@@ -78,19 +78,16 @@ function niceStep(maxVal, targetTicks = 6) {
 function renderAdminBadge() {
   const info = state.lastInitInfo;
   if (!info) return;
-  const adm = $("adminBadge");
+  const pb = $("privBadge");
+  if (!pb) return;
   if (info.admin) {
-    adm.className = "badge ok";
-    adm.innerHTML = `<span class="dot"></span>${escapeHtml(t("admin"))}`;
     const bkp = info.privileges?.SeBackupPrivilege ? "OK" : t("noShort");
     const vol = info.privileges?.SeManageVolumePrivilege ? "OK" : t("noShort");
-    const pb = $("privBadge");
     pb.style.display = info.workerPrivileges ? "none" : "inline-flex";
     pb.className = (bkp === "OK" && vol === "OK") ? "badge ok" : "badge warn";
     pb.textContent = `${t('state.backup')} ${bkp} · ${t('state.volume')} ${vol}`;
   } else {
-    adm.className = "badge warn";
-    adm.innerHTML = `<span class="dot"></span>${escapeHtml(t("stdUser"))}`;
+    pb.style.display = "none";
   }
 }
 

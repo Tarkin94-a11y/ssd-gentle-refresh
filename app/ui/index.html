@@ -5,7 +5,7 @@
 <!-- pywebview generates bridge functions at runtime. Keep content and connections local. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v16.0</title>
+<title>SSD Gentle Refresh v16.0.1</title>
 <style>
 /* @include css/theme.css */
 /* @include css/controls.css */
@@ -26,15 +26,13 @@
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v16.0</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v16.0.1</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">{{brandSub}}</div>
       </div>
     </div>
     <div class="top-actions">
 <button class="btn btn-sm" id="resetDefaults" onclick="resetDefaults()" data-i18n="resetLabel">{{resetLabel}}</button>
 <button class="btn btn-sm" id="updateNow11" onclick="updateNow11()">{{language.updates}}</button>
-<button class="btn btn-sm" id="labBtn" onclick="page15(7)" style="color:var(--accent)">SSD Lab</button>
-      <span id="adminBadge" class="badge"><span class="dot"></span><span id="adminBadgeText" data-i18n="checkingRights">{{checkingRights}}</span></span>
       <span id="privBadge" class="badge" style="display:none;"></span>
       <div class="lang-switch ui-mode-switch" role="group" aria-label="Mode">
         <button id="modeEz" class="lang-btn" onclick="setUiMode('ez')" data-i18n="modeEz" data-i18n-title="modeEzTitle" title="{{initial.modeEzTitle}}">{{initial.modeEz}}</button>

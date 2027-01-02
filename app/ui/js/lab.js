@@ -39,9 +39,9 @@ function applyDiagnosticLock(){
 }
 function isSafeMethod(){return $('methodSelect')?.value==='safe';}
 function labLabel(){
- const btn=$('labBtn');
+ const btn=$('nav15')?.children[7];
  if(btn){
-  btn.textContent='SSD Lab'+(xo.diagnostic?' · '+t('lab.read_only'):'')+(isSafeMethod()?' · v4 Safe':'')+(xo.selective?' · Select':'')+(xo.adaptive?' · Auto':'');
+  btn.title=[xo.diagnostic && t('lab.read_only'),xo.selective && 'Select',xo.adaptive && 'Auto'].filter(Boolean).join(' · ');
   btn.style.color=xo.diagnostic?'var(--amber)':'var(--accent)';
   btn.style.borderColor=xo.diagnostic?'rgba(251,191,36,0.5)':'';
  }
