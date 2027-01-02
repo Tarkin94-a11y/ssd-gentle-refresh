@@ -3,6 +3,14 @@ const tests=[];
 function ok(c,label){if(!c)throw Error(label);window.whereTest=label;tests.push(label)}
 for (const lang of ['cs','en']){
  state.lang=lang;applyStaticI18n();
+ const savedOpts={selective:xo.selective,adaptive:xo.adaptive};
+ try{
+  xo.selective=xo.adaptive=false;
+  ok(await labEstimate({method:'move',auto_trim:true})==='\n\n'+t('lab.use_scan_queue_write_time_estimates'),'no redundant refresh label '+lang);
+  xo.selective=xo.adaptive=true;
+  const estimate=await labEstimate({method:'move',use_dry_queue:true});
+  ok(!estimate.includes('SSD Lab')&&estimate.includes('Selective Block Refresh')&&estimate.includes(t('lab_settings.adaptive_threshold'))&&estimate.includes('GiB'),'queued refresh summary '+lang);
+ }finally{Object.assign(xo,savedOpts)}
  ok($('foldprotect').querySelector('summary span').textContent===(lang==='cs'?'Bezpečnost a ochrana':'Safeguards'),'localized Pro section '+lang);
  ok($('chkFallback').closest('details').id==='foldrefresh' && $('chkMapping').closest('details').id==='foldprotect','stable Pro control IDs '+lang);
  ok(t('operations.filesystem_note_drive_uses_fs_ntfs_move',{drive:'Z:',fs:'exFAT'}).includes('exFAT'),'translated filesystem warning '+lang);
