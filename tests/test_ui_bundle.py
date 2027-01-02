@@ -30,7 +30,7 @@ class BundleTests(unittest.TestCase):
         (self.ui / name).write_text(text, encoding='utf8')
 
     def test_portable_source_matches_ui(self):
-        path = ROOT / 'src/ssd_gentle_refresh_v16.2.2_webview.py'
+        path = ROOT / 'src/ssd_gentle_refresh_v16.2.3_webview.py'
         tree = ast.parse(path.read_bytes())
         data = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
                     and getattr(n.targets[0],'id',None)=='HTML_UI')

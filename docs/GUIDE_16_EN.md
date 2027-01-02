@@ -1,34 +1,42 @@
-# SSD Gentle Refresh 16.2.2 • First measurements
+# SSD Gentle Refresh 16.2.3 • First measurements
 
-**New in v16.2.2** · The Refresh confirmation now shows the method name from the interface and removes the duplicate SSD Lab line. Scan and refresh behavior are unchanged.
+**New in v16.2.3** · In Pro, open **SSD Lab** beside **Settings** for 13 tools, from SMART history to Benchmark. Calibration, limits and exclusions stay in Settings.
 
-> **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](TESTS_16_2_2.md)
+> **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](TESTS_16_2_3.md)
 
 WebView2 uses a fresh folder under `%LOCALAPPDATA%\SSDGentleRefresh\WebView2` on each launch. A failed initialization gets one temporary folder fallback. If startup still fails, report the error code and whether you ran as administrator. Redact your username from paths before sharing.
 
-**[Watch the 47-second Wizard demo](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/main/assets/videos/wizard-v15.0.3-en.mp4)** · English MP4, 2.2 MB. Follow a simulated 16 GiB scan, review three files totaling 4 GiB and compare their read speeds after refresh.
+**[Watch the 47-second Wizard demo](https://raw.githubusercontent.com/Tarkin94-a11y/ssd-gentle-refresh/main/assets/videos/wizard-v15.0.3-en.mp4)** · v15.0.3 · English MP4, 2.2 MB. Follow a simulated 16 GiB scan, review three files totaling 4 GiB and compare their read speeds after refresh.
 
 **Wizard → Target → Minimum file size.** Automatic uses 4 MiB on the Windows volume and 8 MiB elsewhere. Choose 1, 16 or 64 MiB, all non-empty files (0 MiB), or a custom whole number in MiB. A 16 MiB minimum includes files exactly 16 MiB in size. Small files may take longer to scan and give less accurate readings. Run a fresh Scan after changing the minimum. Refresh uses the resulting queue after confirmation. Exclusions and the write cap still apply. This session setting leaves Pro unchanged.
 
 The table shows up to 100 matching files. Selection includes every matching queued file, even beyond the preview. Incomplete maps and target changes block selection. Scan again after refresh. Use the arrow keys, Home and End on the chart.
 
-Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v16.2.2.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
+Download the EXE and .sha256 from the same release. Compare the output of `Get-FileHash .\SSDGentleRefresh_v16.2.3.exe` in PowerShell with the checksum. The EXE is unsigned. Keep Windows protections enabled.
 
-![Wizard target and file size settings](../assets/screenshots/v16.0/en/wizard.png)
+![Wizard target and file size settings](../assets/screenshots/v16.2.3/en/wizard.png)
 
 ## 1. Overview and Scan
 
 New installations open in Pro. Switch to the Wizard in the header or keep your saved preference. In Overview, check the model, drive letter and free space. Multiple volumes may share one SSD.
 
-![Overview with simulated data](../assets/screenshots/v16.0/en/overview.png)
+![Overview with simulated data](../assets/screenshots/v16.2.3/en/overview.png)
 
 Open **Scan**, choose a small folder, review the speed threshold and minimum file size, then start reading. Completion applies to the selected scope and filters. Check measured bytes and coverage for the actual extent. Use **Games** to narrow the scan to game libraries and archives.
 
-![Scan](../assets/screenshots/v16.0/en/scan.png)
+![Scan](../assets/screenshots/v16.2.3/en/scan.png)
 
-![Wizard findings for a simulated 16 GiB scan with three slow files](../assets/screenshots/v16.0/en/results.png)
+![Wizard findings for a simulated 16 GiB scan with three slow files](../assets/screenshots/v16.2.3/en/results.png)
 
-### Checking a large ISO image
+### Large ISO images in the Wizard
+
+1. Unmount the image. Clear any game selection, choose **Choose folder** and pick the ISO directory. The automatic 8 MiB minimum on a data drive is sufficient.
+2. Start Scan. For a fully read ISO of at least 1 GiB that passes AVG and P5, the Wizard also checks for local dips. Eight adjacent 16 MiB blocks must stay below the P5 speed threshold on reread. With an AVG threshold of 1,000 MB/s, that means below 600 MB/s.
+3. Expand the file preview. The Wizard includes all candidates. For individual files use **Manual selection in Pro**. Check Coverage and Log if the file is missing.
+4. Review the refresh. On data drives the default V1 processes the whole file. For a 50 GiB image allow 50 GiB of writes and space for a copy plus 512 MiB. The Wizard allows up to 120 GiB per run. Experimental selective refresh uses V3 on data drives. The Windows volume uses V4.
+5. Verify the backup, target and write estimate before confirming. Remeasure the same file later.
+
+### Checking a large ISO image in Pro
 
 1. Choose the folder containing the image and run a regular **Scan**. Leave **Average only** off. Existing filters still apply.
 2. If AVG and P5 pass, Scan looks for consecutive full blocks below the P5 speed threshold. The same region must remain slow on reread for at least 128 MiB and at least two blocks. At 16 MiB per block that means eight blocks. Scattered dips do not add up.
@@ -36,23 +44,33 @@ Open **Scan**, choose a small folder, review the speed threshold and minimum fil
 
 A repeatable slowdown alone does not establish NAND degradation. Compare the same file again under similar load.
 
+## SSD Lab and Settings
+
+In Pro, open **SSD Lab → History and SMART** and select a run by time. Compare temperatures and writes before and after refresh. Device totals also include other applications. Check **Coverage** for scan scope, **Age and files** for a particular file and **Budget** for estimated savings within a write limit.
+
+![History and SMART](../assets/screenshots/v16.2.3/en/lab.png)
+
+Open **Pro → Settings** to edit preferences. Choose **Save settings** before changing panels. In the Wizard, **Calibration and settings** opens the same form directly. Open SMART to explore the Lab tools. Returning to Pro restores the previous panel.
+
+![Settings in Pro](../assets/screenshots/v16.2.3/en/settings.png)
+
 ## 2. Benchmark and Heatmap
 
 Benchmark requires administrator access and reads the physical disk, including other partitions. Sampling is quicker. A full pass can take hours. Keep the first result as a reference and repeat with matching settings and similar load in the same session.
 
-![The highlighted benchmark dip overlaps textures.pak](../assets/screenshots/v16.0/en/benchmark.png)
+![The highlighted benchmark dip overlaps textures.pak](../assets/screenshots/v16.2.3/en/benchmark.png)
 
 Select a slow region. With a matching NTFS scan map, the panel lists up to 100 overlapping files ordered by overlap. Scan again after layout changes or refresh. An empty list does not prove a region is empty. Check **Heatmap** for coverage. A single dip cannot establish degradation.
 
 In this separate example, 20 of 24 refreshed files returned above the speed threshold. The right-hand map shows where the share of slow bytes fell (green) or rose (red). Grey areas have no matching measurements.
 
-![Slow bytes before and after refresh and the difference in percentage points](../assets/screenshots/v16.0/en/heatmap.png)
+![Slow bytes before and after refresh and the difference in percentage points](../assets/screenshots/v16.2.3/en/heatmap.png)
 
 ## 3. Refresh, History and Settings
 
 Confirming a region selection narrows the current queue without starting a write. In **Refresh**, review the target, files, V1–V4 method and write budget. If the queue and target differ, scan the intended folder again. Stop here for a read-only trial. Back up important files before starting an actual refresh.
 
-Compare runs in **History** and repeat measurements later to check how well an improvement holds up. Open **Settings** for SSD Lab preferences and updates. In-app installation remains disabled until a trusted publisher fingerprint is configured.
+Compare runs in **History** and repeat measurements later to check how well an improvement holds up. Open **Settings** for preferences and updates. In-app installation remains disabled until a trusted publisher fingerprint is configured.
 
 ## Unfinished operations
 
@@ -70,7 +88,7 @@ Use the speech bubble in the toolbar to reach the community even before scanning
 
 <a id="retention"></a>
 
-![Preview the summary before copying it](../assets/screenshots/v16.0/en/community.png)
+![Preview the summary before copying it](../assets/screenshots/v16.2.3/en/community.png)
 
 ## Why read speed can change over time
 
