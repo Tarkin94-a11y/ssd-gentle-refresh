@@ -84,7 +84,7 @@ async function initApp() {
     info = await window.pywebview.api.get_init_info();
   } catch (e) {
     showToast((t('app.init_error')) + e, "err");
-    info = { version: "16.1", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
+    info = { version: "16.2", drives: [], dry_queue: {}, dry_queue_ver: 0, last_config: {}, custom_profiles: {} };
   }
   state.lastInitInfo = info;
   restore11(info.layout11);

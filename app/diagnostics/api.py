@@ -26,7 +26,6 @@ from app.core.windows import (
 from app.diagnostics.all_files import wide_worker
 from app.diagnostics.latency import LAT_MS, MAP_N, age_group, age_summary, data_age, diag_info
 from app.diagnostics.performance import BENCH_KIB, probe_files131
-from app.diagnostics.sample import file_sampler
 from app.diagnostics.survey import diag_worker, survey_history, valid_survey153
 
 class DiagnosticAPI:
@@ -68,50 +67,6 @@ class DiagnosticAPI:
                     raise
             return dict(ok=True)
         except Exception as exc:return dict(ok=False,error=str(exc))
-
-    def quick_files(self,root='',depth=25,threshold=1000,game='',archives=False,selection=None):
-        with self._lock:
-            if not root:return dict(info=getattr(self,'_sample',{}),running=self._running and self._job_kind=='sample')
-            if self._running or self._starting or self._closing or self._probing:return dict(error='Busy')
-            self._starting=True
-        try:
-            if type(threshold) not in (int,float) or type(depth) is not int or not isinstance(root,str):
-                return dict(error='Quick / MB/s')
-            if depth not in (25,200,1000) or not 0<threshold<1e6:return dict(error='Quick / MB/s')
-            if not re.match(r'^[A-Za-z]:[\\/]',root) or not os.path.isdir(root):return dict(error='Local folder / Místní složka')
-            v=resolve_volume_info(root)
-            if v.get('is_subst') or not v.get('vol_guid') or len(v.get('phys_nums',[]))!=1 or v.get('drive_type') not in (2,3):
-                return dict(error='Local volume / Místní svazek')
-            opts=dict(self._opt20)
-            if game:
-                try:opts.update(game_options(dict(selection or {},game_root=game,game_archives=archives),root))
-                except (ValueError,OSError) as exc:return dict(error=str(exc))
-            with self._lock:
-                if self._closing or self._running or self._probing:return dict(error='Busy')
-                self._pause_event.clear()
-                self._stop_event.clear()
-                self._pause_started_at=None
-                self._paused_accum_s=0
-                self._progress=self._empty_progress()
-                self._stats=self._empty_stats()
-                self._sample={}
-                self._running=True
-                self._job_kind='sample'
-                self._status='Quick · '+root
-                self._current_file=root
-                try:
-                    self._worker_thread=threading.Thread(target=file_sampler,args=(self,root,v,depth,threshold,opts),daemon=True)
-                    self._worker_thread.start()
-                except BaseException:
-                    self._running=False
-                    self._job_kind=''
-                    self._worker_thread=None
-                    raise
-                return dict(ok=True)
-        except Exception as exc:return dict(error=str(exc))
-        finally:
-            with self._lock:self._starting=False
-
 
     def survey_view(self,root,stamp=0):
         v=self.diag_preview(root)

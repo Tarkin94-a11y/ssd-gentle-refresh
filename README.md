@@ -4,7 +4,7 @@
 
 <h1 align="center">SSD Gentle Refresh</h1>
 
-> **v16.1** · **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](docs/TESTS_16_1.md)
+> **v16.2** · **Unsigned EXE.** VirusTotal flagged v15.0.3 with three detections and an earlier v15.0.4 test build with two. These results do not describe the new binary. Keep Windows protections enabled and do not run a blocked or flagged file. [Test scope](docs/TESTS_16_2.md)
 
 <p align="center">
   <strong>Your SSD benchmarks well. Which files still read slowly?</strong><br />
@@ -21,7 +21,7 @@
   Windows 10/11 x64 · <a href="LICENSE">GPL-3.0-only</a> · Portable EXE · Offline by default · NVMe / SATA / USB<br />
   <a href="README_CS.md">Czech documentation</a> ·
   <a href="CHANGELOG.md">What’s new</a> ·
-  <a href="docs/TESTS_16_1.md">Test report</a> ·
+  <a href="docs/TESTS_16_2.md">Test report</a> ·
   <a href="https://github.com/Tarkin94-a11y/ssd-gentle-refresh/discussions">Discussions</a>
 </p>
 
@@ -61,7 +61,7 @@ Select a slow region in **Benchmark**. With a matching NTFS scan map, Pro shows 
 | What you want to know | Where to look |
 |---|---|
 | Can I check just my games? | **Games** selects libraries, folders or archives. Launcher checks help avoid conflicts during updates. |
-| Is the drive running as expected? | **Overview** shows temperature and available SMART data. Check PCIe link speed and width, or try Quick Scan for a sample. |
+| Is the drive running as expected? | **Overview** shows temperature and available SMART data. Check PCIe link speed and width, or run a read-only Scan or Benchmark. |
 | Is one part of a large file slow? | **Scan** compares average speed and P5, the slow end of the measurements. Inspect block latency, file age and scan coverage in SSD Lab. |
 | Is a refresh worth the writes? | **Refresh** estimates time saved per read and lets you cap logical writes. Selective NTFS moves can target slow ranges within a file. |
 | Did the change last? | **Heatmap** compares before, after and differences. **History** tracks repeat measurements and follow-up checks up to 180 days. |
@@ -87,11 +87,11 @@ Choose **Share results** after a scan or refresh. Review the English summary, se
 
 </details>
 
-**Wizard → Target → Minimum file size.** Automatic uses 4 MiB on the Windows volume and 8 MiB elsewhere. Choose 1, 16 or 64 MiB, all non-empty files (0 MiB), or a custom whole number in MiB. A 16 MiB minimum includes files exactly 16 MiB in size. Small files may take longer to scan and give less accurate readings. Run a fresh Scan after changing the minimum. Refresh uses the resulting queue after confirmation. Exclusions and the write cap still apply. This session setting leaves Pro and Quick Scan unchanged.
+**Wizard → Target → Minimum file size.** Automatic uses 4 MiB on the Windows volume and 8 MiB elsewhere. Choose 1, 16 or 64 MiB, all non-empty files (0 MiB), or a custom whole number in MiB. A 16 MiB minimum includes files exactly 16 MiB in size. Small files may take longer to scan and give less accurate readings. Run a fresh Scan after changing the minimum. Refresh uses the resulting queue after confirmation. Exclusions and the write cap still apply. This session setting leaves Pro unchanged.
 
 **New in v16.0** · Silica brings a light interface to Wizard and Pro. Check drive identity and temperature on the overview, then open Scan to review your settings. The theme switch has been removed.
 
-## How v16.1 was tested
+## How v16.2 was tested
 
 [![Windows regression and build](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml/badge.svg?branch=main)](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml)
 
@@ -99,7 +99,7 @@ Choose **Share results** after a scan or refresh. Review the English summary, se
 - **544 WebView2 checks** passed, along with 67 independent imports and a packaged EXE startup check.
 - **Failure scenarios** included cancellation, failed journal writes and stale device maps. These used simulated operations. The release checks did not perform a live system refresh, physical benchmark or TRIM.
 
-Development and review involved OpenAI Codex and Google Gemini. See the [test report](docs/TESTS_16_1.md) and [Windows build for this release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml) for the recorded results.
+Development and review involved OpenAI Codex and Google Gemini. See the [test report](docs/TESTS_16_2.md) and [Windows build for this release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/actions/workflows/build-windows.yml) for the recorded results.
 
 ## Choosing a method
 

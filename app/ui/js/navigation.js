@@ -2,7 +2,7 @@
 let current15=2;
 const cs15=(cs,en)=>state.lang==='cs'?cs:en;
 const icons15=['M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z','M3 19V5M3 19h18M6 14l5-6 4 4 6-8','M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6','M20 10a8 8 0 1 0-1 7M20 4v6h-6','M3 4h18v16H3zM9 4v16M15 4v16M3 12h18','M7 6h10q4 0 5 12-1 4-6-2H8q-5 6-6 2Q3 6 7 6M6 11h5M8.5 8.5v5M16 12h.2M18 10h.2','M4 10a8 8 0 1 1 1 7M4 4v6h6M12 7v5l3 2','M3 6h5m4 0h9M3 12h11m4 0h3M3 18h4m4 0h10M8 4h4v4H8zM14 10h4v4h-4zM7 16h4v4H7z'];
-const groups15=[[12],[14,6,13],[7,8],[9,3],[],[11],[1,10],[0,2,5,4]];
+const groups15=[[12],[13,6],[7,8],[9,3],[],[11],[1,10],[0,2,5,4]];
 function icon15(i){
  return '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons15[i]+'"/></svg>';
 }
@@ -83,7 +83,7 @@ function reviewQueue15(){
 function status15(){
  jobActions15();
  const kind=state.prevJobKind;
- const jobs={dry:cs15('Sken','Scan'),apply:cs15('Obnova','Refresh'),apply_queue:cs15('Obnova fronty','Queue refresh'),benchmark:'Benchmark',trim:'TRIM',lba:t('wizard.latency_lba'),sample:'Quick Scan',all_files:cs15('Sken všech souborů','All files scan')};
+ const jobs={dry:cs15('Sken','Scan'),apply:cs15('Obnova','Refresh'),apply_queue:cs15('Obnova fronty','Queue refresh'),benchmark:'Benchmark',trim:'TRIM',lba:t('wizard.latency_lba'),all_files:cs15('Sken všech souborů','All files scan')};
  const b=$('job15');
  b.hidden=!state.running;
  b.title=b.textContent=(state.paused?cs15('Pozastaveno','Paused'):cs15('Probíhá','Running'))+' · '+(jobs[kind]||cs15('Úloha','Task'))+' '+($('progLeft').textContent.match(/[\d.,]+\s*%/)?.[0]||'')+' →';
@@ -91,7 +91,7 @@ function status15(){
  if(current15===0&&$('queue15'))queue15();
 }
 function jobView15(){
- const tab={benchmark:14,lba:6,sample:13}[state.prevJobKind];
+ const tab={benchmark:13,lba:6}[state.prevJobKind];
  if(tab!==undefined)return inline15(tab);
  switchTab('console');
 }
@@ -132,7 +132,7 @@ function home15(){
  card(0,t('wizard.connection'),cs15('PCIe, firmware, TRIM a BitLocker','PCIe, firmware, TRIM and BitLocker'),'inline15(12)')+
  card(4,t('wizard.coverage'),cs15('Rozsah měření a vynechaná data','Measured and skipped data'),'inline15(8)')+
  card(6,t('reports.history_smart'),cs15('Výsledky, teploty a stav SSD','Results, temperatures and SSD health'),'page15(6)')+
- '</div><div class="xline">'+xbtn('Quick Scan','inline15(13)')+xbtn(t('wizard.age_files'),'inline15(7)')+xbtn(t('reports.budget'),'inline15(9)')+xbtn(t('reports.recovery'),'inline15(3)')+xbtn(t('reports.schedule'),'inline15(2)')+'</div>';
+ '</div><div class="xline">'+xbtn(t('wizard.age_files'),'inline15(7)')+xbtn(t('reports.budget'),'inline15(9)')+xbtn(t('reports.recovery'),'inline15(3)')+xbtn(t('reports.schedule'),'inline15(2)')+'</div>';
  $('homeDrives15').append(strip15);
  if(focused>=0)$('home15').querySelectorAll('button')[focused]?.focus({preventScroll:true});
  queue15();

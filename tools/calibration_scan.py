@@ -3,7 +3,7 @@ import sys, os, tempfile, shutil, types, json
 from pathlib import Path
 from contextlib import closing
 repo=Path(__file__).resolve().parents[1]
-src=next((repo/'src').glob('ssd*16.1*.py'))
+src=next((repo/'src').glob('ssd*16.2*.py'))
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)
     if '--modules' in sys.argv:
@@ -85,12 +85,4 @@ with tempfile.TemporaryDirectory() as d:
     f=api.insight_file(v['files'][0]['id'])
     assert f['path']
     assert api.link_view(str(target))
-    before=api._dry_queue_ver
-    q=api.quick_files(str(target),25,99999)
-    assert q.get('ok'),q
-    worker=api._worker_thread
-    if worker is not None:
-        worker.join()
-    snap=api.quick_files()['info']
-    assert snap['state']=='OK' and snap['read'] and api._dry_queue_ver==before,snap
-    print('Quick Scan, threshold, link, insight OK')
+    print('Threshold, link, insight OK')

@@ -80,9 +80,6 @@ for (const lang of ['cs','en']){
  $('targetInput').value='D:\\Games';scheduleEzVolume();
  for(let i=0;i<20 && !state.ezVolume;i++)await new Promise(resolve=>setTimeout(resolve,100));
  ok(collectConfig().threshold===3500,'folder threshold');
- $('lab20').showModal();await xrender(13);
- ok($('qstart')&&$('xbody').textContent.includes('Gen5')&&$('xbody').textContent.replace(/\s/g,'').includes('3500MB/s'),'quick folder');
- $('lab20').close();
  selectDrive('D:\\');
  for(let i=0;i<20 && !state.ezVolume;i++)await new Promise(resolve=>setTimeout(resolve,100));
  ok(collectConfig().method==='replace'&&$('ezMethod').textContent.includes('v1'),'data');
@@ -197,10 +194,9 @@ await xrender(2);ok(!!$('xxlong_term'),'long term');
 await xrender(6);ok($('depth12').options.length===4,'depth');
 $('lab20').close();
 
-quickOpen();await new Promise(r=>setTimeout(r,300));
-ok($('qresults').textContent.includes('demo.bin'),'quick files');
-await xrender(4);ok($('xbody').textContent.includes('Quick Scan'),'help cs');
-state.lang='en';await xrender(4);ok($('xbody').textContent.includes('Quick Scan'),'help en');
+$('lab20').showModal();
+await xrender(4);ok(!$('xbody').textContent.includes('Quick Scan')&&!$('quick12'),'help cs');
+state.lang='en';await xrender(4);ok(!$('xbody').textContent.includes('Quick Scan')&&!$('quick12'),'help en');
 $('lab20').close();
 
 // layout test 11
@@ -234,7 +230,7 @@ restore11({});
 ok(JSON.stringify(collectConfig())===before11,'restore groups only');
 applyUiMode('ez');ok(!seen11('updateNow11')&&!seen11('methodCard'),'minimal EZ');
 applyUiMode('advanced');ok(seen11('updateNow11')&&seen11('methodCard'),'Pro');
-labOpen();ok($('xnav').querySelectorAll('button').length===15,'all lab pages');await xrender(14);ok($('bmSize').value==='8192'&&$('bmMode').value==='sample','benchmark defaults');$('lab20').close();
+labOpen();ok($('xnav').querySelectorAll('button').length===14,'all lab pages');await xrender(13);ok($('bmSize').value==='8192'&&$('bmMode').value==='sample','benchmark defaults');$('lab20').close();
 state.lastInitInfo={...state.lastInitInfo,stable:true,can_install:true};
 xo.diagnostic=false;state.running=false;
 await updatePrefs(false,'');

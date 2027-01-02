@@ -69,7 +69,7 @@ class WindowsTray:
             label = 'Probíhá kontrola' if cs else 'Busy'
         if running:
             label = {'dry':'Scan','apply':'Refresh','apply_queue':'Refresh','trim':'TRIM',
-                     'lba':'LBA','sample':'Quick Scan','benchmark':'Benchmark'}.get(kind, 'Běží' if cs else 'Running')
+                     'lba':'LBA','benchmark':'Benchmark'}.get(kind, 'Běží' if cs else 'Running')
             if stopping:
                 label = 'Zastavuji' if cs else 'Stopping'
             elif paused:
