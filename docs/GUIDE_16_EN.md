@@ -22,19 +22,25 @@ New installations open in Pro. Switch to the Wizard in the header or keep your s
 
 ![Overview with simulated data](../assets/screenshots/v16.2.3/en/overview.png)
 
-Open **Scan**, choose a small folder, review the speed threshold and minimum file size, then start reading. Completion applies to the selected scope and filters. Check measured bytes and coverage for the actual extent. Use **Games** to narrow the scan to game libraries and archives.
+Open **Scan**, choose the data drive, review the speed threshold and minimum file size, then start reading. Completion applies to the selected scope and filters. Check measured bytes and coverage for the actual extent. Use **Games** to narrow the scan to game libraries and archives.
 
 ![Scan](../assets/screenshots/v16.2.3/en/scan.png)
 
 ![Wizard findings for a simulated 16 GiB scan with three slow files](../assets/screenshots/v16.2.3/en/results.png)
 
-### Large ISO images in the Wizard
+### Refresh slow files on a data drive
 
-1. Unmount the image. Clear any game selection, choose **Choose folder** and pick the ISO directory. The automatic 8 MiB minimum on a data drive is sufficient.
-2. Start Scan. For a fully read ISO of at least 1 GiB that passes AVG and P5, the Wizard also checks for local dips. Eight adjacent 16 MiB blocks must stay below the P5 speed threshold on reread. With an AVG threshold of 1,000 MB/s, that means below 600 MB/s.
-3. Expand the file preview. The Wizard includes all candidates. For individual files use **Manual selection in Pro**. Check Coverage and Log if the file is missing.
-4. Review the refresh. On data drives the default V1 processes the whole file. For a 50 GiB image allow 50 GiB of writes and space for a copy plus 512 MiB. The Wizard allows up to 120 GiB per run. Experimental selective refresh uses V3 on data drives. The Windows volume uses V4.
-5. Verify the backup, target and write estimate before confirming. Remeasure the same file later.
+If your drive holds older game images, just select the drive. The Wizard checks read speeds and proposes a refresh.
+
+1. Open **Wizard** and click your data drive, for example **D:**.
+2. Leave the defaults in place and click **Start Scan**. Wait for the scan to finish. This step only reads your files.
+3. If slow files appear, click **Review refresh**.
+4. Check the drive letter and estimated writes. Once you have backed up important data, tick the confirmation box, click **Continue to confirmation** and confirm the refresh.
+5. Check the amount refreshed on the results screen. Repeat the scan on the same drive later to compare.
+
+**What gets refreshed?** All eligible slow files found on the drive, including ISO images. Fast files stay untouched. If no slow files qualify, there is nothing to confirm. If the estimate exceeds the write limit, the Wizard will not start the refresh.
+
+**What about large ISO images?** Even with a good overall read speed, an image of at least 1 GiB can qualify when eight adjacent 16 MiB blocks (128 MiB) remain slow on a second read. By default the Wizard refreshes the entire qualifying image on a data drive. Unmount any mounted images before starting.
 
 ### Checking a large ISO image in Pro
 

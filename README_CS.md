@@ -42,7 +42,7 @@ Benchmark může ukázat vysokou rychlost, a přesto se jeden herní archiv nač
 [Výběr cíle a velikosti souborů v průvodci](assets/screenshots/v16.2.3/cs/wizard.png)
 
 1. [Stáhni EXE a soubor .sha256](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest) ze stejného vydání a [ověř kontrolní součet](docs/GUIDE_16_CS.md). EXE zatím nemá digitální podpis a instalace přímo z aplikace je vypnutá. Ochrany Windows ponech zapnuté.
-2. **V horní liště vyber Průvodce.** Při prvním spuštění se otevře režim Pro. Vyber menší složku a spusť Scan. Průvodce zkontroluje disk a navrhne nastavení.
+2. **V horní liště vyber Průvodce.** Při prvním spuštění se otevře režim Pro. Klikni na datový disk a zvol **Spustit Scan**. Průvodce zkontroluje disk a navrhne nastavení.
 3. **Prohlédni si nálezy.** Oranžové sloupce označují skupiny s pomalým čtením. Skutečný rozsah měření zjistíš podle počtu přečtených bajtů a přeskočených souborů. Obnovu musíš potvrdit.
 4. **Porovnej výsledek.** Po obnově můžeš znovu změřit dotčené soubory a naplánovat pozdější kontrolu, abys zjistil, jak dlouho zlepšení vydrželo.
 
