@@ -22,6 +22,8 @@ async function onStartClickReserved() {
   }
   if (cfg.apply && xo.diagnostic) {showToast(t('target.diagnostics_only'),'err');return;} labPolicy(cfg);
   if (cfg.apply) {
+    const methodKey = {replace:'optReplace', hybrid:'optHybrid', move:'optMove', safe:'optSafe'}[cfg.method];
+    const methodLabel = methodKey ? t(methodKey) : cfg.method;
     let modalTitle = t("applyTitle");
     let modalBody = "";
     let btnText = t("applyBtn");
@@ -91,7 +93,7 @@ async function onStartClickReserved() {
       modalTitle = t("applyQueueTitle");
       modalBody = t("qApplyBody", {
         sel: selCnt.toLocaleString(numLoc()), tot: q.count.toLocaleString(numLoc()), gib,
-        tgt: q.target, method: cfg.method, order: cfg.queue_order,
+        tgt: q.target, method: methodLabel, order: cfg.queue_order,
         tbw: cfg.max_write_gb, blk: cfg.block_mb, extra: extraLine,
         warns: warns.length ? "\n\n" + warns.join("\n") : "",
       });
@@ -101,7 +103,7 @@ async function onStartClickReserved() {
         ? t("applyModeFull")
         : (cfg.avg_only ? t("applyModeAvg", { t: cfg.threshold }) : t("applyModeSmart", { t: cfg.threshold }));
       modalBody = t("applyBody", {
-        tgt: cfg.target, method: cfg.method, mode: modeDesc,
+        tgt: cfg.target, method: methodLabel, mode: modeDesc,
         sys: cfg.include_system ? t("yes") : t("no"),
         min: cfg.min_size_mb, tbw: cfg.max_write_gb, extra: extraLine,
         space: spaceWarn ? "\n\n" + spaceWarn : "",

@@ -1,5 +1,13 @@
 # Changelog
 
+## v16.2.2 · Clearer Refresh confirmation
+
+- Direct and queued Refresh confirmations show the localized method name instead of an internal identifier such as `move`.
+- Removed the duplicate `SSD Lab · move` line. The dialog still lists active selective and adaptive options and shows the write and time estimates when using a scan queue.
+- No changes to the ISO scan introduced in v16.2.1, the V1–V4 methods or the write safeguards.
+
+[English guide](docs/GUIDE_16_EN.md) · [Czech guide](docs/GUIDE_16_CS.md) · [Test scope](docs/TESTS_16_2_2.md)
+
 ## v16.2.1 · Local slow reads in large ISO images
 
 - Regular Scan checks ISO files of at least 1 GiB for slow stretches even when AVG and P5 both pass. A stretch must stay below the P5 speed threshold on reread for at least 128 MiB and two consecutive full blocks. Average-only mode opts out.

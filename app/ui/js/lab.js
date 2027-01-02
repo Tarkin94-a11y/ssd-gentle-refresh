@@ -67,7 +67,8 @@ function labPolicy(c){
  }
 }
 async function labEstimate(c){
- let s='\n\nSSD Lab · '+[(c.method==='safe')&&'v4 System Safe',xo.selective&&'Selective',xo.adaptive&&t('lab.adaptive'),c.method,c.auto_trim?'TRIM':''].filter(Boolean).join(' · ');
+ const modes=[xo.selective && 'Selective Block Refresh',xo.adaptive && t('lab_settings.adaptive_threshold')].filter(Boolean);
+ const s='\n'+(modes.length?'\n'+modes.join(' · '):'');
  if(!c.use_dry_queue)return s+'\n'+t('lab.use_scan_queue_write_time_estimates');
  const r=await window.pywebview.api.lab_estimate();
  return s+'\n'+t('wizard.estimated_writes')+' ≈ '+(r.bytes/1073741824).toFixed(3)+' GiB · '+t('lab.time')+' ≈ '+(r.seconds?Math.ceil(r.seconds/60)+' min':'—')

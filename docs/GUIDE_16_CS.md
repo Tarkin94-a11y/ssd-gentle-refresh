@@ -1,8 +1,8 @@
-# SSD Gentle Refresh 16.2.1 • První měření
+# SSD Gentle Refresh 16.2.2 • První měření
 
-**Novinky ve v16.2.1** · Sken nově ověřuje souvislé pomalé úseky v obrazech ISO od 1 GiB, i když průměr a P5 vyhovují. Filtr herních archivů zahrnuje také ISO. Potvrzený lokální propad poznáš ve frontě podle označení **ISO**.
+**Novinky ve v16.2.2** · Při potvrzení obnovy se zobrazí název metody z nabídky. Duplicitní řádek SSD Lab jsme odstranili. Sken i obnova fungují stejně jako ve v16.2.1.
 
-> **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](TESTS_16_2_1.md)
+> **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](TESTS_16_2_2.md)
 
 WebView2 při každém spuštění použije novou složku v `%LOCALAPPDATA%\SSDGentleRefresh\WebView2`. Při chybě zkusí jednou dočasnou složku. Pokud se okno neotevře, pošli kód chyby a uveď, jestli aplikace běžela jako správce. Před sdílením skryj uživatelské jméno v cestě.
 
@@ -12,7 +12,7 @@ WebView2 při každém spuštění použije novou složku v `%LOCALAPPDATA%\SSDG
 
 Tabulka ukazuje nejvýše 100 souborů. Do výběru se zahrnou všechny odpovídající položky fronty včetně těch mimo náhled. Při neúplné mapě nebo změně cíle aplikace výběr neuloží. Po obnově spusť nový sken. V grafu se pohybuj šipkami, klávesami Home a End.
 
-Stáhni EXE a soubor .sha256 ze stejného vydání. V PowerShellu porovnej výstup příkazu `Get-FileHash .\SSDGentleRefresh_v16.2.1.exe` s kontrolním součtem. EXE není podepsané. Ochrany Windows nech zapnuté.
+Stáhni EXE a soubor .sha256 ze stejného vydání. V PowerShellu porovnej výstup příkazu `Get-FileHash .\SSDGentleRefresh_v16.2.2.exe` s kontrolním součtem. EXE není podepsané. Ochrany Windows nech zapnuté.
 
 ![Výběr cíle a velikosti souborů v průvodci](../assets/screenshots/v16.0/cs/wizard.png)
 
