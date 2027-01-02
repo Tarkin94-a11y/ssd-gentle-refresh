@@ -1,8 +1,8 @@
-# SSD Gentle Refresh 16.2 • První měření
+# SSD Gentle Refresh 16.2.1 • První měření
 
-**Novinky ve v16.0** · Průvodce i režim Pro mají nový světlý vzhled Silica. V přehledu zkontroluj model disku a teplotu, na kartě Scan pak nastavení měření. Přepínač motivu jsme odstranili.
+**Novinky ve v16.2.1** · Sken nově ověřuje souvislé pomalé úseky v obrazech ISO od 1 GiB, i když průměr a P5 vyhovují. Filtr herních archivů zahrnuje také ISO. Potvrzený lokální propad poznáš ve frontě podle označení **ISO**.
 
-> **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](TESTS_16_2.md)
+> **Nepodepsané EXE.** U v15.0.3 zaznamenal VirusTotal tři detekce, u dřívější testovací sestavy v15.0.4 dvě. Výsledky se nevztahují na nový soubor. Ponech ochrany Windows zapnuté a při varování soubor nespouštěj. [Rozsah testů](TESTS_16_2_1.md)
 
 WebView2 při každém spuštění použije novou složku v `%LOCALAPPDATA%\SSDGentleRefresh\WebView2`. Při chybě zkusí jednou dočasnou složku. Pokud se okno neotevře, pošli kód chyby a uveď, jestli aplikace běžela jako správce. Před sdílením skryj uživatelské jméno v cestě.
 
@@ -12,7 +12,7 @@ WebView2 při každém spuštění použije novou složku v `%LOCALAPPDATA%\SSDG
 
 Tabulka ukazuje nejvýše 100 souborů. Do výběru se zahrnou všechny odpovídající položky fronty včetně těch mimo náhled. Při neúplné mapě nebo změně cíle aplikace výběr neuloží. Po obnově spusť nový sken. V grafu se pohybuj šipkami, klávesami Home a End.
 
-Stáhni EXE a soubor .sha256 ze stejného vydání. V PowerShellu porovnej výstup příkazu `Get-FileHash .\SSDGentleRefresh_v16.2.exe` s kontrolním součtem. EXE není podepsané. Ochrany Windows nech zapnuté.
+Stáhni EXE a soubor .sha256 ze stejného vydání. V PowerShellu porovnej výstup příkazu `Get-FileHash .\SSDGentleRefresh_v16.2.1.exe` s kontrolním součtem. EXE není podepsané. Ochrany Windows nech zapnuté.
 
 ![Výběr cíle a velikosti souborů v průvodci](../assets/screenshots/v16.0/cs/wizard.png)
 
@@ -27,6 +27,14 @@ Pro první zkoušku otevři **Sken**, vyber menší složku a ověř práh rychl
 ![Měření](../assets/screenshots/v16.0/cs/scan.png)
 
 ![Průvodce našel v ukázkovém skenu 16 GiB tři pomalé soubory](../assets/screenshots/v16.0/cs/results.png)
+
+### Kontrola velkého obrazu ISO
+
+1. Vyber složku s obrazem a spusť běžný **Sken**. Nech vypnutou volbu **Jen průměr**. Ostatní filtry platí dál.
+2. Pokud AVG a P5 vyhovují, sken vyhledá celé sousední bloky pod rychlostním prahem P5. Při dalším čtení musí ve stejném místě zůstat pomalých nejméně 128 MiB a současně alespoň dva bloky. U 16MiB bloků jde o osm bloků za sebou. Oddělené propady se nesčítají.
+3. Ve frontě hledej důvod **ISO** a v protokolu potvrzený objem v MiB. Sken do obrazu nezapisuje. Před potvrzením obnovy zálohuj důležitá data a zkontroluj limit zápisu. V1 přepíše celý soubor a potřebuje místo na kopii plus 512 MiB. Pouze selektivní NTFS Move omezí přesun na ověřené rozsahy.
+
+Opakovaný propad sám o sobě neprokazuje degradaci NAND. Porovnej stejný soubor při podobném zatížení.
 
 ## 2. Benchmark a Heatmapa
 

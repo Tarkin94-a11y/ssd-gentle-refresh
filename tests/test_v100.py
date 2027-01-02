@@ -4,9 +4,9 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace as NS, ModuleType
 import unittest, hashlib, threading, tempfile, os, sys, ctypes
 
-source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v16.2_webview.py'
+source = Path(__file__).resolve().parents[1]/'src'/'ssd_gentle_refresh_v16.2.1_webview.py'
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != '870c0b641ecdfe99167bada71876b874a03dff4eb22bf5cbc77e21ee95cfce4d':
+if hashlib.sha256(raw).hexdigest() != 'cf4632793879ac597bcfaff654a8a05f977f2b4c0cb1192e0ad05481a6149f7c':
     raise SystemExit('Odlišný zdroj. Před použitím testů ověřte změny a izolaci.')
 if '--modules' in sys.argv:
     from modular_fixture import application as m

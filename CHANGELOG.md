@@ -1,5 +1,13 @@
 # Changelog
 
+## v16.2.1 · Local slow reads in large ISO images
+
+- Regular Scan checks ISO files of at least 1 GiB for slow stretches even when AVG and P5 both pass. A stretch must stay below the P5 speed threshold on reread for at least 128 MiB and two consecutive full blocks. Average-only mode opts out.
+- The queue shows **ISO** for this additional trigger. Scan logs the confirmed size. The game archive filter now includes .iso files.
+- Review write costs before confirming. V1 rewrites the entire image. Selective NTFS Move uses confirmed ranges. Existing write limits and safety checks still apply.
+
+[English guide](docs/GUIDE_16_EN.md) · [Czech guide](docs/GUIDE_16_CS.md) · [Test scope](docs/TESTS_16_2_1.md)
+
 ## v16.2 · Remove Quick Scan
 
 - Removed the unused **Quick Scan** sampling feature across the Wizard, EZ mode, Overview quick links, SSD Lab tab, tray/status labels, `app/diagnostics/sample.py`, `quick_files()` (`app/diagnostics/api.py`), active translations/help/guides, `README*`, `SECURITY.md`, `tools/calibration_scan.py`, and tests.

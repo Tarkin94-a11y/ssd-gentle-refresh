@@ -152,11 +152,29 @@ class WorkerScan:
 
             file.cum_gib = (self.stats["scanned_bytes"] + read_bytes) / (1024 ** 3)
             file.size_mib = read_bytes / (1024 * 1024)
+            is_slow_avg = file.avg_mb < self.threshold
+            is_slow_p5 = (not self.avg_only) and (file.p5_mb < self.p5_threshold)
+            iso_spans = []
             if self.session:
-                self.session.capture=False
-                limit=self.threshold if file.avg_mb<self.threshold else self.p5_threshold
-                if self.session.opt['selective'] and (file.avg_mb<self.threshold or (not self.avg_only and file.p5_mb<self.p5_threshold)):
-                    try:file.confirmed=x_verified_ranges(self.session,file.win_path,self.buf,self.block_size,limit)
+                self.session.capture = False
+                selective = self.session.opt['selective']
+                # This extra criterion only proposes candidates in a read-only scan.
+                iso_check = (not self.apply_mode and not self.cfg.get('full4')
+                             and not self.avg_only and not (is_slow_avg or is_slow_p5)
+                             and read_bytes == file.file_size and read_bytes >= 2**30
+                             and file.clean_path.lower().endswith('.iso'))
+                if iso_check or (selective and (is_slow_avg or is_slow_p5)):
+                    try:
+                        limit = self.threshold if is_slow_avg else self.p5_threshold
+                        if iso_check:
+                            iso_spans = x_verified_ranges(self.session, file.win_path, self.buf,
+                                                          self.block_size, limit, iso_identity=file.identity)
+                            x_guard(file.win_path, file.identity)
+                            if selective:
+                                file.confirmed = iso_spans
+                        else:
+                            file.confirmed = x_verified_ranges(self.session, file.win_path, self.buf,
+                                                               self.block_size, limit)
                     except (OSError,SourceModifiedError) as err:
                         self.check_media(err,file.clean_path)
                         modified=isinstance(err,SourceModifiedError)
@@ -170,7 +188,7 @@ class WorkerScan:
                         self.update_progress(in_flight_bytes=0,cur_file_pct=None,cur_phase="")
                         return False
                 if not self.cfg.get('full4') or self.cfg.get('measure4'):
-                    self.session.result(file.clean_path,file.file_size,file.mtime_ns,file.avg_mb,file.p5_mb,self.threshold,bool(file.confirmed),file.confirmed)
+                    self.session.result(file.clean_path,file.file_size,file.mtime_ns,file.avg_mb,file.p5_mb,self.threshold,bool(file.confirmed or iso_spans),file.confirmed)
 
 
 
@@ -195,12 +213,9 @@ class WorkerScan:
                 self.prog_files_done+=1
                 self.update_progress()
                 return False
-            is_slow_avg = file.avg_mb < self.threshold
-            is_slow_p5 = (not self.avg_only) and (file.p5_mb < self.p5_threshold)
-
             file.cur_pt_id = self.alloc_pt_id()
 
-            if not (is_slow_avg or is_slow_p5):
+            if not (is_slow_avg or is_slow_p5 or iso_spans):
                 self.record_slowest({
                     "path": file.clean_path, "p5": file.p5_mb, "avg": file.avg_mb, "size_mib": file.size_mib
                 })
@@ -233,7 +248,10 @@ class WorkerScan:
                 self.prog_files_done+=1
                 self.update_progress(in_flight_bytes=0,cur_file_pct=None,cur_phase='')
                 return False
-            if self.session and self.session.opt['selective'] and file.confirmed:
+            if iso_spans:
+                slow_mib = sum(b - a for a, b in iso_spans) // 2**20
+                confirm_tag = _tr(self.lang, "potvrzeno", "confirmed") + f" · {slow_mib} MiB < {self.p5_threshold:g} MB/s"
+            elif self.session and self.session.opt['selective'] and file.confirmed:
                 confirm_tag='Selective · confirmed'
             elif self.no_jitter:
                 confirm_tag = "bez jitter filtru"
@@ -436,6 +454,8 @@ class WorkerScan:
                 dry_trig_lbl, dry_trig_short = format_trigger_tag(
                     file.avg_mb, file.p5_mb, self.threshold, self.p5_threshold, False, self.avg_only
                 )
+                if iso_spans:
+                    dry_trig_lbl = dry_trig_short = "ISO"
                 self.dry_candidates.append({
                      "identity":file.identity,"scan_ns":time.time_ns(),"ranges":file.confirmed,"metrics":{k:v for k,v in self.session.measure.items() if k!="detail12"} if self.session else {},
                     "path": file.clean_path,
