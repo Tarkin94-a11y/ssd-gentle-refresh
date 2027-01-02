@@ -5,7 +5,7 @@
 <!-- pywebview generates bridge functions at runtime. Keep content and connections local. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SSD Gentle Refresh v16.2.3</title>
+<title>SSD Gentle Refresh v16.2.4</title>
 <style>
 /* @include css/theme.css */
 /* @include css/controls.css */
@@ -26,7 +26,7 @@
         </svg>
       </div>
       <div>
-        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v16.2.3</span></div>
+        <div class="brand-title">SSD Gentle Refresh <span id="verLabel" style="color:var(--accent);font-weight:600;font-size:12.5px;">v16.2.4</span></div>
         <div id="brandSub" class="brand-sub" data-i18n="brandSub">{{brandSub}}</div>
       </div>
     </div>
@@ -486,7 +486,7 @@
 <dialog id="community153" aria-labelledby="communityTitle153"></dialog>
 <dialog id="review6" style="max-height:85vh;overflow:auto;color:var(--text);background:var(--surface);margin:auto;width:min(640px,92vw);border:1px solid var(--border);padding:24px;border-radius:16px;line-height:1.75"></dialog><dialog id="lab20" aria-label="SSD Lab"><div class="xline"><strong style="font-size:20px">SSD Lab</strong><span id="xstate" style="flex:1"></span><button class="btn" onclick="$('lab20').close()" aria-label="Close">✕</button></div><nav id="xnav"></nav><div id="xbody"></div><div id="xnote" role="status"></div><div id="xfoot" class="xline"></div></dialog>
 <!-- Confirm Modal -->
-<div id="modalBg" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalBody">
+<dialog id="modalBg" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalBody">
   <div class="modal">
     <h2 id="modalTitle">{{initial.confirmation}}</h2>
     <div id="modalBody" class="modal-body"></div>
@@ -496,7 +496,7 @@
       <button id="modalConfirmBtn" class="btn btn-primary" onclick="closeModal(true)">{{modalContinue}}</button>
     </div>
   </div>
-</div>
+</dialog>
 
 <div id="driveTip" class="drive-tip" aria-hidden="true"></div>
 <div id="toast" class="toast"></div>

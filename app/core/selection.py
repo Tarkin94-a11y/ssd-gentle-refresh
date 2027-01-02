@@ -1,7 +1,7 @@
 import hashlib
 import json
 import os
-from app.core.paths import check_pause_and_stop
+from app.core.paths import check_pause_and_stop, display_path
 from app.core.safety import X_DEFAULTS, _db_object1322, x_options, x_ranges
 from app.core.scanner import confirm_slow_zone
 
@@ -23,17 +23,26 @@ def x_verified_ranges(run, win, buf, block, threshold, *, iso_identity=None):
         rows = (row for row in rows if row[1] == block and 0 < row[2] < threshold)
         kwargs['scan_identity'] = iso_identity
     confirmed = []
-    for a, b in x_ranges(rows, threshold, size, block):
-        if b - a < minimum:
-            continue
+    spans = [(a,b) for a,b in x_ranges(rows, threshold, size, block) if b-a >= minimum]
+    total = sum(b-a for a,b in spans)
+    done = 0
+    guard = getattr(run, 'guard12', None)
+    progress = getattr(run, 'retest_progress', None)
+    def reread(offset):
+        check_pause_and_stop(run.api._stop_event, run.api._pause_event)
+        if guard:
+            guard(display_path(win))
+        return confirm_slow_zone(win, offset, buf, block, **kwargs)
+    for a,b in spans:
         for i in range(a, b, block):
-            check_pause_and_stop(run.api._stop_event, run.api._pause_event)
-            if minimum and getattr(run, 'guard12', None):
-                run.guard12(win)
-            val = confirm_slow_zone(win, i, buf, block, **kwargs)
+            val = reread(i)
             if val < threshold and run.opt.get('repeat_blocks'):
-                check_pause_and_stop(run.api._stop_event, run.api._pause_event)
-                val = max(val, confirm_slow_zone(win, i, buf, block, **kwargs))
+                val = max(val, reread(i))
+            done += min(block,b-i)
+            if progress:
+                # A pre-move check must not count the whole file as already written.
+                in_flight = 0 if getattr(run,'cfg',{}).get('apply') else size
+                progress(in_flight_bytes=in_flight, cur_file_pct=100*done/total, cur_phase='Retest')
             if 0 < val < threshold:
                 if confirmed and confirmed[-1][1] == i:
                     confirmed[-1][1] = min(b, i + block)

@@ -1,5 +1,8 @@
 """Synthetic ISO reads. No real writes or large files required."""
 import unittest
+import threading
+from types import SimpleNamespace as NS
+from unittest.mock import Mock
 from unittest.mock import patch
 import test_v100 as base
 
@@ -95,6 +98,62 @@ class IsoScan(unittest.TestCase):
     def test_repeat(self):
         self.assertFalse(self.measure(range(8), repeat=True, retest=[200, 800]*8))
         self.assertEqual(self.check.call_count, 16)
+
+    def test_smart_guard_without_cooling(self):
+        worker=m.WorkerThermal()
+        worker.session=NS(strict=False,opt={'smart_guard':True})
+        worker.apply_mode=worker.thermal_guard=False
+        worker.target_drive_letter='D:'
+        worker.stats={}
+        worker.lang='en'
+        worker.cfg={}
+        with patch.object(m,'v4_peak'), patch.object(m,'v4_alarm'):
+            with self.assertRaises(m.MoveSafetyStop):
+                worker.check_thermal_guard('test.ISO', force_now=True,
+                    sample={'temp_c':35,'health_pct':95,'crit_warning':1})
+
+    def test_guard_each_attempt(self):
+        with patch.object(m.WorkerThermal,'check_thermal_guard') as guard:
+            self.measure(range(8),repeat=True,retest=250)
+        paths=[c.args[0] for c in guard.call_args_list if c.args and str(c.args[0]).endswith('.ISO')]
+        self.assertGreaterEqual(len(paths),16)
+        self.assertEqual(set(paths),{r'C:\test\test.ISO'})
+
+    def test_stop_and_pause_before_repeat(self):
+        stop=threading.Event()
+        pause=threading.Event()
+        guard=Mock()
+        run=NS(api=NS(_stop_event=stop,_pause_event=pause),guard12=guard,
+               blocks=[(0,MiB,1)],opt={'repeat_blocks':True})
+        def slow(*a,**kw):
+            pause.set()
+            return 1
+        with patch.object(m,'confirm_slow_zone',side_effect=slow) as read, \
+             patch.object(stop,'wait',return_value=True) as wait:
+            with self.assertRaises(m.StopRequested):
+                m.x_verified_ranges(run,'test',None,MiB,600)
+            wait.assert_called_once()
+            read.assert_called_once()
+            guard.assert_called_once()
+
+
+    def test_guard_stops_before_repeat(self):
+        run=NS(api=NS(_stop_event=threading.Event(),_pause_event=threading.Event()),
+               guard12=Mock(side_effect=[None,m.StopRequested()]),
+               blocks=[(0,MiB,1)],opt={'repeat_blocks':True})
+        with patch.object(m,'confirm_slow_zone',return_value=1) as read:
+            with self.assertRaises(m.StopRequested):
+                m.x_verified_ranges(run,'test',None,MiB,600)
+            read.assert_called_once()
+
+    def test_retest_progress(self):
+        run=NS(api=NS(_stop_event=threading.Event(),_pause_event=threading.Event()),
+               guard12=Mock(), retest_progress=Mock(),
+               blocks=[(0,MiB,1),(MiB,MiB,1)],opt={})
+        with patch.object(m,'confirm_slow_zone',return_value=1):
+            m.x_verified_ranges(run,'test',None,MiB,600)
+        self.assertEqual([c.kwargs['cur_file_pct'] for c in run.retest_progress.call_args_list],[50,100])
+        self.assertEqual(run.guard12.call_count,2)
 
     def test_game_filter(self):
         options = dict(m.x_options({}), game_root=r'D:\games', game_archives=True)

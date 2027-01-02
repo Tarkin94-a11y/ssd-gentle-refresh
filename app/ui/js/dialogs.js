@@ -9,8 +9,12 @@ async function hideTray14(){
     showToast(t('dialogs.notification_area_unavailable_window_remains_open'),'err');
   }finally{btn.disabled=false}
 }
+const toastNode=$('toast');
 function showToast(msg, kind = "ok") {
-  const el = $("toast");
+  const el = toastNode;
+  const host = $('modalBg').open ? $('modalBg') :
+    document.activeElement?.closest('dialog:modal') || document.querySelector('dialog:modal') || document.body;
+  if(el.parentElement!==host)host.append(el);
   el.textContent = msg;
   el.className = "toast show " + kind;
   clearTimeout(el._t);
@@ -57,6 +61,7 @@ function openModal(title, body, confirmText = null, danger = false) {
     btn.className = danger ? "btn btn-danger" : "btn btn-primary";
     if(!$("modalBg").classList.contains("open"))state.modalOrigin=document.activeElement;
     $("modalBg").classList.add("open");
+    if(!$("modalBg").open)$("modalBg").showModal();
     $("modalCancelBtn").focus();
   });
 }
@@ -78,6 +83,7 @@ function openInputModal(title, body, placeholder = "") {
     btn.className = "btn btn-primary";
     if(!$("modalBg").classList.contains("open"))state.modalOrigin=document.activeElement;
     $("modalBg").classList.add("open");
+    if(!$("modalBg").open)$("modalBg").showModal();
     $("modalCancelBtn").focus();
     inp.focus();
   });
@@ -85,6 +91,7 @@ function openInputModal(title, body, placeholder = "") {
 
 function closeModal(result) {
   $("modalBg").classList.remove("open");
+  if($("modalBg").open)$("modalBg").close();
   $("modalBody").classList.remove("mono");
   if (state.modalResolve) {
     const r = state.modalResolve;

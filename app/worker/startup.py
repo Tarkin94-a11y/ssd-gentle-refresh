@@ -206,6 +206,8 @@ class WorkerStartup:
             self.session=XRun(self.api,self.cfg,self.target_drive_letter)
             self.session.worker_privs = getattr(self, 'worker_privs', {})
             self.session.verify_guard=self.check_thermal_guard
+            self.session.guard12=self.check_thermal_guard
+            self.session.retest_progress=self.update_progress
             sm=self.session.data['before']
             if self.apply_mode and active_hold(self.session.db,self.session.disk):
                 raise RuntimeError('SMART · Scan V4')
