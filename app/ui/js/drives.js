@@ -1,21 +1,28 @@
 function mkDisk(i, d) {
-  if (d.media_type === "HDD") return "";
-  const bus = String(d.bus_type || "").toUpperCase();
-  if (bus === "NVME") return '<svg class="diskArt" aria-hidden="true" viewBox="0 0 170 128"><g transform="translate(29 9) rotate(29) skewX(-15)"><rect width="156" height="43" rx="5" fill="#263951"/><path d="M1 40h154" stroke="#799bb1" stroke-width="2"/><path d="M151 3v26m0 4v5" stroke="#d7ad53" stroke-width="10"/><circle cx="7" cy="21" r="4" stroke="#d7ad53" fill="#c6ddea"/><path d="M16 5h36v30H16zM57 5h36v30H57zM104 6h30v28h-30z" fill="#142234" stroke="#526982"/><path d="M108 12h22m-22 4h22m-22 4h15" stroke="#afbecd"/></g></svg>';
-  return `<svg class="diskArt" aria-hidden="true" viewBox="0 0 170 128">
-<defs>
-<linearGradient id="top${i}" x2=".95" y2=".6"><stop stop-color="#f8ffff"/><stop offset=".32" stop-color="#d8e3ec"/><stop offset=".7" stop-color="${['#acbac9','#77a3ce','#91b8b2'][i%3]}"/><stop offset="1" stop-color="#d5dde7"/></linearGradient>
-<linearGradient id="rim${i}"><stop stop-color="#657683"/><stop offset=".43" stop-color="#8d9bac"/><stop offset=".48" stop-color="#edf6fa"/><stop offset=".53" stop-color="#637281"/><stop offset=".94" stop-color="#455264"/><stop offset="1" stop-color="#8698a6"/></linearGradient>
-<linearGradient id="strip${i}"><stop stop-color="#222c35"/><stop offset="1" stop-color="#566676"/></linearGradient>
-</defs>
-<g transform="translate(82 14) scale(1 .60) rotate(38)">
-${Array.from({length:12},(_,k)=>`<rect x="${k*.62}" y="${k*.79}" width="98" height="118" rx="14" fill="url(#rim${i})"/>`).join('')}
-<rect width="98" height="118" rx="14" fill="url(#top${i})" stroke="white" stroke-width="1.5"/>
-<rect x="4" y="4" width="90" height="110" rx="11" fill="none" stroke="#64788c" stroke-opacity=".23"/>
-${Array.from({length:17},(_,j)=>`<path d="M12 ${16+j*4}h74" stroke="#486078" opacity=".22" stroke-width="1.2"/><path d="M12 ${17+j*4}h74" stroke="white" opacity=".48"/>`).join('')}
-<rect x="12" y="89" width="74" height="16" rx="5" fill="url(#strip${i})"/>
-<rect x="70" y="95" width="10" height="4" rx="2" fill="#70ffcc"/>
-<text x="18" y="101" font-size="10" font-family="Segoe UI" font-weight="600" fill="white" letter-spacing="2">${bus.includes("USB") ? "USB" : "SSD"}</text></g></svg>`;
+  const art = resolveDiskArt(d || {});
+  const label = escapeHtml(String(art.label || '').slice(0, 10));
+  if (art.shape === 'm2-heatsink') {
+    const ribs = Array.from({ length: 11 }, (_, k) =>
+      `<rect x="${18 + k * 11}" y="6" width="5" height="32" rx="1.5" fill="${art.top}" opacity="0.9"/>` +
+      `<rect x="${18 + k * 11}" y="6" width="1.5" height="32" fill="#ffffff" opacity="0.22"/>`
+    ).join('');
+    return `<svg class="diskArt" data-art="${escapeHtml(art.id)}" aria-hidden="true" viewBox="0 0 180 120"><g transform="translate(24 14) rotate(22) skewX(-12)"><rect x="0" y="3" width="154" height="44" rx="5" fill="#0b1017" opacity="0.35"/><rect width="154" height="44" rx="5" fill="${art.body}" stroke="${art.stripe}" stroke-opacity="0.35" stroke-width="1"/><rect x="148" y="6" width="8" height="23" rx="1" fill="#d7ad53"/><rect x="148" y="32" width="8" height="6" rx="1" fill="#d7ad53"/><circle cx="7" cy="22" r="4" fill="#cbd5e1" stroke="#d7ad53" stroke-width="1.5"/>${ribs}<rect x="18" y="13" width="82" height="18" rx="3" fill="${art.body}" stroke="${art.accent}" stroke-width="1.4"/><rect x="18" y="28" width="82" height="3" fill="${art.stripe}" opacity="0.85"/><text x="59" y="26" text-anchor="middle" font-size="11" font-weight="700" font-family="Segoe UI,sans-serif" fill="#f8fafc" letter-spacing="0.8">${label}</text></g></svg>`;
+  }
+  if (art.shape === 'm2-label') {
+    return `<svg class="diskArt" data-art="${escapeHtml(art.id)}" aria-hidden="true" viewBox="0 0 180 120"><g transform="translate(24 14) rotate(22) skewX(-12)"><rect x="0" y="3" width="154" height="43" rx="5" fill="#0b1017" opacity="0.32"/><rect width="154" height="43" rx="5" fill="${art.body}" stroke="#64748b" stroke-opacity="0.45"/><rect x="148" y="5" width="8" height="23" rx="1" fill="#d7ad53"/><rect x="148" y="31" width="8" height="6" rx="1" fill="#d7ad53"/><circle cx="7" cy="21.5" r="4" fill="#cbd5e1" stroke="#d7ad53" stroke-width="1.5"/><rect x="15" y="4" width="126" height="35" rx="3" fill="${art.top}" stroke="${art.stripe}" stroke-opacity="0.35"/><rect x="15" y="4" width="126" height="4" fill="${art.accent}"/><rect x="15" y="36" width="54" height="3" fill="${art.stripe}"/><text x="78" y="27" text-anchor="middle" font-size="12" font-weight="700" font-family="Segoe UI,sans-serif" fill="#f8fafc" letter-spacing="1">${label}</text></g></svg>`;
+  }
+  if (art.shape === 'm2-bare') {
+    return `<svg class="diskArt" data-art="${escapeHtml(art.id)}" aria-hidden="true" viewBox="0 0 180 120"><g transform="translate(24 14) rotate(22) skewX(-12)"><rect x="0" y="3" width="154" height="43" rx="5" fill="#0b1017" opacity="0.32"/><rect width="154" height="43" rx="5" fill="${art.body}" stroke="${art.accent}" stroke-opacity="0.6"/><rect x="148" y="5" width="8" height="23" rx="1" fill="#d7ad53"/><rect x="148" y="31" width="8" height="6" rx="1" fill="#d7ad53"/><circle cx="7" cy="21.5" r="4" fill="#cbd5e1" stroke="#d7ad53" stroke-width="1.5"/><rect x="16" y="6" width="38" height="31" rx="2" fill="#0f172a" stroke="#475569"/><rect x="59" y="6" width="38" height="31" rx="2" fill="#0f172a" stroke="#475569"/><rect x="103" y="8" width="29" height="27" rx="2" fill="#334155" stroke="${art.accent}"/><path d="M107 14h21m-21 5h21m-21 5h14" stroke="${art.stripe}" stroke-width="1.8" opacity="0.9"/><text x="56" y="25" text-anchor="middle" font-size="11" font-weight="700" font-family="Segoe UI,sans-serif" fill="#e2e8f0" letter-spacing="0.6">${label}</text></g></svg>`;
+  }
+  if (art.shape === 'usb') {
+    return `<svg class="diskArt" data-art="${escapeHtml(art.id)}" aria-hidden="true" viewBox="0 0 180 120"><g transform="translate(88 18) scale(1 0.62) rotate(32)"><rect x="6" y="8" width="70" height="102" rx="16" fill="#0f172a" opacity="0.7"/><rect width="70" height="102" rx="16" fill="${art.body}" stroke="${art.accent}" stroke-width="2.2"/><rect x="8" y="10" width="54" height="82" rx="11" fill="${art.top}"/><rect x="24" y="-6" width="22" height="10" rx="3" fill="#94a3b8"/><rect x="28" y="-3" width="14" height="3" rx="1.5" fill="#0f172a"/><rect x="16" y="26" width="38" height="4" rx="2" fill="${art.stripe}"/><text x="35" y="57" text-anchor="middle" font-size="11" font-weight="700" font-family="Segoe UI,sans-serif" fill="#f8fafc" letter-spacing="0.6">${label}</text><circle cx="35" cy="76" r="3" fill="${art.accent}"/></g></svg>`;
+  }
+  if (art.shape === 'hdd') {
+    return `<svg class="diskArt" data-art="${escapeHtml(art.id)}" aria-hidden="true" viewBox="0 0 180 120"><g transform="translate(80 8) scale(1 0.56) rotate(36)"><rect x="6" y="9" width="96" height="122" rx="10" fill="#334155"/><rect width="96" height="122" rx="10" fill="${art.top}" stroke="#64748b" stroke-width="2"/><rect x="6" y="6" width="84" height="110" rx="7" fill="${art.body}"/><circle cx="48" cy="52" r="33" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/><circle cx="48" cy="52" r="24" fill="none" stroke="#94a3b8" stroke-dasharray="4 3"/><circle cx="48" cy="52" r="10" fill="#475569"/><circle cx="48" cy="52" r="4" fill="#cbd5e1"/><path d="M22 98 L44 64 L52 67 L29 102 Z" fill="#334155"/><circle cx="25" cy="100" r="6" fill="#1e293b"/><text x="58" y="106" text-anchor="middle" font-size="11" font-family="Segoe UI,sans-serif" font-weight="700" fill="#1e293b">${label}</text></g></svg>`;
+  }
+  const darkBody = ['#2a303a', '#262f3b', '#33373f', '#1e293b'].includes(art.body.toLowerCase());
+  const ink = darkBody ? '#f8fafc' : '#0f172a';
+  return `<svg class="diskArt" data-art="${escapeHtml(art.id)}" aria-hidden="true" viewBox="0 0 180 120"><g transform="translate(80 10) scale(1 0.56) rotate(36)"><rect x="7" y="10" width="96" height="118" rx="12" fill="#334155" opacity="0.8"/><rect x="3" y="5" width="96" height="118" rx="12" fill="#64748b"/><rect width="96" height="118" rx="12" fill="${art.top}" stroke="${art.accent}" stroke-opacity="0.7" stroke-width="2"/><rect x="6" y="6" width="84" height="106" rx="9" fill="${art.body}" opacity="0.65"/><rect x="14" y="16" width="68" height="6" rx="3" fill="${art.accent}"/><rect x="14" y="27" width="44" height="3" rx="1.5" fill="${art.stripe}" opacity="0.7"/><rect x="14" y="84" width="68" height="20" rx="5" fill="#1e293b"/><rect x="66" y="92" width="10" height="4" rx="2" fill="#5eead4"/><text x="19" y="98" font-size="11" font-family="Segoe UI,sans-serif" font-weight="700" fill="#f8fafc" letter-spacing="0.6">${label}</text><text x="48" y="60" text-anchor="middle" font-size="13" font-family="Segoe UI,sans-serif" font-weight="700" fill="${ink}" opacity="0.7">2.5"</text></g></svg>`;
 }
 
 function renderDrives(drives) {

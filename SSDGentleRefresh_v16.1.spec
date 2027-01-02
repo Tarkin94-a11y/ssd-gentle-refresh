@@ -38,7 +38,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='SSDGentleRefresh_v16.0.1',
+    name='SSDGentleRefresh_v16.1',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

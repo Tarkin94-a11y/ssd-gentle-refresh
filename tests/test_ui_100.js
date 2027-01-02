@@ -467,6 +467,6 @@ state.applyMode=false;wiz.scope=wScope();wiz.scan={count:1};wiz.version=state.dr
 chooseMin('auto');ok(!wiz.scan&&collectConfig().min_size_mb==='8','invalidate old selection');
 applyTheme('dark',false);
 ok(document.documentElement.dataset.theme==='light'&&!document.getElementById('btnTheme'),'Silica ignores previous theme');
-ok(mkDisk(5,{bus_type:'USB'}).includes('>USB<')&&!mkDisk(5,{}).includes('undefined')&&!mkDisk(0,{media_type:'HDD'}),'disk illustrations');
+ok(mkDisk(5,{bus_type:'USB'}).includes('>USB SSD<')&&!mkDisk(5,{}).includes('undefined')&&mkDisk(0,{media_type:'HDD',bus_type:'SATA'}).includes('data-art="fallback-hdd"')&&mkDisk(0,{model:'CT4000T700SSD3',bus_type:'NVMe',pcie_cur_gen:5}).includes('data-art="crucial-t7"')&&mkDisk(0,{model:'KINGSTON SKC3000S2048G',bus_type:'NVMe',pcie_cur_gen:4}).includes('data-art="kingston-kc"')&&mkDisk(0,{model:'Samsung SSD 990 PRO 2TB',bus_type:'NVMe',pcie_cur_gen:4}).includes('data-art="samsung-pro"')&&mkDisk(0,{model:'WD_BLACK SN850X 2000GB',bus_type:'NVMe',pcie_cur_gen:4}).includes('data-art="wd-black"')&&mkDisk(0,{model:'Lexar SSD NM790 4TB',bus_type:'NVMe',pcie_cur_gen:4}).includes('data-art="lexar-nm790"')&&mkDisk(0,{model:'CT1000MX500SSD1',bus_type:'SATA'}).includes('data-art="crucial-mx"')&&mkDisk(0,{model:'<script>bad</script>',bus_type:'NVMe',pcie_cur_gen:5}).includes('data-art="fallback-nvme5"')&&!mkDisk(0,{model:'<script>bad</script>',bus_type:'NVMe',pcie_cur_gen:5}).includes('<script>'),'disk illustrations');
 return tests
 })()

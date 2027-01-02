@@ -12,28 +12,28 @@ class Updates(unittest.TestCase):
         self.payload=b'example for checksum tests only'
         self.sha=hashlib.sha256(self.payload).hexdigest()
         self.dir=Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.name='SSDGentleRefresh_v16.1.exe'
-        self.url='https://github.com/'+m.RELEASE_REPO+'/releases/download/v16.1/'+self.name
+        self.name='SSDGentleRefresh_v17.0.exe'
+        self.url='https://github.com/'+m.RELEASE_REPO+'/releases/download/v17.0/'+self.name
         self.asset=dict(name=self.name,digest='sha256:'+self.sha,size=len(self.payload),browser_download_url=self.url,state='uploaded')
-        self.meta=dict(tag_name='v16.1',immutable=True,draft=False,prerelease=False,body='Notes',assets=[self.asset])
+        self.meta=dict(tag_name='v17.0',immutable=True,draft=False,prerelease=False,body='Notes',assets=[self.asset])
         self.client=self.enterContext(patch.object(m,'update_open',side_effect=self.request))
     def request(self,url):
         if url==m.RELEASE_API:return Reply(json.dumps(self.meta).encode())
         self.assertEqual(url,self.url)
         return Reply(self.payload)
     def reject(self):
-        self.assertRaises(ValueError,m.verified_download,'v16.1',self.dir,self.sha)
+        self.assertRaises(ValueError,m.verified_download,'v17.0',self.dir,self.sha)
         self.assertFalse(list(self.dir.iterdir()))
     def test_valid(self):
         self.assertEqual(m.latest_release()['notes'],'Notes')
-        result=Path(m.verified_download('v16.1',self.dir,self.sha))
+        result=Path(m.verified_download('v17.0',self.dir,self.sha))
         self.assertEqual(result.read_bytes(),self.payload)
         self.assertEqual(result.name,self.name)
     def test_local_update(self):
         with patch.dict(m.os.environ,LOCALAPPDATA=str(self.dir)):
             folder=m.update_directory()
             self.assertEqual(Path(folder),self.dir/'SSDGentleRefresh'/'Updates')
-            dest=m.verified_download('v16.1',folder,self.sha)
+            dest=m.verified_download('v17.0',folder,self.sha)
             with open(dest+':Zone.Identifier') as stream:
                 self.assertIn('ZoneId=3',stream.read())
             Path(dest).write_bytes(b'X'*len(self.payload))
@@ -58,10 +58,10 @@ class Updates(unittest.TestCase):
     def test_overwrite(self):
         dest=self.dir/self.name
         dest.write_bytes(b'original')
-        self.assertRaises(FileExistsError,m.verified_download,'v16.1',self.dir,self.sha)
+        self.assertRaises(FileExistsError,m.verified_download,'v17.0',self.dir,self.sha)
         self.assertEqual(dest.read_bytes(),b'original')
     def test_downgrade(self):
-        for tag in ('v9.19.11','v10.0','v10.0.0','v16.1-beta','../v16.1'):
+        for tag in ('v9.19.11','v10.0','v10.0.0','v17.0-beta','../v17.0'):
             self.assertRaises(ValueError,m.verified_download,tag,self.dir)
         self.client.assert_not_called()
     def test_wrong_url(self):
@@ -101,7 +101,7 @@ class Updates(unittest.TestCase):
         for busy in [True,False]:
             api._running=busy
             api._opt20=dict(diagnostic=not busy)
-            self.assertIn('error',api.release_info('v16.1',self.sha))
+            self.assertIn('error',api.release_info('v17.0',self.sha))
         self.client.assert_not_called()
     def test_options(self):
         api=object.__new__(m.RefreshBackendAPI)
@@ -110,10 +110,10 @@ class Updates(unittest.TestCase):
         api._running=api._starting=api._closing=False
         api._opt20=m.x_manifest(api)
         self.assertFalse(api._opt20['check_updates'])
-        self.assertTrue(api.update_preferences(True,'v16.1')['ok'])
+        self.assertTrue(api.update_preferences(True,'v17.0')['ok'])
         saved=m.x_manifest(api)
         self.assertTrue(saved['check_updates'])
-        self.assertEqual(saved['skipped_release'],'v16.1')
+        self.assertEqual(saved['skipped_release'],'v17.0')
     def test_anonymous(self):
         with patch.object(m.urllib.request,'build_opener') as opener:
             real_open(m.RELEASE_API)

@@ -1,5 +1,13 @@
 # Changelog
 
+## v16.1 · SVG disk design catalog
+
+- Added `app/ui/js/disk_catalog.js` with 30 regex rules matching popular SSD series (Crucial, Samsung, WD/SanDisk, Kingston, Lexar, Seagate, Corsair, Sabrent, SK hynix/Solidigm, Kioxia, ADATA/XPG, TeamGroup, MSI, Gigabyte) to 6 original vector silhouettes (`m2-heatsink`, `m2-label`, `m2-bare`, `sata`, `usb`, `hdd`) — 100 % offline with no third-party photos or logos.
+- Added automatic generic fallbacks for unknown models based on `media_type` (`HDD`), `bus_type` (`USB`, `NVMe`, `SATA`), and `pcie_cur_gen` (`Gen5`, `Gen4`, `Gen3`).
+- Updated `mkDisk()` in `app/ui/js/drives.js` and expanded the WebView2 UI checks in `tests/test_ui_100.js`.
+
+[English guide](docs/GUIDE_16_EN.md) · [Czech guide](docs/GUIDE_16_CS.md) · [Test scope](docs/TESTS_16_1.md)
+
 ## v16.0.1 · WebView2 profile ACL and header cleanup
 
 - Create WebView2 profile directories on Windows with an explicit protected DACL (`SYSTEM`, `Administrators`, and the process `TokenUser` SID) instead of `mkdtemp(mode=0o700)`, preventing filtered user-token access failures under elevated launches.
