@@ -42,7 +42,7 @@ A fast benchmark can coexist with a slow game archive. Over time, the voltage th
 [Wizard target and file size settings](assets/screenshots/v16.2.3/en/wizard.png)
 
 1. **Download** the EXE and its `.sha256` file from the [same release](https://github.com/Tarkin94-a11y/ssd-gentle-refresh/releases/latest). [Verify the checksum](docs/GUIDE_16_EN.md). The EXE is unsigned and in-app installation is disabled. Keep Windows protections enabled.
-2. **Choose Wizard** in the header. New installations open in Pro. Pick a small folder and start Scan. The Wizard checks the drive and suggests settings.
+2. **Choose Wizard** in the header. New installations open in Pro. Click your data drive and choose **Start Scan**. The Wizard checks the drive and suggests settings.
 3. **Review the findings.** Amber bars mark groups with slow reads. Check measured bytes and skipped files to see what the scan covered. Refresh requires confirmation.
 4. **Check the difference.** After a refresh, remeasure the affected files. Schedule a later check to see whether the improvement lasts.
 

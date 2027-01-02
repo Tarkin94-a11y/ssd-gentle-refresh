@@ -28,13 +28,19 @@ Pro první zkoušku otevři **Sken**, vyber menší složku a ověř práh rychl
 
 ![Průvodce našel v ukázkovém skenu 16 GiB tři pomalé soubory](../assets/screenshots/v16.2.3/cs/results.png)
 
-### Velké ISO v průvodci
+### Jak obnovit pomalé soubory na datovém disku
 
-1. Odpoj připojený obraz z virtuální mechaniky. V **Průvodci** zruš případný herní výběr, klikni na **Vybrat složku** a vyber adresář s ISO. Automatické minimum 8 MiB na datovém disku stačí.
-2. Zvol **Spustit Scan**. U plně přečteného ISO od 1 GiB se při vyhovujícím průměru a P5 automaticky ověří i místní propady. Osm sousedních 16MiB bloků musí při opakovaném čtení zůstat pod prahem P5. Při prahu AVG 1 000 MB/s je to 600 MB/s.
-3. Rozbal **Soubory · náhled**. Průvodce zahrne všechny kandidáty. Pro jednotlivé soubory použij **Ruční výběr v Pro**. Pokud obraz chybí, prověř Pokrytí a Protokol.
-4. Zvol **Zkontrolovat obnovu**. Na datovém disku výchozí V1 obnoví celý soubor. U 50GiB ISO počítej s 50 GiB zápisu a místem na kopii plus 512 MiB. Limit průvodce je 120 GiB na běh. Je-li aktivní experimentální selektivní obnova, datový disk používá V3. Systémový svazek používá V4.
-5. Ověř zálohu, cíl a odhad zápisu. Klikni na **Pokračovat k potvrzení** a potvrď zápis jen pokud vše souhlasí. S odstupem změř stejný soubor znovu.
+Máš na disku třeba starší ISO soubory her? Stačí vybrat disk. Průvodce sám změří rychlost čtení a navrhne obnovu pomalých souborů.
+
+1. Přepni na **Průvodce** a klikni na disk s daty, například **D:**.
+2. Vše nech na výchozím nastavení a klikni na **Spustit Scan**. Počkej na dokončení. Zatím se nic nepřepisuje.
+3. Pokud průvodce našel pomalé soubory, klikni na **Zkontrolovat obnovu**.
+4. Zkontroluj písmeno disku a odhad zápisu. Pokud máš důležitá data zálohovaná, zaškrtni potvrzení, klikni na **Pokračovat k potvrzení** a potvrď obnovu.
+5. Ve výsledku uvidíš, kolik dat se skutečně obnovilo. S odstupem můžeš stejný disk znovu změřit.
+
+**Co se obnoví?** Všechny způsobilé pomalé soubory nalezené na vybraném disku, včetně ISO. Rychlé soubory zůstanou beze změny. Pokud se nic pomalého nenajde, není co potvrzovat. Pokud odhad překročí limit, průvodce zápis nespustí.
+
+**Proč to pomůže u velkého ISO?** I když se obraz jako celek čte rychle, aplikace automaticky znovu změří podezřelá místa. U obrazu od 1 GiB stačí osm sousedních pomalých bloků po 16 MiB, tedy 128 MiB, které zůstanou pomalé i při druhém čtení. Ve výchozím režimu na datovém disku se pak obnoví celé ISO. Pokud máš obraz připojený jako virtuální mechaniku, před spuštěním ho odpoj.
 
 ### Kontrola velkého obrazu ISO v Pro
 
