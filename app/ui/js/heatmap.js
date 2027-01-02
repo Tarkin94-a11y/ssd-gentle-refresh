@@ -89,7 +89,7 @@ function exportPanels12(){
  if(!list.length)return;
  const out=document.createElement('canvas'),g=out.getContext('2d');
  out.width=1980;out.height=460;g.fillStyle='#101926';g.fillRect(0,0,out.width,out.height);
- g.fillStyle='#ecf4ff';g.font='bold 22px Segoe UI';g.fillText('SSD Gentle Refresh 16.0.1   /   '+t('heatmap.slow_data_by_original_position'),24,34);
+ g.fillStyle='#ecf4ff';g.font='bold 22px Segoe UI';g.fillText('SSD Gentle Refresh 16.1   /   '+t('heatmap.slow_data_by_original_position'),24,34);
  list.forEach((c,i)=>{g.fillText(c.previousElementSibling.textContent,24+655*i,76);g.drawImage(c,24+655*i,90,630,315)});
  g.font='18px Segoe UI';g.fillText(t('heatmap.percentage_points_green_improved_red_regressed_dark'),24,440);
  api12().save_png_data(out.toDataURL('image/png')).then(r=>hmNote(r.error||r.path||'PNG'))

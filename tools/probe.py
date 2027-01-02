@@ -27,13 +27,13 @@ if local and os.getenv('GITHUB_ACTIONS')=='true':
 else:
     sys.stderr=log
 repo=here.parent
-raw=next((repo/'src').glob('ssd*16.0.1*.py')).read_bytes()
+raw=next((repo/'src').glob('ssd*16.1*.py')).read_bytes()
 assert hashlib.sha256(raw).hexdigest() in (repo/'tests/test_v100.py').read_text('utf8')
 if not local and not modular and hasattr(sys,'monitoring'):
     import atexit
     monitor=sys.monitoring
     monitor.use_tool_id(2,'VHD coverage')
-    source=str(next((repo/'src').glob('ssd*16.0.1*.py')))
+    source=str(next((repo/'src').glob('ssd*16.1*.py')))
     lines=set()
     def event(code,line):
         if code.co_filename==source:lines.add(line)
@@ -50,7 +50,7 @@ if modular:
 else:
     m=types.ModuleType('ssd')
     m.__file__=str(run/'engine.py')
-    exec(compile(raw,str(next((repo/'src').glob('ssd*16.0.1*.py'))),'exec'),m.__dict__)
+    exec(compile(raw,str(next((repo/'src').glob('ssd*16.1*.py'))),'exec'),m.__dict__)
 actual_telemetry=m.query_drive_telemetry
 if local and os.getenv('GITHUB_ACTIONS')=='true':
     # Only for the disposable CI folder. Keep all other SMART fields intact.
